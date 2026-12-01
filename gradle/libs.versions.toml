@@ -22,3 +22,4 @@ testcontainers = "org.testcontainers:testcontainers:2.0.5"
 
 [plugins]
 vaadin = { id = "com.vaadin", version.ref = "vaadin" }
+kover = { id = "org.jetbrains.kotlinx.kover", version = "0.9.11" }

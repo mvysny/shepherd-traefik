@@ -4,6 +4,12 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     kotlin("jvm") version libs.versions.kotlin
+    alias(libs.plugins.kover)
+}
+
+// `./gradlew koverHtmlReport` merges every module's coverage into build/reports/kover/html
+dependencies {
+    subprojects.forEach { kover(project(it.path)) }
 }
 
 allprojects {
@@ -20,6 +26,7 @@ defaultTasks("clean", "build")
 subprojects {
     apply {
         plugin("kotlin")
+        plugin("org.jetbrains.kotlinx.kover")
     }
 
     java {

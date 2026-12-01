@@ -70,6 +70,7 @@ Every fact lives in exactly one of these; the others link to it.
 ```bash
 ./gradlew build                     # the admin: build and all tests (JDK 21); CI runs it on push (.github/workflows/gradle.yml)
 ./gradlew :shepherd-java-api:test --tests "com.github.mvysny.shepherd.api.ProjectTest"   # one test class
+./gradlew koverHtmlReport koverLog            # test coverage, all modules merged: build/reports/kover/html/index.html
 ./gradlew build -Pvaadin.productionMode       # the web admin in production mode, as the Dockerfile builds it
 ./gradlew :shepherd-cli:installDist && shepherd-cli/build/install/shepherd-cli/bin/shepherd-cli list   # the CLI
 docker build -t mvysny/shepherd-java:latest .  # the admin image docker-compose.yaml runs
