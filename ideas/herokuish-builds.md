@@ -120,7 +120,11 @@ The facts that matter for us:
 
 ## Open questions
 
-- **Is this worth building *here* at all?** The successor spike already does it, via Dokku, where the
+- **Answered 2026-12-01: yes, here.** The Dokku successor (shepherd2-dokku) is dropped and archived,
+  and the next platform builds on this repo with this build step. The design carried on in the
+  owner's private v-herd repo (`design/ideas/v-herd-next.md`, with the prototype `nx-build` and a
+  testbed trial), and comes back here when this repo becomes its home. The question as it stood:
+  **Is this worth building *here* at all?** The successor spike already does it, via Dokku, where the
   per-app volume and `repo:purge-cache` come free. Doing it in this repo means writing and owning the
   `/build` + `docker commit` glue that Dokku's `builder-herokuish` *is* — and throwing it away if this
   box is retired into that one. The honest framing: this is the cheap way to close the gap **if
