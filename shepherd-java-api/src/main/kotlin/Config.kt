@@ -11,12 +11,13 @@ import kotlin.io.path.inputStream
 
 /**
  * @property memoryQuotaMb The max memory for running projects and their builds: the machine memory minus
- * Jenkins (by default 512mb), minus Traefik and the web admin, minus the OS (say 200mb).
- * @property concurrentJenkinsBuilders Number of concurrent job runners in Jenkins. Defaults to 2,
- * can be configured in Jenkins as `# of executors` at `http://localhost:8080/manage/configure`.
+ * Jenkins (its heap is 256mb), minus Traefik and the web admin, minus the OS (say 200mb).
+ * @property concurrentJenkinsBuilders how many builds Jenkins runs at once: its executors, which
+ * `installer/jenkins/casc.yaml` sets. Nothing reads them off Jenkins, so the two must agree by hand.
  * @property maxProjectRuntimeResources how much memory+cpu a project can ask for its runtime.
  * @property maxProjectBuildResources how much memory+cpu a project can ask for its build.
- * @property jenkins Jenkins access credentials.
+ * @property jenkins where Jenkins is and whom the admin signs in as; the password is
+ * [LocalFS.jenkinsPasswordFile].
  * @property hostDNS where Shepherd is running: apps are published at `https://PROJECTID.hostDNS`.
  * @property googleSSOClientId (Shepherd-Web only): enable Google SSO login and use this client ID. See https://mvysny.github.io/vaadin-google-oauth/ for more details.
  * @property ssoOnlyAllowEmailsEndingWith (Shepherd-Web only): if not null, only e-mails ending with this string are allowed. Example: `@vaadin.com`. If null or empty, all e-mails are allowed.
@@ -46,5 +47,4 @@ public data class Config(
 public data class JenkinsConfig(
     val url: String = "http://localhost:8080",
     val username: String = "admin",
-    val password: String = "admin"
 )

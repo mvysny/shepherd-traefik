@@ -55,8 +55,10 @@ It installs Docker itself, so there is nothing to `apt install` beforehand. It i
 Ubuntu 26.04; on anything else, don't run it — read it and replicate its commands by hand. It
 prompts for nothing, is safe to run again (each step runs only when its result is missing), and
 **ends by printing a numbered list of manual follow-up steps** (the admin's image, your DNS domain
-in `docker-compose.yaml`, the Jenkins first-run wizard). Those steps are not optional and are not
-repeated here — work through them from the terminal.
+in `docker-compose.yaml`, `docker compose up -d`). Those steps are not optional and are not
+repeated here — work through them from the terminal. Jenkins needs none: `install` builds its
+image, `shepherd-jenkins`, configured as code with no setup wizard, and gives its one account a
+random password in `/etc/shepherd/jenkins/admin-password`.
 
 ## https
 
@@ -203,8 +205,7 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
   },
   "jenkins": {
     "url": "http://jenkins:8080",
-    "username": "admin",
-    "password": "admin"
+    "username": "admin"
   },
   "hostDNS": "v-herd.app",
   "ssoOnlyAllowEmailsEndingWith": "@vaadin.com",
@@ -215,8 +216,8 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
 The `memoryQuotaMb` is the memory available both for project runtime and for project builds.
 Every project's runtime memory + the build memory is guaranteed by Shepherd; if a project would be created
 that overflows this quota, the project creation is prohibited. Calculate the quota value
-as follows: take the total host machine memory, subtract memory for Jenkins (by default 512mb), for Traefik
-and the Web Admin, and finally subtract memory for OS usage (say 200mb).
+as follows: take the total host machine memory, subtract memory for Jenkins (a 256mb heap, about 500mb
+in all), for Traefik and the Web Admin, and finally subtract memory for OS usage (say 200mb).
 
 Additional configuration options:
 
@@ -226,7 +227,24 @@ Additional configuration options:
 * `shepherdHome`: where the installer's scripts live on the box; each Jenkins job calls `shepherd-build` from there.
 
 Jenkins runs in the same private Docker network as the Web Admin, which talks to it directly at
-`http://jenkins:8080`.
+`http://jenkins:8080`, signing in as `jenkins.username` with the password in
+`/etc/shepherd/jenkins/admin-password`. Jenkins reads that file too, at every start, so a new
+password is the file deleted, `sudo ./install` run again, and `docker restart int_jenkins int_shepherd`.
+
+## Jenkins' own UI
+
+Jenkins publishes no port and has no route, so reach its UI through an SSH tunnel to its address on
+`admin.int`, then open http://localhost:8080 and sign in as `admin` with the password from the file
+above:
+
+```bash
+$ ip=$(ssh root@v-herd.app "docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' int_jenkins")
+$ ssh -N -L 8080:$ip:8080 root@v-herd.app
+```
+
+Its configuration is `installer/jenkins/casc.yaml`, applied at every start: a setting changed in the
+UI is gone after the next restart, so change the file and rebuild the image instead (see
+[Maintenance](#maintenance)).
 
 ## shepherd-cli
 
@@ -349,7 +367,8 @@ Before that, the credential needs to be registered:
 * Either the Shepherd admin can do that directly, by creating the credential in Jenkins directly,
 * or the users can create their own credentials, via the Java functions offered by the `ShepherdClient` Java class (TBD)
 
-The credentials are all ultimately stored in Jenkins, at *Dashboard / Manage Jenkins / Credentials / System / Global credentials*.
+The credentials are all ultimately stored in Jenkins, at *Dashboard / Manage Jenkins / Credentials / System / Global credentials*,
+reached through the tunnel in [Jenkins' own UI](#jenkins-own-ui).
 Every credential should contain information on which files it contains (e.g. `/root/.ssh/id_rsa`) and where it is used
 (e.g. GitHub user `foo-user`).
 
@@ -395,8 +414,20 @@ it's best to shut down Jenkins gracefully first.
    Refresh the page until the text "Shutting down" changes to "Shepherd is shut down"
 2. Run `sudo reboot`
 
-Jenkins runs as a docker image and is never upgraded via `apt`. It is never exposed to public:
-only Shepherd-Web has access to Jenkins, and therefore it's not important to keep Jenkins up-to-date.
+Jenkins runs as a docker image and is never upgraded via `apt`. Its image, `shepherd-jenkins`, is
+built on the box from `installer/jenkins/`: upstream's LTS and the newest of each plugin
+`plugins.txt` names. Jenkins fetches every registered repo and holds the Docker socket, so keep it
+current: after shutting the builds down as above, rebuild it on the newest LTS and plugins, and
+restart it:
+
+```bash
+$ cd /opt/shepherd-traefik/installer
+$ docker compose build --pull jenkins && docker compose up -d jenkins
+```
+
+The same two commands apply a change to `plugins.txt` or `casc.yaml`, with one exception: a plugin
+dropped from `plugins.txt` stays in `/var/opt/shepherd/jenkins_home/plugins` until that folder is
+emptied while Jenkins is stopped, and the next start then copies in the image's plugins alone.
 
 ## Updating the Web Admin container
 

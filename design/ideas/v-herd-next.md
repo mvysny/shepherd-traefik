@@ -5,31 +5,15 @@ Opened 2026-11-19 in the owner's v-herd repo, moved here on 2026-12-01 together 
 platform's shape and how Jenkins stays current (`D_docker_traefik`), buildpack builds under
 herokuish alone, 3 GB each, with their settings in the repo's `.env`, the app on Heroku's run image
 (`D_buildpack`; CNB is
-`cnb-builder.md`), the admin and its fixed deployment (`D_java_admin` and the entries after it).
-This note keeps the design still to be built, the trial, and what is open. The box is a new
+`cnb-builder.md`), the admin and its fixed deployment (`D_java_admin` and the entries after it),
+and Jenkins, built on the box, configured as code and hidden, with its one password in a file
+(`architecture.md` → `int_jenkins`, `D_single_operator`), run with the build step under the job the
+admin writes (`testing.md` → *jenkins*). This note keeps the design still to be built, the trial, and what is open. The box is a new
 Hetzner VM for v-herd.app: x86-64, 16 vCPU, 30 GB RAM, Ubuntu 26.04.1, the testbed's release and architecture (read 2026-12-01). v2's box is deleted
 once its projects have moved; nothing migrates from its install.
 
 ## The design still to build
 
-- **Jenkins**, hidden (no Traefik router any more), polls each repo and runs the build step on a
-  change; one executor is the box's one-build-at-a-time, its console log and history (with the git
-  SHA) are the build log, its credentials are the private-repo story. Set up by the installer,
-  not by a first-run wizard in a browser.
-- **Jenkins' image, built on the box** like the admin's (`D_docker_traefik`, `R_jenkins_image`):
-  `installer/jenkins/Dockerfile` on upstream's `jenkins/jenkins:lts-jdk21`, its plugins installed
-  by the image's own `jenkins-plugin-cli` from `installer/jenkins/plugins.txt`, configured as code
-  (JCasC), no setup wizard. `plugins.txt` names plugins without versions, so every rebuild takes the
-  newest of each, with their dependencies; the weekly upgrade rebuilds it (`safe-box-upgrade.md`).
-  **The plugin set** is what `SimpleJenkinsClient.getJobXml` names, plus JCasC, one line each with a
-  comment saying who needs it: `git` (the job's SCM and its poll), `timestamper` and `build-timeout`
-  (the job's wrappers), `mailer` (the job's publisher, until `build-failure-notifications.md`
-  decides), `configuration-as-code`. Everything else the wizard suggests (Pipeline, Folders, LDAP,
-  Matrix Auth and the rest) is never installed; Jenkins' own user database and the CSRF crumb the
-  admin uses are core.
-- **The build step is written**, `installer/shepherd-build` with `installer/runtime/Dockerfile`
-  (`D_buildpack`, `architecture.md`), and has run on the testbed outside Jenkins (`testing.md` →
-  *build-step*). What it still waits for is Jenkins: a run under the job the admin writes.
 - **The admin** as in v2: the descriptor in `/var/opt/shepherd/admin/projects/<id>.json`
   (`D_admin_state`, built), the container
   on its own `<id>.shepherd` network, Traefik labels. Its `docker run` passes no command, so the
@@ -38,13 +22,14 @@ once its projects have moved; nothing migrates from its install.
 - **The admin's redeploy**, a script in this repo run on the dev box (`D_java_admin`): it builds
   `shepherd-web` and `shepherd-cli` with `-Pvaadin.productionMode`, stamped with `git describe` for
   the admin's footer, copies them to the box, and there runs `docker compose build --pull shepherd
-  && docker compose up -d shepherd`, which recreates `int_shepherd` alone; compose's `build:`
+  && docker compose up -d shepherd`, which recreates `int_shepherd` alone; compose's `build:`, with
+  `image: shepherd-admin` and `pull_policy: never` as Jenkins' service has them (`R_install`),
   replaces `image: mvysny/shepherd-java:latest`. With no new build it rebuilds from what is already
   on the box, so a JDK-only refresh is the same command, and the weekly upgrade runs it. The
-  `Dockerfile` keeps only its runtime stage, on a JRE base. Open: the image's local name, and
-  Jenkins' with it, neither under `shepherd/`, where a project called `jenkins` would collide with
-  the naming contract; and whether `install` expects the build on the box or ends by calling the
-  redeploy.
+  `Dockerfile` keeps only its runtime stage, on a JRE base. **The image is `shepherd-admin`** (the
+  owner, 2026-12-01), beside `shepherd-jenkins` and `shepherd-runtime`: a `shepherd-` name never
+  collides with a project's `shepherd/<id>`. Open: whether `install` expects the build on the box
+  or ends by calling the redeploy.
 - **Traefik** routes `https://<id>.v-herd.app` from the host's network, joining no app's
   (`D_network_per_project`), with no API (`D_hosting_firewall`), and issues the wildcard itself over
   Cloudflare DNS-01, its resolver and names on the `https` entrypoint and no TLS label on any
@@ -56,7 +41,8 @@ once its projects have moved; nothing migrates from its install.
   2026-12-01 and run on the testbed (`testing.md` → *installer*): no prompts, each step only when
   its result is missing (the owner's rule), `config.json` written once with `hostDNS` from
   `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist, the docker group's id handed to Compose in
-  `.env`. Still to come: Jenkins' image, the admin's image, the testbed's certificate,
+  `.env`; then Jenkins' image and password (`testing.md` → *jenkins*). Still to come: the admin's
+  image, the testbed's certificate,
   `googleSSOClientId`, `docker compose up -d` and the doctor; until then its closing block lists
   them as manual steps.
 
@@ -67,10 +53,11 @@ install on the v-herd.app box (the migration strategy of 2026-12-01, in the owne
 use buildpack builds and `https://<id>.<domain>`, nothing else:
 
 - **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
-  and hidden, the fixed values written into `config.json`, the testbed's self-signed certificate;
+  and hidden (done), the fixed values written into `config.json` (done), the testbed's self-signed
+  certificate;
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
-- **the build step**, herokuish under `docker run`, picking the buildpack: written, to be run
-  under Jenkins;
+- **the build step**, herokuish under `docker run`, picking the buildpack: written, and run under
+  Jenkins on the testbed;
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
   (`R_traefik`): written, to run on the testbed;
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);

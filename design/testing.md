@@ -16,12 +16,13 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    runs the same on every push; Kover measures their coverage. The web UI is tested against
    `FakeShepherdClient` through Karibu-Testing without a browser, the CLI against the same fake.
    The real backend runs against real tools on the local Docker daemon: `RealJenkinsTest` takes a
-   project through creation, builds, updates and deletion on a Jenkins in a Testcontainers
-   container, plugin-less, so a job keeps no git checkout and its build fails at once;
-   `RealDockerTest` creates, runs, restarts and deletes a project's network and container through
-   the `docker` CLI, with the installer's Traefik image as `int_traefik` and as the app, and skips
-   itself where an `int_traefik` already runs. Box-free, and blind to the installer, Traefik's
-   routing, the build step, and Jenkins with its plugins.
+   project through creation, builds, updates and deletion on `shepherd-jenkins`, built from
+   `installer/jenkins/` and run in a Testcontainers container, signing in with a password where the
+   box mounts it; a job clones its repo from GitHub, so the test needs the network, and its build
+   fails at `shepherd-build`, which the container lacks. `RealDockerTest` creates, runs, restarts
+   and deletes a project's network and container through the `docker` CLI, with the installer's
+   Traefik image as `int_traefik` and as the app, and skips itself where an `int_traefik` already
+   runs. Box-free, and blind to the installer, Traefik's routing and the build step.
 2. **The testbed: a real box in a VM on the dev box**, reset to a fresh Ubuntu 26.04 in seconds
    (`D_host_os`). The installer, Docker, Jenkins, Traefik, the admin and the build step run for
    real, laid out as on the box (`D_docker_traefik`), and builds fetch their buildpacks and
@@ -191,3 +192,35 @@ only what is built, so Jenkins, Traefik and the admin never started.
   `install` on that VM then skipped apt, did the rest in 48 s, and passed the same 24 checks.
 - **It does not prove**: the stack under `docker compose up`, Jenkins, the admin's own image,
   TLS, or anything about an app.
+
+### jenkins — `shepherd-jenkins` under the admin, an app polled, built and restarted
+
+**Run 2026-12-01**, on the 8 GB VM reset to `fresh`: `install` with Jenkins' image and password,
+then the admin's image built on the dev box and loaded into the VM by hand (install's closing step
+1), and `docker compose up -d` of v2's compose layout but for Jenkins. `testbed/hello-maven` was
+served from the VM by `git daemon` and registered with `shepherd-cli create`. What Jenkins,
+Traefik and Compose did is research: new bullets in `R_jenkins_image`, `R_traefik` and
+`R_install`.
+
+- **`install` built `shepherd-jenkins` and wrote the password** in 2 min 46 s all told:
+  `/etc/shepherd/jenkins` 0700 and its `admin-password` 0400, both uid 1000, 40 characters;
+  `config.json` with no password in it.
+- **Jenkins came up configured, with no wizard**, answering in 10 s: 403 to an anonymous request,
+  401 to `admin`/`admin`, 200 to the file's password; one executor; 40 plugins. The host's
+  `docker` ran inside it, as uid 1000 in the docker group.
+- **The whole loop ran under Jenkins**: the admin created the job and started build #1, which
+  cloned over `git://`, ran `shepherd-build` with the job's limits, built on the Java pin and
+  restarted the app through the admin, in 61 s; the app answered `marker=dotenv`. A commit pushed at
+  15:47:23 started build #2 "by an SCM change" at 15:50:08, 37 s on the warm cache, and the app
+  then answered `marker=polled`. The job carried the timestamper, the 15-minute timeout and the
+  mailer, with no warning in Jenkins' log.
+- **Hidden**: Traefik had no router for Jenkins. Recreated with `traefik.enable=true`, it got
+  `jenkins-installer@docker`, and its sign-in page answered 200 on :80 to that `Host`; back on the
+  installer's `traefik.enable=false`, 404.
+- **A re-run of `install` did nothing**: the password, the image and Jenkins' start time stayed.
+  With the password file deleted, a re-run wrote a new one, and after a restart of both containers
+  Jenkins took it and the admin reached Jenkins with it.
+- **`uninstall` left nothing**: no `/etc/shepherd`, no `/var/opt/shepherd`, no image, no container.
+- **It does not prove**: Traefik's own layout on the host's network, routing or TLS to an app, the
+  build timeout firing, a private repo, the weekly rebuild of the image, or a plugin whose newest
+  version needs a newer core than the image's (`safe-box-upgrade.md`).

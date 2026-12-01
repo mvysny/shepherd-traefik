@@ -3,6 +3,7 @@ package com.github.mvysny.shepherd.api
 import com.github.mvysny.shepherd.api.containers.RuntimeContainerSystem
 import org.slf4j.LoggerFactory
 import java.io.FileNotFoundException
+import kotlin.io.path.readText
 
 /**
  * An implementation of [ShepherdClient] which uses Jenkins to build projects,
@@ -48,7 +49,8 @@ public class JenkinsBasedShepherdClient(
         SimpleJenkinsClient(
             jenkinsUrl = config.jenkins.url,
             jenkinsUsername = config.jenkins.username,
-            jenkinsPassword = config.jenkins.password,
+            // Trimmed as Jenkins trims it: an operator's editor may end the file with a newline.
+            jenkinsPassword = fs.jenkinsPasswordFile.readText().trim(),
             shepherdHome = config.shepherdHome
         )
     }

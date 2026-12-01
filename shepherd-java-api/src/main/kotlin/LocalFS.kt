@@ -133,11 +133,14 @@ public class CacheFolder(
  *
  * @property configFile the box-wide settings, written by the installer and edited by the operator;
  * the admin only reads it.
+ * @property jenkinsPasswordFile the password of Jenkins' one account, random, written by the installer.
+ * Jenkins reads the same file (`installer/jenkins/casc.yaml`), so it is the password's only copy.
  */
 public class LocalFS(
     public val configFile: Path = Path("/etc/shepherd/config.json"),
     public val stateFolder: StateFolder = StateFolder(),
-    public val cacheFolder: CacheFolder = CacheFolder()
+    public val cacheFolder: CacheFolder = CacheFolder(),
+    public val jenkinsPasswordFile: Path = Path("/etc/shepherd/jenkins/admin-password"),
 ) {
     public fun loadConfig(): Config = Config.load(configFile)
 }

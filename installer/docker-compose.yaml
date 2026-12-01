@@ -5,7 +5,8 @@
 # Prerequisites (all done for you by `./install`; listed here so this file stands
 # alone if you ever bring the stack up on a hand-prepared box):
 # 1. Installed docker
-# 2. The folders under `/var/opt/shepherd`, and `/etc/shepherd/config.json`
+# 2. The folders under `/var/opt/shepherd`, `/etc/shepherd/config.json`, and Jenkins' password in
+#    `/etc/shepherd/jenkins/admin-password`, owned by uid 1000
 # 3. Created private network: `docker network create admin.int`
 # 4. `.env` beside this file, with `DOCKER_GID=` the id of the host's `docker` group
 #
@@ -64,12 +65,18 @@ services:
       # Traefik DNS certificate storage
       - /var/opt/shepherd/tls-certificates:/tls-certificates
   jenkins:
-    # See https://github.com/jenkinsci/docker/blob/master/README.md
-    image: jenkins/jenkins:lts
+    # Built on the box from ./jenkins: upstream's LTS, the plugins in plugins.txt, configured by
+    # casc.yaml at every start. `install` builds it; `docker compose build --pull jenkins` rebuilds
+    # it on the newest LTS and plugins. Never pulled: no registry has it.
+    build: ./jenkins
+    image: shepherd-jenkins
+    pull_policy: never
     container_name: int_jenkins
     volumes:
       # All Jenkins data - projects, config, plugins - is stored here
       - /var/opt/shepherd/jenkins_home:/var/jenkins_home
+      # The admin account's password, which casc.yaml reads as ${admin-password}; `install` writes it.
+      - /etc/shepherd/jenkins:/run/secrets:ro
       # So that Jenkins jobs can issue docker commands
       - /var/run/docker.sock:/var/run/docker.sock
       # The host's docker CLI, for shepherd-build's docker run, cp and commit.
@@ -80,24 +87,14 @@ services:
     group_add:
       # The host's `docker` group, so that Jenkins reaches the socket; `install` writes its id into .env.
       - "${DOCKER_GID:?run ./install first: it writes DOCKER_GID into .env}"
+    # Hidden: no router and no published port. The admin reaches it at http://jenkins:8080 on
+    # admin.int; the operator through an SSH tunnel (README.md).
     networks:
       - admin.int
     labels:
-      - "traefik.http.routers.admin_jenkins.entrypoints=https"
-      # You will be able to access Jenkins from your browser, at https://jenkins-admin.mydomain.me
-      # You should periodically monitor Jenkins and upgrade plugins as necessary, but this is
-      # not strictly required since Jenkins is an internal component of Shepherd and won't be exposed to other users.
-      #
-      # Note that Shepherd will talk to the Jenkins container directly, over the "admin.int" Docker network,
-      # at http://jenkins:8080 .
-      - "traefik.http.routers.admin_jenkins.rule=Host(`jenkins-admin.mydomain.me`)"
-      - "traefik.http.routers.admin_jenkins.tls=true"
-      - "traefik.http.routers.admin_jenkins.tls.certresolver=default_shepherd"
-      - "traefik.http.routers.admin_jenkins.tls.domains[0].main=mydomain.me"
-      - "traefik.http.routers.admin_jenkins.tls.domains[0].sans=*.mydomain.me"
+      # Traefik routes every container it sees unless told not to, Jenkins included.
+      - "traefik.enable=false"
     restart: always
-    environment:
-      - "JAVA_OPTS=-Djava.awt.headless=true -Xmx512m"
   shepherd:
     image: mvysny/shepherd-java:latest
     container_name: int_shepherd

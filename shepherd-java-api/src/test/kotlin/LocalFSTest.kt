@@ -73,8 +73,9 @@ class LocalFSTest {
     }
 
     @Test fun createClient() {
-        val fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"))
+        val fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"), root / "jenkins-password")
         JsonUtils.saveToFile(Config(4000, 1, Resources(512, 1f), Resources(2048, 2f), hostDNS = "shepherd2.test"), fs.configFile)
+        fs.jenkinsPasswordFile.writeText("secret")
         fs.createClient().use { client ->
             expect("Traefik + Jenkins") { client.description }
             expect("https://foo.shepherd2.test") { client.getMainDomainDeployURL(ProjectId("foo")) }

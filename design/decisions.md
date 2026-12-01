@@ -75,8 +75,8 @@ them in between. Hidden covers inbound only: Jenkins fetches whatever repo is re
 the Docker socket, so a hole in it is root on the box and every secret there. Accepted for a box of
 demos. Why not take the socket from Jenkins, the build step asking the admin to run the build: the
 one isolation that makes a hole in Jenkins less than root, at the price of redesigning the build
-step. Not yet so: the installer runs `jenkins/jenkins:lts`, its plugins come from the first-run
-wizard, and there is no weekly upgrade. **Postgres is ours to run**, a container on the project's network that the admin starts, where a
+step. Not yet so: there is no weekly upgrade, and the operator rebuilds the image by hand
+(`safe-box-upgrade.md`). **Postgres is ours to run**, a container on the project's network that the admin starts, where a
 PaaS makes it a click.
 
 ## D_buildpack — Why are apps built by a buildpack from a `Procfile`, never from their own `Dockerfile`?
@@ -539,9 +539,15 @@ removal.
   in the admin: a user sees and edits the projects `Project.canEdit()` allows, those they own or
   are an additional admin of, and only an `ADMIN` sees all of them, registers a project for someone
   else or names its additional admins.
-- **Jenkins has one account**, the operator's, whose password the admin also holds in
-  `config.json` to drive it. Jenkins is to be hidden from the internet; today's
-  `docker-compose.yaml` still routes it at `jenkins-admin.<domain>`.
+- **Jenkins has one account**, `admin`, with a random password that `install` writes to
+  `/etc/shepherd/jenkins/admin-password`. Jenkins reads that file at every start (JCasC), and the
+  admin reads the same file to drive it, so the password has one copy, and a new one is the file
+  deleted, `install` run again and both containers restarted (the owner, 2026-12-01). Jenkins is
+  hidden from the internet: no router, no published port; the operator reaches it through an SSH
+  tunnel. Why not keep the password in `config.json` as well: two copies, and a re-run could make
+  no new one once `config.json` exists, since it is never rewritten. Why not no account at all,
+  since nothing routes to Jenkins: one missing label routes it (`R_traefik`), and its script
+  console is root on the box.
 - **Root over every app is acceptable for the admin.**
 - **The emergency path is the operator over SSH with plain `docker` and `docker compose`.**
   Stopping, starting, inspecting and reading the logs of any container, the admin's own included,
@@ -656,14 +662,15 @@ after, when every one of them already passes through the admin. Not explored:
 The cost. **The quota holds on the operator's path only as far as their discipline does**, and a
 lapse shows only in the host's memory, since the quota counts descriptors. **The largest build is
 claimed box-wide**, so one project asking for a big build lowers what every project's runtime may
-claim. **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**: the quota trusts the
-config, and nothing reads the number off Jenkins.
+claim. **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**, the `numExecutors` in
+`installer/jenkins/casc.yaml`: the quota trusts the config, and nothing reads the number off
+Jenkins.
 
 ## D_admin_namespace — Why are project ids beginning with `admin` or ending in `-admin` reserved?
 
 A project's id is its hostname, `https://<id>.v-herd.app`, and hostnames there are first-come. The
 admin plane lives under the same wildcard: the web admin at `admin.<domain>`, and in v2 Jenkins at
-`jenkins-admin.<domain>`, a router that goes once Jenkins is hidden. Any admin surface still to
+`jenkins-admin.<domain>`, a router gone now that Jenkins is hidden. Any admin surface still to
 come, a status page or a build-log view, is reached over https as well, and so needs a name under
 the wildcard.
 
@@ -698,9 +705,10 @@ the only person who can start a container by hand is the operator the rule is fo
 The admin keeps two kinds of file: the box-wide settings, which the installer writes and the
 operator edits, and its state, which it writes as users work. v2 kept both in `/etc/shepherd/java`.
 
-- **`/etc/shepherd/config.json` is configuration alone**: the installer writes it once, root-only
-  since it holds Jenkins' password, and never rewrites it; the operator edits it; `int_shepherd`
-  mounts `/etc/shepherd` read-only, so the admin cannot write there even by mistake.
+- **`/etc/shepherd/config.json` is configuration alone**: the installer writes it once, root-only,
+  and never rewrites it; the operator edits it; `int_shepherd` mounts `/etc/shepherd` read-only, so
+  the admin cannot write there even by mistake. Jenkins' password is beside it, in
+  `jenkins/admin-password`, owned by Jenkins' uid 1000 (`D_single_operator`).
 - **The state is in `/var/opt/shepherd/admin`**: each project's descriptor as `projects/<id>.json`,
   the user registry as `users.json`, and `admin-password` once `D_admin_login` is built. The folder
   is root-only and mounted read-write into `int_shepherd` at the same path, so a path the admin logs

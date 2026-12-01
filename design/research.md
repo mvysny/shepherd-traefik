@@ -625,6 +625,13 @@ for consistency; a marker already says where a claim came from, so the prose doe
   Traefik v3.8]**
 - Traefik's own container, on the host's network, drew the same error for itself. **[verified
   2026-12-01, Traefik v3.8]**
+- **The Docker provider routes a container that carries no Traefik label**, under a rule made from
+  its Compose service and project: Traefik's own container on `admin.int` got the router
+  `traefik-installer@docker`, ``Host(`traefik-installer`)``, and `int_jenkins` labelled only
+  `traefik.enable=true` got `jenkins-installer@docker`, its sign-in page answering 200 on :80 to
+  `Host: jenkins-installer`. **[verified 2026-12-01, Traefik v3.8]**
+- `traefik.enable=false` on the container removed its router, and the same request answered 404.
+  **[verified 2026-12-01, Traefik v3.8]**
 
 ## R_traefik_timeouts — Traefik's timeouts and body size: uploads, WebSockets, slow responses
 
@@ -855,6 +862,11 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
   `--preserve-env=list` and no other form. **[docs — `sudo --help` on sudo-rs 0.2.13]**
 - A `VAR=value` on sudo-rs's command line, before the command, does reach it, `-E` or not.
   **[verified 2026-12-01, Ubuntu 26.04]**
+- A Compose service with both `build:` and `image:`, its image missing, is pulled first, and only
+  after `pull access denied` is it built; with `pull_policy: never` it is built with no pull. Either
+  way a present image is used as it is, not rebuilt. **[verified 2026-12-01, Compose 2.40.3]**
+- The host's `docker` CLI from Ubuntu 26.04, mounted into the Jenkins image, which is Debian, ran
+  there against the host's daemon: client and server 29.1.3. **[verified 2026-12-01]**
 
 ## R_jenkins_image — The official Jenkins image and its plugin list
 
@@ -884,12 +896,29 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
 - A plugin left in `JENKINS_HOME` after it leaves the image stays there, loaded and never upgraded
   again: neither README mentions removing one. **[unverified]**
 - The image's README recommends Jenkins Configuration as Code for configuring Jenkins, and names no
-  way to skip the setup wizard; `-Djenkins.install.runSetupWizard=false` is the usual one.
-  **[unverified]**
+  way to skip the setup wizard. **[docs — jenkinsci/docker README, 2026-12-01]**
+- `-Djenkins.install.runSetupWizard=false` in `JAVA_OPTS`, with `CASC_JENKINS_CONFIG` naming a YAML
+  outside `ref/`, started Jenkins with no wizard, configured by the YAML: one executor, sign-up off,
+  the one local user, 403 to an anonymous request. **[verified 2026-12-01, `lts-jdk21`]**
+- JCasC replaced `${admin-password}` with the content of `/run/secrets/admin-password`, its trailing
+  newline trimmed: the password without it signed in, the password with it was refused.
+  **[verified 2026-12-01, `lts-jdk21`]**
+- The image's `jenkins.sh` passes `-Djenkins.model.Jenkins.slaveAgentPort=50000`, yet with JCasC's
+  `slaveAgentPort: -1` nothing listened but 8080. **[verified 2026-12-01, `lts-jdk21`]**
+- `configuration-as-code`, `git`, `timestamper`, `build-timeout` and `mailer` came with 35
+  dependencies, 40 plugins in all, `credentials` among them. **[verified 2026-12-01]**
+- At `-Xmx256m` and idle, the container used 457 MiB. **[verified 2026-12-01, `lts-jdk21`]**
 - Neither README says whether an image is published only with a Jenkins release, or also when its
   Debian base or its JDK moves. **[unverified]**
-- The git plugin clones with the command-line `git` unless told to use JGit, so the TLS client that
-  fetches a registered repo is git's libcurl, not Jenkins' JDK. **[unverified]**
+- The git plugin clones with the command-line `git`: a job's log shows `git init` and `git fetch` as
+  commands, so the TLS client that fetches a registered repo is git's libcurl, not Jenkins' JDK.
+  **[verified 2026-12-01]**
+- A git plugin job checks out a `git://` URL, served by `git daemon` on the host and reached at
+  `admin.int`'s gateway, and its poll sees a push to it. **[verified 2026-12-01]**
+- It refuses a local path or `file://` unless `hudson.plugins.git.GitSCM.ALLOW_LOCAL_CHECKOUT` is
+  set. **[unverified]**
+- A build's `logText/progressiveText` carries Jenkins' console notes encoded in place: `Started by
+  user` is followed by `ESC[8mha:////…ESC[0m` and then `admin`. **[verified 2026-12-01]**
 
 ## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
 

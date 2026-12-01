@@ -32,22 +32,13 @@ which was written for Dokku and its Ruby CLI; only the order and the kinds of ch
   at the VM, it copies the working tree's build in and the VM builds the image, as the real box
   does (`D_java_admin`).
 
-## 1. v2 end to end, as it stands (next)
+## 1. v2 end to end — superseded
 
-The baseline before the build step changes, and a rehearsal of exactly the steps the new installer
-will automate. From `fresh`: `push`, `install`, then the printed follow-up steps by hand: the
-admin image (above), the domain in `docker-compose.yaml`, `docker compose up -d`, Jenkins'
-first-run wizard with one executor (`features-to-preserve.md` → `F_build_serial`), and Jenkins'
-password into `config.json`.
-
-- **The app**: `vaadin-boot-example-gradle`, the owner's, with a v2 `Dockerfile`, registered through
-  `shepherd-cli create` with the README's simple descriptor.
-- **Checks**: the network `vaadin-boot-example-gradle.shepherd` with Traefik on it; the Jenkins job
-  polling, its first build green; `shepherd_vaadin-boot-example-gradle` running with its memory and
-  CPU limits; the app answering through Traefik on :443, with `curl -k` (above); the admin's login
-  page through Traefik; Compose v2's view of `version: '3'` in the compose file.
-- **What it finds out**: whether v2's stack runs on 26.04 at all (Docker 29, Compose v2 2.40, the
-  admin's JRE, Jenkins' LTS), and how long each manual step takes to automate.
+The new stack ran end to end instead, an app polled, built under Jenkins and restarted by the admin
+(`testing.md` → *jenkins*), with the admin's image built on the dev box and loaded with
+`docker save | testbed/testbed ssh sudo docker load`, the first answer to `Q_testbed_admin_image`.
+What it left for later: the app and the admin's login page through Traefik on :443, which wait for
+Traefik's own layout and the testbed's certificate, and the app's memory and CPU limits.
 
 ## 2. the herokuish build step
 

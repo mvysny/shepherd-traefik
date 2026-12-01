@@ -4,8 +4,8 @@ How the pieces compose — what no single symbol can say and what would be expen
 the box's inventory, the wiring, the flows, where to start reading. **Normative: the code
 conforms.** Change this file first, then the code. Not here: why (`decisions.md` — cite the `D_`),
 what upstream does (`research.md` — cite the `R_`), one symbol's or one script's behaviour (its doc
-comment or comment header), the module map (`AGENTS.md`). The code is still v2's where the build
-step, the installer and the hidden Jenkins are concerned; for those, this file is the target.
+comment or comment header), the module map (`AGENTS.md`). The code is still v2's where Traefik's
+layout and the installer's remaining manual steps are concerned; for those, this file is the target.
 
 ---
 
@@ -24,7 +24,11 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   It gives a request ten minutes to arrive, upload body included (`D_upload_timeout`).
 - **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`); one executor, so one
   build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
-  no Traefik route.
+  no Traefik route, which takes `traefik.enable=false`, since Traefik routes an unlabelled container
+  too (`R_traefik`). It runs `shepherd-jenkins`, built on the box from `installer/jenkins/`:
+  upstream's `lts-jdk21`, the plugins `plugins.txt` names, and `casc.yaml`, applied at every start,
+  so nothing set in its UI survives a restart. Its one account's password is
+  `/etc/shepherd/jenkins/admin-password`, mounted at `/run/secrets` (`D_single_operator`).
 - **`int_shepherd`**: the admin, from an image the box builds itself, serving the web admin on 8080
   behind Traefik at `admin.v-herd.app`, with the CLI inside (`D_java_admin`). It holds the Docker
   socket.
@@ -42,8 +46,9 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   restart policy.
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, root-only,
   then the operator's: the memory quota and per-project maxima (`D_quota`), Jenkins' address and
-  credentials, `hostDNS`, Google sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the
-  load. `int_shepherd` mounts `/etc/shepherd` read-only.
+  user, `hostDNS`, Google sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
+  `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
+  `jenkins/admin-password` there.
 - **`/var/opt/shepherd`**: Jenkins' home; Traefik's certificates; and `admin`, the admin's state,
   root-only and mounted read-write into `int_shepherd` at the same path: the descriptors in
   `projects/`, the user registry `users.json` (`D_admin_state`). The admin writes each file

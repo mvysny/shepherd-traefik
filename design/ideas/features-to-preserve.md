@@ -16,7 +16,7 @@ and are all dropped. Every "v2 today" cell below is read off this repo's code an
 dropping (or *decided*, with its `D_`).
 
 **The shape of the answer, up front.** The run, publish and admin halves are v2's and mostly ✅;
-the build half is rewritten by `D_buildpack` and is mostly 🧪, waiting on Jenkins; and reading the code turned up four
+the build half is rewritten by `D_buildpack` and is mostly 🧪, now run under Jenkins on the testbed; and reading the code turned up four
 things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
 (`F_build_mem_limit`), build mail (`F_build_notify`), and a reboot-safe wait (`F_safe_reboot`).
 
@@ -35,7 +35,7 @@ things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
 | `F_custom_dockerfile` | A per-project `Dockerfile` path | `build.dockerFile` → `DOCKERFILE` | no `Dockerfile` at all, no escape hatch (`D_buildpack`) | ✂️ decided |
 | `F_build_cache` | A rebuild doesn't download the dependency tree again | per-project `--cache-to type=local`; on 5678912.xyz that directory held 4 KB while BuildKit's own cache held 3.2 GB (`R_buildkit_flags`) | the volume `cache-<id>`; warm rebuilds measured (`R_herokuish`) | 🧪 |
 | `F_cache_isolation` | …and that cache is the project's own | the layer cache per project; a `RUN --mount=type=cache` in the repo is shared box-wide | by construction: the volume's name is ours, and a buildpack has no syntax to name another (`D_buildpack`) | 🔧 |
-| `F_build_serial` ⁿᵉʷ | Never two builds at once | `concurrentJenkinsBuilders: 1` in `config.json`, which only the quota reads; **the installer's printed step 5 sets Jenkins to 2 executors** | one executor, set by the installer (`v-herd-next.md`: no first-run wizard) | 🔧 |
+| `F_build_serial` ⁿᵉʷ | Never two builds at once | `concurrentJenkinsBuilders: 1` in `config.json`, which only the quota reads; **the installer's printed step 5 sets Jenkins to 2 executors** | one executor, `numExecutors: 1` in `installer/jenkins/casc.yaml`; run on the testbed (`testing.md` → *jenkins*) | 🧪 |
 | `F_build_history` ⁿᵉʷ | Past builds and each one's log | Jenkins' job history, console log with the git SHA; `shepherd-cli builds` / `buildlog`; the web admin's builds page; kept 3 days (`LogRotator`) | unchanged | ✅ |
 | `F_build_timeout` ⁿᵉʷ | A hung build is killed | 15 minutes, absolute (build-timeout plugin, in the job XML) | the same; `shepherd-build` removes its containers when killed (`testing.md` → *build-step*), but a cold Vaadin build near its cap can thrash for 27 minutes (`R_memory_cap`) | 🔧 |
 | `F_build_notify` ⁿᵉʷ | Mail a project's admins when its build fails | a `Mailer` publisher in the job XML, to the owner and `additionalAdmins`; **the installer configures no SMTP**, so nothing leaves the box | `build-failure-notifications.md` | 🕳️ |
@@ -48,8 +48,8 @@ gets them for the first time.
 
 **`F_build_serial`'s two numbers disagree.** `config.json` says one builder and the quota budgets
 one build; the printed step 5 tells the operator to set Jenkins' executors to 2. A box set up by the
-letter of the steps runs two builds at once against a quota sized for one. The installer setting
-Jenkins up itself removes the step; until then the step is wrong.
+letter of the steps runs two builds at once against a quota sized for one. The installer now sets
+Jenkins up itself, with one executor, and the step is gone.
 
 **`F_build_timeout` cuts both ways under herokuish.** The build runs in a container that
 `shepherd-build` starts; Jenkins killing the shell detaches the client and, as far as known, leaves
@@ -109,7 +109,7 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 
 | `F_` | Feature | v2 today | v-herd-next | |
 |---|---|---|---|---|
-| `F_install` | Reproducible host provisioning | `install`: Docker, address pools, snapshotter, directories, cron, `config.json`; then seven printed manual steps | Ubuntu 26.04 only (`D_host_os`); the steps automated, no prompts, a self-signed certificate on the testbed (`D_wildcard_cert`); the Cloudflare token. Rewritten: no prompts, each step only when its result is missing, run on the testbed (`testing.md` → *installer*); Jenkins, the admin's image, TLS and `compose up` still printed as manual steps | 🔧 |
+| `F_install` | Reproducible host provisioning | `install`: Docker, address pools, snapshotter, directories, cron, `config.json`; then seven printed manual steps | Ubuntu 26.04 only (`D_host_os`); the steps automated, no prompts, a self-signed certificate on the testbed (`D_wildcard_cert`); the Cloudflare token. Rewritten: no prompts, each step only when its result is missing, run on the testbed (`testing.md` → *installer*); Jenkins built and configured by it, no wizard (`testing.md` → *jenkins*); the admin's image, TLS and `compose up` still printed as manual steps | 🔧 |
 | `F_uninstall` ⁿᵉʷ | Tear the box down, symmetric with `install` | `uninstall`; keeps `/etc/shepherd`; its `docker system prune -a -f` leaves named volumes | removes everything but the packages, `/etc/shepherd` and the admin's state included (`D_admin_state`); the `cache-<id>` volumes, and Postgres' once they exist. Run on the testbed after an install, not yet on a box with apps. Keeping the projects is `uninstall-keeps-projects.md` | 🧪 |
 | `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the same script, which also removes every `cache-<id>` volume no build is using; no per-project purge (`D_buildpack`). Written, not yet run | 🔧 |
 | `F_safe_reboot` ⁿᵉʷ | Wait until no build runs before a reboot | `shepherd-cli shutdown` and the admin's *Shutdown* button: Jenkins' quiet-down, then a wait on the build **queue**, not on the running build | `safe-box-upgrade.md` | 🔧 |
@@ -126,8 +126,9 @@ Say so if any of these is wrong:
 
 - **`F_build_dockerfile` and `F_custom_dockerfile`**: decided, `D_buildpack`, with no escape hatch
   for the tail that would want one.
-- **Jenkins' public route, `jenkins-admin.<domain>`**: decided, Jenkins is hidden (`v-herd-next.md`).
-  The first-run wizard and plugin updates it served move into the installer or an SSH tunnel.
+- **Jenkins' public route, `jenkins-admin.<domain>`**: decided and built, Jenkins is hidden
+  (`D_single_operator`). The first-run wizard became `casc.yaml`, plugin updates a rebuild of the
+  image, and the UI an SSH tunnel.
 - **Traefik's API on :8080** (`--api.insecure=true`, published on the host): decided, it goes
   (`D_hosting_firewall`).
 - **`F_apex_domain`'s toggle**, `publishOnMainDomain`, if `Q_custom_https` drops custom domains.

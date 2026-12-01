@@ -19,11 +19,11 @@
 #
 # NOTHING SURVIVES
 # ----------------
-# /etc/shepherd/config.json, and all of /var/opt/shepherd: the admin's state (every project's
-# descriptor and the user registry), Jenkins' home, and the TLS certificates, which a reinstall
-# issues again. Also /etc/docker/daemon.json (so the enlarged address pools revert), every image
-# (shepherd-runtime included), the projects' cache-<id> volumes, .env beside this script, and the
-# cron and shepherd-cli links. A later `install` starts from no state; the projects are registered
+# All of /etc/shepherd: config.json and Jenkins' password. All of /var/opt/shepherd: the admin's
+# state (every project's descriptor and the user registry), Jenkins' home, and the TLS certificates,
+# which a reinstall issues again. Also /etc/docker/daemon.json (so the enlarged address pools
+# revert), every image (shepherd-runtime and shepherd-jenkins included), the projects' cache-<id>
+# volumes, .env beside this script, and the cron and shepherd-cli links. A later `install` starts from no state; the projects are registered
 # again (D_admin_state in design/decisions.md). The packages docker.io, docker-buildx and
 # docker-compose-v2 stay.
 set -euo pipefail
@@ -51,7 +51,7 @@ read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 # Restart the docker daemon, in order for the settings to take effect:
 systemctl restart docker.service
 
-# Jenkins' home, the admin's state and the TLS certificates; then the box-wide settings.
+# Jenkins' home, the admin's state and the TLS certificates; then the box-wide settings and Jenkins' password.
 rm -rf /var/opt/shepherd
 rm -rf /etc/shepherd
 

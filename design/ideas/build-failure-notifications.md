@@ -69,7 +69,7 @@ credential for SMTP. So the decision above cannot ride on the publisher v2 alrea
 1. **The admin sends; the job's `Mailer` publisher goes.** The admin already reads every job's last
    build (`getJobsOverview`); a background task notices a newly finished failed build and sends one
    mail. It catches every failure, a clone that fails or a timeout as much as a failing build step,
-   and keeps `mailer` out of Jenkins' `plugins.txt` (`v-herd-next.md`). It needs to
+   and keeps `mailer` out of Jenkins' `installer/jenkins/plugins.txt`. It needs to
    remember the last build it mailed per project, the first state of its own the admin keeps beside
    the descriptor; a restart must neither re-mail nor skip.
 2. **The build step calls the admin on failure**: `shepherd-build`'s exit trap runs a

@@ -15,12 +15,13 @@ import java.time.Instant
 import kotlin.io.path.createDirectories
 import kotlin.io.path.div
 import kotlin.io.path.exists
+import kotlin.io.path.writeText
 import kotlin.test.expect
 
 /**
- * Drives a real Jenkins in a Testcontainers container. Jenkins runs without plugins, so a job's git
- * checkout and mailer are dropped, and its build fails at once: the container has no `shepherd-build`.
- * Every test leaves Jenkins as it found it: no jobs, nothing queued, not quieting down.
+ * Drives shepherd-jenkins, built from `installer/jenkins`, in a Testcontainers container. A job clones
+ * its repo from GitHub, then its build fails: the container has no `shepherd-build`. Every test leaves
+ * Jenkins as it found it: no jobs, nothing queued, not quieting down.
  */
 class RealJenkinsTest {
     companion object {
@@ -37,13 +38,18 @@ class RealJenkinsTest {
     }
 
     private val jenkinsUrl get() = "http://${jenkins.host}:${jenkins.firstMappedPort}"
-    private val jenkinsClient get() = SimpleJenkinsClient(jenkinsUrl)
+    private val jenkinsClient get() = SimpleJenkinsClient(jenkinsUrl, "admin", JenkinsContainer.PASSWORD)
 
     @Test fun smoke() {
         expect(setOf()) { jenkinsClient.getQueue() }
         expect(setOf()) { jenkinsClient.getBuildExecutorStatus() }
         expect(listOf()) { jenkinsClient.getJobsOverview() }
         expect(false) { jenkinsClient.isQuietingDown() }
+    }
+
+    @Test fun wrongPasswordIsRefused() {
+        val ex = assertThrows<HttpResponseException> { SimpleJenkinsClient(jenkinsUrl, "admin", "admin").getQueue() }
+        expect(401) { ex.statusCode }
     }
 
     @Test fun quietDown() {
@@ -78,9 +84,10 @@ class RealJenkinsTest {
         private val id = fakeProject.id
 
         @BeforeEach fun createClient(@TempDir root: Path) {
-            fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"))
+            fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"), root / "jenkins-password")
             val config = Config(10240, 1, Resources(512, 1f), Resources(3072, 2f), JenkinsConfig(jenkinsUrl))
             JsonUtils.saveToFile(config, fs.configFile)
+            fs.jenkinsPasswordFile.writeText(JenkinsContainer.PASSWORD + "\n")
             client = JenkinsBasedShepherdClient(fs, containers)
         }
 

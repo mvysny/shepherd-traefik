@@ -1,0 +1,27 @@
+# Jenkins as Shepherd runs it, applied by the configuration-as-code plugin at every start: a change
+# made in Jenkins' UI is gone after the next restart. The keys a running Jenkins accepts are listed
+# at /manage/configuration-as-code/reference.
+jenkins:
+  systemMessage: >-
+    Shepherd's builds. Configured as code by installer/jenkins/casc.yaml: a change made here is
+    lost at the next restart.
+  # One build at a time on the box: the memory quota budgets one (D_quota), and config.json's
+  # concurrentJenkinsBuilders says 1.
+  numExecutors: 1
+  # No agents, so no inbound agent port.
+  slaveAgentPort: -1
+  noUsageStatistics: true
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        # The one account, which the admin drives Jenkins with. `install` writes its password to
+        # /etc/shepherd/jenkins/admin-password, which docker-compose.yaml mounts at /run/secrets.
+        - id: admin
+          password: "${admin-password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+unclassified:
+  location:
+    url: "http://jenkins:8080/"

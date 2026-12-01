@@ -1,0 +1,8 @@
+# Jenkins' plugins, installed into shepherd-jenkins by jenkins-plugin-cli with their dependencies.
+# No versions: every build of the image takes the newest of each (R_jenkins_image). A plugin
+# earns its line by what names it.
+configuration-as-code  # casc.yaml configures Jenkins at every start, with no setup wizard
+git                    # SimpleJenkinsClient.getJobXml: the job's SCM and its H/5 poll
+timestamper            # getJobXml: the job's TimestamperBuildWrapper
+build-timeout          # getJobXml: the job's 15-minute BuildTimeoutWrapper
+mailer                 # getJobXml: the job's Mailer publisher, until build-failure-notifications.md decides

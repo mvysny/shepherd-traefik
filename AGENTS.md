@@ -46,7 +46,7 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Module map
 
-- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `shepherd-build` (Jenkins' build step), `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-traefik-connect-networks`.
+- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `shepherd-build` (Jenkins' build step), `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-traefik-connect-networks`.
 - `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in.
@@ -82,7 +82,8 @@ virsh -c qemu:///system shutdown shepherd2-tb  # stop the VM afterwards; it hold
 
 The web admin in dev mode: run `com.github.mvysny.shepherd.web.MainKt` with the program argument `dummy`, which
 wires `FakeShepherdClient` and pre-creates the admin `mavi@vaadin.com` / password `admin`. Some tests start real
-containers, through Testcontainers and the `docker` CLI, and need a working local Docker daemon.
+containers, through Testcontainers and the `docker` CLI, and need a working local Docker daemon; `RealJenkinsTest`
+also needs the network, since it builds `installer/jenkins/` and its jobs clone from GitHub.
 
 ## Skills this project follows
 

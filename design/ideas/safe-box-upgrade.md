@@ -15,7 +15,7 @@ more to upgrade than apt reaches.
   2. `apt full-upgrade`, without prompts; `docker.io` moves with it.
   3. The admin plane's images: Traefik's pinned tag pulled; `docker compose build --pull` rebuilds
      Jenkins' image on upstream's `lts-jdk21` with the newest of each plugin in `plugins.txt`
-     (`v-herd-next.md`), and the admin's on a freshly pulled JRE (`D_java_admin`). A failed build
+     (`architecture.md` → `int_jenkins`), and the admin's on a freshly pulled JRE (`D_java_admin`). A failed build
      stops the script with nothing recreated. Then Jenkins is stopped and `jenkins_home/plugins`
      emptied, so that its start copies in the image's plugins and only those; a plugin dropped from
      the list would otherwise stay, never upgraded again (`R_jenkins_image`). Emptying it under a

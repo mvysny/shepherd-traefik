@@ -25,8 +25,13 @@ Six of v-herd.eu's projects build from private repos, on a company GitLab and on
 - **The credential never reaches the build.** Jenkins clones; the build step streams the checkout
   into the build container without `.git` (`shepherd-build`'s `--exclude=.git`). The build runs whatever
   code the repo carries, and it never sees the key, nor does the app.
-- **Jenkins is hidden** (`v-herd-next.md`), so the box's admin can no longer click a credential into
-  Jenkins' UI from a browser at `jenkins-admin.<domain>`; it is an SSH tunnel, or the admin does it.
+- **Jenkins is hidden** (`D_single_operator`), so the box's admin can no longer click a credential
+  into Jenkins' UI from a browser at `jenkins-admin.<domain>`; it is an SSH tunnel, or the admin
+  does it.
+- **`casc.yaml` is applied at every start and declares no credential.** Whether a credential made
+  through the UI or the API survives a restart untouched is **[unverified]**; the testbed check
+  below restarts Jenkins once to see. The SSH host-key strategy, if it needs setting, is a
+  `casc.yaml` line.
 
 ## Open, in the order it needs answering
 
