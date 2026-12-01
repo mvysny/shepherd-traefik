@@ -58,9 +58,10 @@ trimmed.
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
   `curl --resolve`. Never an `/etc/hosts` line, and never a `.app` name: browsers force those to
   https.
-- **Defaults: 4 vCPU, 4 GB, 40 GB**, enough for one 2 GB build beside Jenkins, Traefik, the admin
-  and a handful of 256 MB apps; `TESTBED_*` overrides them for a scenario that needs more, a 3 GB
-  build among them.
+- **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `README.md` asks of a Shepherd box, and a
+  test VM gets no less (the owner, 2026-12-01): one 3 GB build beside Jenkins, Traefik, the admin
+  and a handful of apps. `TESTBED_*` sizes the VM at `create`; `reset` keeps the size the snapshot
+  was taken with, so another size is `destroy` and `create`.
 
 ## Scenarios
 

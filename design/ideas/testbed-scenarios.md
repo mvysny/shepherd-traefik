@@ -14,8 +14,8 @@ which was written for Dokku and its Ruby CLI; only the order and the kinds of ch
   owner's group membership, so nothing needs restarting.
 - **Run a long install or build in the background with a log file**, and read the log when it ends.
 - **Room**: the dev box balloons to 30 GB of RAM; ask the owner for more disk rather than trimming a
-  scenario. A 3 GB build wants `TESTBED_MEMORY_MB=6144`.
-- **Stop the VM afterwards**: `virsh -c qemu:///system shutdown shepherd2-tb`; it holds 4 GB of the
+  scenario. The VM's 8 GB default holds a 3 GB build.
+- **Stop the VM afterwards**: `virsh -c qemu:///system shutdown shepherd2-tb`; it holds 8 GB of the
   dev box.
 
 ## Two gaps in the rig, before anything past the installer

@@ -24,12 +24,15 @@
 # ENVIRONMENT
 #   TESTBED_NAME       the VM's libvirt name. Default shepherd2-tb.
 #   TESTBED_CPUS       vCPUs. Default 4: a build is capped at 2, and apps run beside it.
-#   TESTBED_MEMORY_MB  RAM. Default 4096: one build's 2 GB, Jenkins, Traefik, the admin, and a
-#                      handful of 256 MB apps.
+#   TESTBED_MEMORY_MB  RAM. Default 8192, the least README.md asks of a Shepherd box: one build's
+#                      3 GB beside Jenkins, Traefik, the admin and a handful of apps.
 #   TESTBED_DISK_GB    the disk's virtual size. Default 40; it is a qcow2 overlay on the image, so the
 #                      host pays only for what the VM writes.
 #   TESTBED_SSH_KEY    the public key the VM's `ubuntu` user accepts. Default ~/.ssh/id_ed25519.pub.
 #   TESTBED_DOMAIN     the http box's domain. Default shepherd2.test, a reserved TLD.
+#
+# The sizes take effect at `create`. `reset` reverts to the snapshot, which keeps the size the VM was
+# created with, so another size is `destroy` and `create`.
 #
 # PREREQUISITES
 #   libvirt, QEMU and virt-install from apt; the caller in group `libvirt`. A shell started before the
@@ -41,7 +44,7 @@ set -euo pipefail
 
 readonly NAME="${TESTBED_NAME:-shepherd2-tb}"
 readonly CPUS="${TESTBED_CPUS:-4}"
-readonly MEMORY_MB="${TESTBED_MEMORY_MB:-4096}"
+readonly MEMORY_MB="${TESTBED_MEMORY_MB:-8192}"
 readonly DISK_GB="${TESTBED_DISK_GB:-40}"
 readonly SSH_KEY="${TESTBED_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}"
 readonly DOMAIN="${TESTBED_DOMAIN:-shepherd2.test}"

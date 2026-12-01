@@ -75,7 +75,7 @@ Every fact lives in exactly one of these; the others link to it.
 docker build -t mvysny/shepherd-java:latest .  # the admin image docker-compose.yaml runs
 design/verify_design_tripwires.sh             # the doc tripwires, after every doc change; CI runs it too
 testbed/testbed reset && testbed/testbed push && testbed/testbed install   # install the box into the testbed VM
-virsh -c qemu:///system shutdown shepherd2-tb  # stop the VM afterwards; it holds 4 GB of the dev box
+virsh -c qemu:///system shutdown shepherd2-tb  # stop the VM afterwards; it holds 8 GB of the dev box
 ```
 
 The web admin in dev mode: run `com.github.mvysny.shepherd.web.MainKt` with the program argument `dummy`, which
