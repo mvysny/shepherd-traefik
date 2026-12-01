@@ -90,6 +90,9 @@ them. **The build step chooses the buildpack** (the owner, 2026-12-01): the one 
 `pom.xml` or the Gradle one for a `build.gradle` or `build.gradle.kts`, each pinned to a release
 tag in the build step itself. A repo with none of these is refused, never guessed. The build's cache is a Docker volume the platform names for the project, `cache-<id>`, and
 nothing in the repo can name another. A `Dockerfile` in the repo is never read, for any project.
+**The app runs on Heroku's run image, not on the image that built it** (the owner, 2026-12-01):
+the built `/app` moves onto `shepherd-runtime`, which is `heroku/heroku:24` with herokuish's
+`/start`, and that is committed as `shepherd/<id>`.
 
 **A scheduled rebuild must not download the dependency tree again, and that cache must be the
 project's own.** A shared cache has two hazards. Concurrent writers corrupt it: Maven has no
@@ -132,12 +135,16 @@ project to keep. Why not no cache: a rebuild that downloads the internet is the 
 owner's own repos only: it reopens the cache hole for exactly the projects that take it, and is a
 second build path to cap and test (the owner, 2026-12-01: herokuish only).
 
-Why not Cloud Native Buildpacks, `pack` on `heroku/builder:24`, where Heroku itself went: smaller
-images on a separate run image, and perhaps one JDK layer shared by the apps on the same version
-**[unverified]**, where herokuish puts 211 MB into each; but `pack build` takes no memory or CPU
-limit for the build as far as anyone checked **[unverified]**, `pack` is a binary from outside
-Ubuntu's archive, and herokuish had been rehearsed twice (`R_pack`, `R_herokuish`). Left for
-later, not refused. Why not build settings as fields in the admin, named at registration: the repo
+Why not Cloud Native Buildpacks on `heroku/builder:24`, where Heroku itself went: a run image by
+design, and one JDK layer shared by the apps on the same JDK, where herokuish puts 211 MB into each
+(`R_cnb_lifecycle`). The lifecycle's phases run under our own `docker run`s, the build capped and
+without the socket, with no `pack` binary. But Heroku's CNB JVM buildpacks hand Maven and Gradle
+only the variables they name: `GRADLE_TASK` is one task, so a Vaadin Gradle app's production flag
+would move into its build file, and the licence key reaches no build. The phases are also twice
+the build step's glue, needed two Docker 29 workarounds in their first afternoon, and add about
+25 s to a build (`R_cnb_lifecycle`). `pack` would fold the phases into one command, but it lists
+no memory or CPU limit for the build, it is a binary from outside Ubuntu's archive (`R_pack`), and
+it runs the same buildpacks. Left for later, not refused. Why not build settings as fields in the admin, named at registration: the repo
 contract would stay `Procfile` and `system.properties`, so another builder could take over without
 touching a repo, but every setting would be a field in the model, the form and the rebuild check,
 where `.env` costs the admin nothing. The admin keeps build-time variables for what a repo must not
@@ -162,6 +169,18 @@ builds nothing, green. Why not tune Node, the Gradle daemon and Kotlin's compile
 down to fit 2 GB: a measurement per kind of app and a knob in every recipe, to save 1 GB that a
 box running one build at a time reserves once (`D_quota`).
 
+**The app gets its own image because the build's own image is the build stack**: compilers,
+headers, git and the buildpacks, plus whatever the build left in `/tmp` (`R_herokuish`), in every
+app. Heroku's run image has none of it, 365 packages against 559 (`R_run_image`), and it is the
+split the classic buildpacks are written for: a slug compiled on the build stack and run on the run
+stack, which is why the JDK lives in `/app`. The move is `docker cp` of `/app` out of the build
+container into a root `tar -x` in a container from `shepherd-runtime`, then `docker commit`. The
+build runs as `herokuishuser` rather than herokuish's per-build random user, whom no other image
+knows. Why not commit the build container, one command: the build stack with every app is what
+this replaces. Why not herokuish's `slug generate` and `slug import`: the same move in more
+commands. Why not `docker cp -a` into the runtime container: it writes every file as root, and
+`/start` then refuses to run (`R_run_image`, `R_herokuish`).
+
 The cost. **Every hosted repo needs files it doesn't have**, colleagues' repos included: a
 `Procfile`, usually a `system.properties`, and for some apps a recipe in a `.env`
 (`R_vaadin_builds` has a Maven Vaadin Boot one). **Those files are herokuish's**: another builder
@@ -173,7 +192,9 @@ repo that builds with neither Maven nor Gradle has to name its buildpack. **A bu
 passed at 3 GB (`R_vaadin_builds`, `R_memory_cap`), and the box reserves it once, for its one
 build (`D_quota`). Not yet so: `Resources.defaultBuildResources` is 2048 MB and the installer's
 `maxProjectBuildResources` 2500. **Images are bigger**: each app carries its own JDK, 211 MB under
-herokuish (`R_herokuish`). **Isolation is paid in disk**: a cache volume per project, which nothing collects,
+herokuish (`R_herokuish`). **The runtime image is ours to build**: `shepherd-runtime` holds
+herokuish's binary, which must be the build's own version, so a bump of the herokuish pin rebuilds
+it, and an app moves onto a new runtime image only at its next build. **Isolation is paid in disk**: a cache volume per project, which nothing collects,
 so a weekly purge stays; its cadence is the cache's real lifetime, and a nightly one would defeat
 the cache.
 

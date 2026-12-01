@@ -21,7 +21,9 @@ more to upgrade than apt reaches.
      the list would otherwise stay, never upgraded again (`R_jenkins_image`). Emptying it under a
      running Jenkins would pull its loaded plugins from under it. Last, `docker compose up -d`, which
      starts Jenkins and recreates what changed. Traefik on the host's network loses nothing in a
-     recreate (`D_network_per_project`).
+     recreate (`D_network_per_project`). `shepherd-runtime` rebuilds too, on a freshly pulled
+     `heroku/heroku:24`; the apps move onto it only at their next build (`D_buildpack`), so an OS
+     fix under an app waits for its build like a JDK fix does.
   4. A reboot if `/var/run/reboot-required` exists (`Q_reboot`); without one, the quiet-down is
      cancelled.
   5. The doctor.

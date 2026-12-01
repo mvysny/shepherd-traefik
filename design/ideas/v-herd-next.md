@@ -3,7 +3,8 @@
 Opened 2026-11-19 in the owner's v-herd repo, moved here on 2026-12-01 together with
 `herokuish-builds.md`, its older twin from 2026-09-11. **What is decided has graduated**: the
 platform's shape and how Jenkins stays current (`D_docker_traefik`), buildpack builds under
-herokuish alone, 3 GB each, with their settings in the repo's `.env` (`D_buildpack`; CNB is
+herokuish alone, 3 GB each, with their settings in the repo's `.env`, the app on Heroku's run image
+(`D_buildpack`; CNB is
 `cnb-builder.md`), the admin and its fixed deployment (`D_java_admin` and the entries after it).
 This note keeps the design still to be built, the trial, and what is open. The box is a new
 Hetzner VM for v-herd.app: x86-64, 16 vCPU, 30 GB RAM, Ubuntu 26.04.1, the testbed's release and architecture (read 2026-12-01). v2's box is deleted
@@ -30,8 +31,10 @@ once its projects have moved; nothing migrates from its install.
   project's build-time config vars go into a `gliderlabs/herokuish` container as one tar stream;
   the cache is the volume `cache-<id>`, named on our command line; memory and CPU are capped on
   the container; the buildpack is the repo's own, or picked from its `pom.xml` or `build.gradle`
-  (`D_buildpack`); the result is `docker commit`ed as `shepherd/<id>` with `/start web` as its
-  command. It replaces `installer/shepherd-build`'s `docker build`.
+  (`D_buildpack`); the built `/app` moves onto `shepherd-runtime` and is committed as
+  `shepherd/<id>` with `/start web` as its command (`D_buildpack`; prototype: `nx-build` with
+  `NX_RUNTIME`, the image `v-herd-next/nx-runtime.Dockerfile`). It replaces
+  `installer/shepherd-build`'s `docker build`.
 - **The admin** as in v2: the descriptor in `/etc/shepherd/java/projects/<id>.json`, the container
   on its own `<id>.shepherd` network, Traefik labels; it starts the app with `PORT=8080`. **Check
   before believing it**: that the admin passes no command of its own to `docker run`, so the
@@ -129,12 +132,6 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
 
 ## Open
 
-- `Q_commit_or_slug`: `docker commit` of the build container, or its `/app` moved onto a run
-  image? The move works (`R_run_image`, testing's *builder-spikes*): `heroku/heroku:24` plus
-  herokuish's `/start`, `v-herd-next/nx-runtime.Dockerfile`, and `nx-build` with `NX_RUNTIME`, a
-  dozen lines over the commit. It drops the build stack's compilers and the build's leftovers in
-  `/tmp`, at the cost of a runtime image built on the box whose herokuish matches the build's. It
-  is also the choice against CNB, which keeps every repo's `.env` as it is (`cnb-builder.md`).
 - `Q_purge_cache`: does `shepherd-clearcache` gain a per-project mode (a volume `rm`), and does the
   admin need a button for it?
 - `Q_descriptor`: the descriptor stays (`D_docker_traefik`). shepherd2-dokku blamed a descriptor plus

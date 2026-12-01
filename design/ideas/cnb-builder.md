@@ -3,7 +3,8 @@
 Opened 2026-12-01, when herokuish became v-herd-next's one builder and CNB was left for later, not
 refused (`D_buildpack`). Reopened the same day: taking the build tools out of the app images
 means a run image either way, and the slug route looked like half of CNB rebuilt by hand. Both
-were spiked on the testbed (`design/testing.md` → *builder-spikes*). **Nothing here is decided.**
+were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the owner chose the slug
+(`D_buildpack`). **For later**: what CNB would buy, and what still stands in its way.
 
 ## What CNB buys, measured
 

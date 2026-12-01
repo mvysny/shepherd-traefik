@@ -28,9 +28,14 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   socket.
 - **`admin.int`**: the network of Jenkins and the admin; no app ever joins it
   (`D_network_per_project`).
+- **`shepherd-runtime`**: the image every app runs on, built on the box from
+  `installer/runtime/Dockerfile`: Heroku's run image `heroku/heroku:24` with herokuish's `/start`,
+  daemontools' `setuidgid` and `herokuishuser`, uid 32767, and no build tools (`D_buildpack`). It
+  takes its herokuish binary from the pinned herokuish image the builds run on, so a new pin
+  rebuilds it; an app moves onto a new one at its next build.
 - Per project `<id>`: the descriptor `/etc/shepherd/java/projects/<id>.json`, the source of truth;
   the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`
-  (`D_buildpack`); the image `shepherd/<id>`; the container `shepherd_<id>`, restarted by Docker's
+  (`D_buildpack`); the image `shepherd/<id>`, on `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's
   restart policy.
 - **`/etc/shepherd/java/config.json`**: the box-wide settings, written by the installer: the memory
   quota and per-project maxima (`D_quota`), Jenkins' address and credentials, `hostDNS`, Google
@@ -61,11 +66,12 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 1. Jenkins' git trigger sees the branch moved and runs the job, which exports the project's build
    env vars and calls `shepherd-build <id>` in the checkout.
 2. `shepherd-build` streams the checkout and the env vars into a build container from the pinned
-   herokuish image, with `cache-<id>` mounted and the project's build memory and CPU as its limits;
-   the buildpack the repo names, or else the one the build step picks for its `pom.xml` or
-   `build.gradle`, compiles it; a repo with neither is refused (`D_buildpack`).
-3. The finished container is committed as `shepherd/<id>` with `/start web` as its command, and
-   removed.
+   herokuish image, run as `herokuishuser`, with `cache-<id>` mounted and the project's build memory
+   and CPU as its limits; the buildpack the repo names, or else the one the build step picks for its
+   `pom.xml` or `build.gradle`, compiles it; a repo with neither is refused (`D_buildpack`).
+3. The built `/app` streams out of the build container into a container from `shepherd-runtime`,
+   which unpacks it as root, owners kept; that container is committed as `shepherd/<id>` with
+   `/start web` as its command, and both are removed.
 4. `shepherd-build` asks the admin to restart the project; the admin stops and removes
    `shepherd_<id>`, creates `<id>.shepherd` if the weekly prune took it, then starts the container
    again from the new image on that network, with `PORT=8080`,
