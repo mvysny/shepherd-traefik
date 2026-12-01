@@ -15,6 +15,8 @@ class TraefikDockerRuntimeContainerSystemTest {
         val c = TraefikDockerRuntimeContainerSystem("v-herd.app")
         expect(listOf("docker", "run", "-d", "-t", "--name", "shepherd_vaadin-boot-example-gradle", "--restart", "always",
             "--network", "vaadin-boot-example-gradle.shepherd", "-m", "256m", "--cpus", "1.0",
+            "-e", "PORT=8080",
+            "--label", "traefik.http.services.shepherd_vaadin-boot-example-gradle.loadbalancer.server.port=8080",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.entrypoints=https",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.rule=Host(`vaadin-boot-example-gradle.v-herd.app`)",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls=true",
@@ -26,6 +28,8 @@ class TraefikDockerRuntimeContainerSystemTest {
         val fakeProjectWithCustomDomain = fakeProject.copy(publication = Publication(false, false, setOf("Hello")))
         expect(listOf("docker", "run", "-d", "-t", "--name", "shepherd_vaadin-boot-example-gradle", "--restart", "always",
             "--network", "vaadin-boot-example-gradle.shepherd", "-m", "256m", "--cpus", "1.0",
+            "-e", "PORT=8080",
+            "--label", "traefik.http.services.shepherd_vaadin-boot-example-gradle.loadbalancer.server.port=8080",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle_http.entrypoints=http",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle_http.rule=Host(`Hello`)",
             "shepherd/vaadin-boot-example-gradle:latest")) { c.calculateDockerRunCommand(fakeProjectWithCustomDomain) }
@@ -33,6 +37,8 @@ class TraefikDockerRuntimeContainerSystemTest {
         val fakeProjectWithCustomDomain2 = fakeProject.copy(publication = Publication(true, false, setOf("Hello")))
         expect(listOf("docker", "run", "-d", "-t", "--name", "shepherd_vaadin-boot-example-gradle", "--restart", "always",
             "--network", "vaadin-boot-example-gradle.shepherd", "-m", "256m", "--cpus", "1.0",
+            "-e", "PORT=8080",
+            "--label", "traefik.http.services.shepherd_vaadin-boot-example-gradle.loadbalancer.server.port=8080",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.entrypoints=https",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.rule=Host(`vaadin-boot-example-gradle.v-herd.app`)",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls=true",
@@ -44,12 +50,36 @@ class TraefikDockerRuntimeContainerSystemTest {
             "shepherd/vaadin-boot-example-gradle:latest")) { c.calculateDockerRunCommand(fakeProjectWithCustomDomain2) }
     }
 
+    @Test fun runtimeEnvVarsSortedByName() {
+        val c = TraefikDockerRuntimeContainerSystem("v-herd.app")
+        val p = withEnv("SPRING_PROFILES_ACTIVE" to "prod", "DB_PASSWORD" to "s3cret")
+        val cmdline = c.calculateDockerRunCommand(p)
+        expect(listOf("-e", "PORT=8080", "-e", "DB_PASSWORD=s3cret", "-e", "SPRING_PROFILES_ACTIVE=prod")) {
+            cmdline.subList(cmdline.indexOf("-e"), cmdline.indexOf("--label"))
+        }
+    }
+
+    @Test fun redactedEnvVarsHideOnlyTheValues() {
+        val c = TraefikDockerRuntimeContainerSystem("v-herd.app")
+        val p = withEnv("DB_PASSWORD" to "s3cret")
+        val shown = c.calculateDockerRunCommand(p, redactEnv = true)
+        expect(true, shown.toString()) { shown.containsAll(listOf("PORT=8080", "DB_PASSWORD=***")) }
+        expect(false, shown.toString()) { shown.any { it.contains("s3cret") } }
+        expect(c.calculateDockerRunCommand(p).size) { shown.size }
+    }
+
     @Test fun updateProjectConfigNeedsRestartWhenTheCommandLineChanges() {
         val c = TraefikDockerRuntimeContainerSystem("v-herd.app")
         expect(false) { c.updateProjectConfig(fakeProject.copy(description = "new"), fakeProject) }
         expect(true) { c.updateProjectConfig(fakeProject.copy(runtime = ProjectRuntime(Resources(512, 1f))), fakeProject) }
         expect(true) { c.updateProjectConfig(fakeProject.copy(publication = Publication(additionalDomains = setOf("foo.com"))), fakeProject) }
+        expect(true) { c.updateProjectConfig(withEnv("A" to "1"), fakeProject) }
+        expect(true) { c.updateProjectConfig(withEnv("A" to "2"), withEnv("A" to "1")) }
+        expect(false) { c.updateProjectConfig(withEnv("A" to "1", "B" to "2"), withEnv("B" to "2", "A" to "1")) }
     }
+
+    private fun withEnv(vararg envVars: Pair<String, String>) =
+        fakeProject.copy(runtime = fakeProject.runtime.copy(envVars = linkedMapOf(*envVars)))
 
     @Test fun servicesNotSupported() {
         val c = TraefikDockerRuntimeContainerSystem("v-herd.app")

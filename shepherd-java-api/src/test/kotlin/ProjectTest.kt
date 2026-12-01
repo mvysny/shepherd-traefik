@@ -158,6 +158,15 @@ class GitRepoTest {
     }
 }
 
+class ProjectRuntimeTest {
+    @Test fun `PORT is Shepherd's to set`() {
+        val ex = assertThrows<IllegalArgumentException> {
+            ProjectRuntime(Resources.defaultRuntimeResources, mapOf("PORT" to "9090"))
+        }
+        expect(true, ex.message) { ex.message!!.contains("8080") }
+    }
+}
+
 class BuildSpecTest {
     @Test fun `a build env var name is a shell variable name`() {
         BuildSpec(Resources.defaultBuildResources, mapOf("VAADIN_OFFLINE_KEY" to "x", "_a1" to "y"))

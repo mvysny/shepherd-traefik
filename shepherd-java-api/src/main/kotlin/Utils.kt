@@ -6,6 +6,8 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
+import org.zeroturnaround.exec.MessageLogger
+import org.zeroturnaround.exec.MessageLoggers
 import org.zeroturnaround.exec.ProcessExecutor
 import org.zeroturnaround.exec.ProcessResult
 import java.io.IOException
@@ -19,18 +21,31 @@ import kotlin.io.path.outputStream
  * Example: `exec("ls", "-la")`
  * @throws ExecException if the command fails
  */
-internal fun exec(vararg command: String): String {
-    val result: ProcessResult = ProcessExecutor().command(*command)
+internal fun exec(vararg command: String): String = exec(command.toList(), command.toList(), MessageLoggers.DEBUG)
+
+/**
+ * Runs [command] as [exec] does, for a command line that carries secrets: a failure reports
+ * [shownCommand] instead, and zt-exec doesn't log the command line at all.
+ *
+ * Example: `execSecret(listOf("docker", "run", "-e", "DB_PASSWORD=x", …), listOf("docker", "run", "-e", "DB_PASSWORD=***", …))`
+ * @throws ExecException if the command fails
+ */
+internal fun execSecret(command: List<String>, shownCommand: List<String>): String =
+    exec(command, shownCommand, MessageLoggers.NOP)
+
+private fun exec(command: List<String>, shownCommand: List<String>, messageLogger: MessageLogger): String {
+    val result: ProcessResult = ProcessExecutor().command(command)
+        .setMessageLogger(messageLogger)
         .readOutput(true)
         .execute()
     if (result.exitValue != 0) {
-        throw ExecException(command.toList(), result.exitValue, result.outputString())
+        throw ExecException(shownCommand, result.exitValue, result.outputString())
     }
     return result.outputString()
 }
 
 /**
- * @property command the command that was run
+ * @property command the command that was run, secrets redacted (see [execSecret])
  * @property exitValue [ProcessResult.exitValue]
  * @property output [ProcessResult.outputString]. Will include both stdout and stderr.
  */

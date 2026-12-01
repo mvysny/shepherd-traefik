@@ -31,11 +31,9 @@ once its projects have moved; nothing migrates from its install.
   (`D_buildpack`, `architecture.md`), and has run on the testbed outside Jenkins (`testing.md` →
   *build-step*). What it still waits for is Jenkins: a run under the job the admin writes.
 - **The admin** as in v2: the descriptor in `/etc/shepherd/java/projects/<id>.json`, the container
-  on its own `<id>.shepherd` network, Traefik labels; it starts the app with `PORT=8080`. **Check
-  before believing it**: that the admin passes no command of its own to `docker run`, so the
-  image's `/start web` runs. `PORT` is not all the port contract needs: the image exposes no port,
-  so Traefik routes nothing to it until a label names 8080 (`R_traefik`), which the admin's labels
-  don't yet.
+  on its own `<id>.shepherd` network, Traefik labels. Its `docker run` passes no command, so the
+  image's `/start web` runs, with `PORT=8080` and the runtime env vars, and a label names 8080 to
+  Traefik, since the image exposes no port (`R_traefik`).
 - **The admin's redeploy**, a script in this repo run on the dev box (`D_java_admin`): it builds
   `shepherd-web` and `shepherd-cli` with `-Pvaadin.productionMode`, stamped with `git describe` for
   the admin's footer, copies them to the box, and there runs `docker compose build --pull shepherd
@@ -67,8 +65,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
 - **the build step**, herokuish under `docker run`, picking the buildpack: written, to be run
   under Jenkins;
-- **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with
-  them, and the port label Traefik needs (`R_traefik`);
+- **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
+  (`R_traefik`): written, to run on the testbed;
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
 

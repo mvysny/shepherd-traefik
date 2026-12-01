@@ -61,8 +61,9 @@ the trial used, now through Jenkins rather than by hand.
   `build.gradle`, so a root `package.json` doesn't build Node, a repo's `.env` or `.buildpacks`
   overriding the pick, and a repo with neither build file refused (`D_buildpack`); a canary
   build-time variable in neither the image's configuration nor its files; `shepherd/<id>` running `/start web` on `PORT=8080`, reached through
-  Traefik, which takes the port label the admin doesn't write yet (`features-to-preserve.md` →
-  `F_port_contract`, `R_traefik`); a runtime env var reaching the app (`F_runtime_env`).
+  Traefik by its port label (`features-to-preserve.md` → `F_port_contract`, `R_traefik`); a
+  runtime env var reaching the app, and a failed `docker run` reporting its value as `***`
+  (`F_runtime_env`).
 - **The timeout**: a build killed by Jenkins' 15-minute timeout leaves no `build-<id>` container
   behind (`F_build_timeout`).
 - **Measures** the disk one app takes, image plus cache volume, which the box's sizing still lacks,

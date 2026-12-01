@@ -157,6 +157,8 @@ public data class GitRepo(
  * Runtime project config.
  * @property resources what resources the project needs for running, memory and CPU. Please try to keep the memory requirements as low as possible, so that we can host as many projects as possible.
  * @property envVars environment variables, e.g. `SPRING_DATASOURCE_URL` to `jdbc:postgresql://liukuri-postgres:5432/postgres`
+ * @throws IllegalArgumentException if an [envVars] name contains whitespace or is `PORT`, which
+ * Shepherd sets to [PORT] itself.
  */
 @Serializable
 public data class ProjectRuntime @JvmOverloads constructor(
@@ -166,7 +168,15 @@ public data class ProjectRuntime @JvmOverloads constructor(
     init {
         envVars.keys.forEach { key ->
             require(!key.containsWhitespaces()) { "key $key: must not contain whitespaces" }
+            require(key != "PORT") { "PORT is set by Shepherd to $PORT, the port the app must listen on" }
         }
+    }
+
+    public companion object {
+        /**
+         * The port every app listens on: the container gets it as `PORT`, and Traefik routes to it.
+         */
+        public const val PORT: Int = 8080
     }
 }
 

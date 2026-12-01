@@ -3,9 +3,10 @@ package com.github.mvysny.shepherd.api.containers
 import com.github.mvysny.shepherd.api.ClientFeatures
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
+import com.github.mvysny.shepherd.api.ProjectRuntime
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
-import com.github.mvysny.shepherd.api.exec
+import com.github.mvysny.shepherd.api.execSecret
 import java.util.EnumSet
 
 /**
@@ -58,13 +59,26 @@ public class TraefikDockerRuntimeContainerSystem(
     override fun isProjectRunning(id: ProjectId): Boolean =
         DockerClient.isRunning(id.dockerContainerName)
 
-    internal fun calculateDockerRunCommand(project: Project): List<String> {
+    /**
+     * The `docker run` command that starts the project's container, with its env vars, limits and
+     * Traefik labels.
+     * @param redactEnv replaces each runtime env var's value with `***`, for a command line shown
+     * rather than run.
+     */
+    internal fun calculateDockerRunCommand(project: Project, redactEnv: Boolean = false): List<String> {
         // run the container in the background, with stdout (terminal) attached, with given name, and having the docker daemon keeping the container up.
         val cmdline = mutableListOf("docker", "run", "-d", "-t", "--name", project.id.dockerContainerName, "--restart", "always")
         cmdline.addAll(listOf("--network", project.id.dockerNetworkName)) // every project has its own network.
         // configure runtime resources
         cmdline.addAll(listOf("-m", "${project.runtime.resources.memoryMb}m", "--cpus", project.runtime.resources.cpu.toString()))
-        // add Traefik labels so that the routing works automatically.
+        cmdline.addAll(listOf("-e", "PORT=${ProjectRuntime.PORT}"))
+        // Sorted, so that updateProjectConfig sees a reordered map as no change.
+        project.runtime.envVars.toSortedMap().forEach { (name, value) ->
+            cmdline.addAll(listOf("-e", "$name=${if (redactEnv) "***" else value}"))
+        }
+        // The image exposes no port, and without this label Traefik routes nothing to the container
+        // (R_traefik in design/research.md). Every router of the container uses this one service.
+        cmdline.addAll(listOf("--label", "traefik.http.services.shepherd_${project.id.id}.loadbalancer.server.port=${ProjectRuntime.PORT}"))
         if (project.publication.publishOnMainDomain) {
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.entrypoints=https"))
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.rule=Host(`${project.id.id}.${hostDNS}`)"))
@@ -100,9 +114,9 @@ public class TraefikDockerRuntimeContainerSystem(
         // and we would need jq to parse shepherd json config file. Therefore,
         // it's easier to use shepherd-cli to restart the project.
 
-        // start the main project container.
-        val cmdline = calculateDockerRunCommand(project)
-        exec(*cmdline.toTypedArray())
+        // start the main project container. Runtime env vars may hold secrets, which a failure
+        // message must not carry.
+        execSecret(calculateDockerRunCommand(project), calculateDockerRunCommand(project, redactEnv = true))
     }
 
     override fun getRunLogs(id: ProjectId): String =

@@ -67,6 +67,10 @@ class MutableProjectTest : AbstractAppTest() {
         expectInvalid("Project ID foo-admin is reserved") { id = "foo-admin" }
     }
 
+    @Test fun validatePortNotARuntimeEnvVar() {
+        expectInvalid("PORT is set by Shepherd to 8080") { envVars = setOf(NamedVar("PORT", "9090")) }
+    }
+
     @Test fun validateMainDomain() {
         expectInvalid("Additional domains must not contain v-herd.app") { publishAdditionalDomains = mutableSetOf("v-herd.app") }
         expectInvalid("Additional domains must not contain *.v-herd.app") { publishAdditionalDomains = mutableSetOf("foo.v-herd.app") }

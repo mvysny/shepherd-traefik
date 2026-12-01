@@ -22,6 +22,12 @@ class UtilsTest {
         expect(true, ex.output) { ex.output.contains("no-such-file") }
     }
 
+    @Test fun execSecretFailureShowsTheRedactedCommand() {
+        val ex = assertThrows<ExecException> { execSecret(listOf("ls", "s3cret"), listOf("ls", "***")) }
+        expect(listOf("ls", "***")) { ex.command }
+        expect(false, ex.message) { ex.message!!.substringBefore(" failed with").contains("s3cret") }
+    }
+
     @Test fun jsonFileRoundTrip(@TempDir dir: Path) {
         val file = dir / "project.json"
         JsonUtils.saveToFile(fakeProject, file, prettyPrint = false)

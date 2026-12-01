@@ -63,22 +63,22 @@ gets (`D_buildpack`), karibu's cold build took 250 s (`R_vaadin_builds`).
 |---|---|---|---|---|
 | `F_run_limits` | Runtime memory and CPU per app | `docker run -m … --cpus …` from the descriptor (`TraefikDockerRuntimeContainerSystem`) | unchanged | ✅ |
 | `F_keep_alive` | Restart on crash and after a host reboot | `--restart always`; Traefik, Jenkins and the admin `restart: always` | unchanged | ✅ |
-| `F_runtime_env` | Per-project runtime env vars | `runtime.envVars` in the descriptor and the form, **but `calculateDockerRunCommand` passes none of them** | `-e` per variable, plus `PORT=8080` for `/start web` | 🔧 |
+| `F_runtime_env` | Per-project runtime env vars | `runtime.envVars` in the descriptor and the form, **but `calculateDockerRunCommand` passes none of them** | `-e` per variable, plus `PORT=8080` for `/start web`, which no variable may set; written, not yet run on the testbed | 🔧 |
 | `F_network_isolation` | No app reaches another app's ports | a network per project, Traefik on each (`D_network_per_project`); on the trial neither app reached the other (`v-herd-next.md`) | unchanged, but Traefik on the host's network instead of on each (`D_network_per_project`); what a container reaches beyond the apps stays open (`D_hosting_firewall`) | ✅ |
 | `F_postgres` | Optional per-project Postgres | the name `shepherd_<id>_psql` reserved and killed on delete, never started; `ClientFeatures` lists no service | `postgres-support.md` | 🔧 |
 | `F_restart` | Restart one app on demand | `shepherd-cli restart`, also how `shepherd-build` hands over | unchanged | ✅ |
 
 **`F_runtime_env` is silently broken in v2.** The form saves the variables, `updateProject` sees the
 run command unchanged and restarts nothing, and the app never gets them. None of v2's hosted apps
-uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fix is a few lines in
-`calculateDockerRunCommand` and a test case, and it is a prerequisite of `F_postgres`.
+uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fix, in
+`calculateDockerRunCommand`, is a prerequisite of `F_postgres`.
 
 ## C. Publish
 
 | `F_` | Feature | v2 today | v-herd-next | |
 |---|---|---|---|---|
 | `F_subdomain` | The app at `https://<id>.<domain>` | Traefik `Host()` rule from a label | unchanged | ✅ |
-| `F_port_contract` | The app listens on 8080 | the image's `EXPOSE 8080`, from its own `Dockerfile` | the committed image exposes nothing, and Traefik routes nothing to such a container (`R_traefik`): a `loadbalancer.server.port=8080` label beside `PORT=8080` (`architecture.md` → *A commit lands*) | 🔧 |
+| `F_port_contract` | The app listens on 8080 | the image's `EXPOSE 8080`, from its own `Dockerfile` | the committed image exposes nothing, and Traefik routes nothing to such a container (`R_traefik`): a `loadbalancer.server.port=8080` label beside `PORT=8080` (`architecture.md` → *A commit lands*); written, not yet run on the testbed | 🔧 |
 | `F_wildcard_https` | One wildcard certificate, so a new app is on https at once | one resolver `default_shepherd` and wildcard `tls.domains` labels; the compose file has no `dnsChallenge`, left to the operator | Cloudflare DNS-01, configured by the installer on the `https` entrypoint, no TLS label on any router; a self-signed wildcard on the testbed (`D_wildcard_cert`) | 🔧 |
 | `F_custom_domains` ⁿᵉʷ | Extra domains per project | extra `Host()` rules on the `http` entrypoint, plain http only; `ClientFeatures` refuses https on them | https on them: an HTTP-01 resolver beside the DNS-01 one (`v-herd-next.md`); `Q_custom_https` | ✅ http · 🔧 https |
 | `F_apex_domain` ⁿᵉʷ | One project at the apex | **not a feature**: `publishOnMainDomain` only toggles the `<id>.<domain>` router, so that a project can live on its custom domains alone; nothing serves the apex | drop the toggle with custom domains, or keep it | ✂️ |

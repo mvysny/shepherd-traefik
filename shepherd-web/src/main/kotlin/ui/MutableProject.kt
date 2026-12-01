@@ -156,6 +156,9 @@ data class MutableProject(
         if (publishAdditionalDomains.any { it.endsWith(".$host") }) {
             throw ValidationException("Additional domains must not contain *.$host")
         }
+        if (envVars.any { it.name == "PORT" }) {
+            throw ValidationException("Runtime env var PORT is set by Shepherd to ${ProjectRuntime.PORT}, the port the app must listen on")
+        }
     }
 
     fun toProject(client: ShepherdClient): Project {
