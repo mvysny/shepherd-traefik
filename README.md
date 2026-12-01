@@ -226,14 +226,17 @@ Jenkins runs in the same private Docker network as the Web Admin, which talks to
 
 ## shepherd-cli
 
-Build the CLI via `./gradlew shepherd-cli:build`, then scp `shepherd-cli/build/distributions/*.zip` to the box,
-unzip it and run the `shepherd-cli` binary. In v2 it is also inside the admin's container:
+The CLI lives inside the admin's container, and `install` puts a wrapper on root's PATH that runs it there, so
+as root on the box:
 
 ```bash
-$ docker exec -ti -w /opt/shepherd-cli/bin int_shepherd ./shepherd-cli stats
+$ shepherd-cli stats
+$ shepherd-cli -h
 ```
 
-`shepherd-cli create` requires the project descriptor json. Here's a very simple example for the
+The CLI sees the container's files, not the host's: hand it a descriptor on stdin, as `-f -`.
+
+`shepherd-cli create -f - < my-project.json` requires the project descriptor json. Here's a very simple example for the
 [vaadin-boot-example-gradle](https://github.com/mvysny/vaadin-boot-example-gradle) project:
 
 ```json
@@ -318,8 +321,14 @@ admin refuses a project that asks for them.
 
 ### Updating a project
 
-The project config json files are located at `/etc/shepherd/java/projects/PROJECT_ID.json`.
-Do not edit the file in-place: copy it to `/root/`, edit it there, then run `./shepherd-cli update -f /root/file.json` then delete it from /root/.
+Do not edit the project's descriptor in place: export it, edit the copy, and hand it back:
+
+```bash
+$ shepherd-cli show -p PROJECT_ID > /root/PROJECT_ID.json
+$ vim /root/PROJECT_ID.json
+$ shepherd-cli update -f - < /root/PROJECT_ID.json && rm /root/PROJECT_ID.json
+```
+
 That way, Shepherd can track what has been changed, and can restart the project quickly if need be.
 
 ## Private Repositories & Credentials

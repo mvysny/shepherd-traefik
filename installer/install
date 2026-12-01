@@ -11,8 +11,8 @@ set -e -o pipefail
 # -----
 #   cd /opt/shepherd-traefik/installer && sudo ./install
 #
-# The CWD matters: the cron symlink and config.json's "shepherdHome" are both
-# derived from $(pwd), so run it from the checkout, not from elsewhere.
+# The CWD matters: the cron and PATH symlinks and config.json's "shepherdHome" are
+# all derived from $(pwd), so run it from the checkout, not from elsewhere.
 #
 # PREREQUISITES
 # -------------
@@ -76,6 +76,9 @@ chown 1000 /var/opt/shepherd/jenkins_home  # Jenkins runs as user 1000
 rm -rf /etc/cron.weekly/shepherd-clearcache
 ln -s "$(pwd)/shepherd-clearcache" /etc/cron.weekly/
 
+# The admin's CLI on root's PATH: a wrapper that runs it inside int_shepherd.
+rm -rf /usr/local/bin/shepherd-cli
+ln -s "$(pwd)/shepherd-cli" /usr/local/bin/
 
 # Prepare shepherd-java configuration file
 mkdir -p /etc/shepherd/java
@@ -136,4 +139,6 @@ echo "- docker restart int_shepherd"
 echo
 echo "7. Visit https://admin.mydomain.me to visit the Shepherd-Java Web administrative interface."
 echo '- Login with "mavi@vaadin.com"/"admin" and change the password'
+echo
+echo "8. The admin's CLI is on root's PATH and runs inside int_shepherd: try 'shepherd-cli stats'."
 

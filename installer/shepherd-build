@@ -16,7 +16,7 @@
 #
 # PREREQUISITES
 #   - The image shepherd-runtime, which `install` builds from runtime/Dockerfile.
-#   - A running int_shepherd: its shepherd-cli restarts the project.
+#   - A running int_shepherd: its CLI restarts the project, through the shepherd-cli beside this script.
 #   - The docker CLI with the daemon's socket, and tar.
 #
 # The repo builds with a buildpack, never with a Dockerfile, and names no cache of its own: the
@@ -103,4 +103,4 @@ docker commit --change 'CMD ["/start","web"]' "$slug" "shepherd/$id:latest" >/de
 echo "Built shepherd/$id"
 
 echo "Restarting $id"
-docker exec -w /opt/shepherd-cli/bin int_shepherd ./shepherd-cli restart -p "$id"
+"$(dirname -- "${BASH_SOURCE[0]}")/shepherd-cli" restart -p "$id"

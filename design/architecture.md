@@ -44,6 +44,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
 - **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: prunes images and
   the per-project caches weekly.
+- **`/usr/local/bin/shepherd-cli`**, a link to the installer's wrapper, which runs the admin's CLI
+  inside `int_shepherd` with `docker exec`; a descriptor goes in on stdin, as `-f -`.
 
 ## Wiring
 
@@ -59,7 +61,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 - In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
   swap in fakes through `Services.newFake()`.
 - The build step is a script Jenkins runs, not admin code: it reaches the admin back only through
-  `docker exec int_shepherd shepherd-cli restart -p <id>`.
+  `shepherd-cli restart -p <id>`, the installer's wrapper beside it, which `docker exec`s the CLI in
+  `int_shepherd` as the operator's link does; Jenkins sees the installer at the host's path.
 
 ## Flows
 

@@ -9,6 +9,7 @@ import com.github.mvysny.shepherd.api.Resources
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.PrintStream
 import java.nio.file.Path
@@ -133,5 +134,24 @@ class MainTest {
 
         run("delete", "-p", project.id.id, "-y")
         expect(false) { client.existsProject(project.id) }
+    }
+
+    @Test fun createAndUpdateFromStdin() {
+        val project = client.getProjectInfo(id).copy(id = ProjectId("my-project"))
+        withStdin(project.toJson()) { run("create", "-f", "-") }
+        expect(project) { client.getProjectInfo(project.id) }
+
+        withStdin(project.copy(description = "Updated").toJson()) { run("update", "-f", "-") }
+        expect("Updated") { client.getProjectInfo(project.id).description }
+    }
+
+    private fun withStdin(input: String, block: () -> Unit) {
+        val original = System.`in`
+        System.setIn(ByteArrayInputStream(input.toByteArray(Charsets.UTF_8)))
+        try {
+            block()
+        } finally {
+            System.setIn(original)
+        }
     }
 }

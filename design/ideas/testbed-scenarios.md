@@ -71,7 +71,8 @@ the trial used, now through Jenkins rather than by hand.
 
 ## 3. a project's life through the admin
 
-Create, save and delete through `shepherd-cli`, then the same through the web admin. A save that
+Create, save and delete through the host's `shepherd-cli` wrapper, the descriptor on stdin, then the
+same through the web admin. A save that
 changes only a runtime setting restarts the container and builds nothing; one that changes a
 build-time variable starts a build (`updateProject`). After delete: no container,
 no network, no Jenkins job, no `cache-<id>` volume. `deleteProject` today removes

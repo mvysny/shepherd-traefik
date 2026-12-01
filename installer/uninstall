@@ -26,7 +26,7 @@ set -e -o pipefail
 # /etc/docker/daemon.json (so the enlarged address pools revert), the projects'
 # cache-<id> volumes, every image (shepherd-runtime included), /var/opt/shepherd
 # (Jenkins home AND the Traefik TLS certificates - a reinstall re-issues them from
-# Let's Encrypt), and the weekly cache-purge cron symlink.
+# Let's Encrypt), the weekly cache-purge cron symlink and the shepherd-cli symlink.
 
 read -r -p "Warning: this will stop and kill all running Docker containers, including non-Shepherd ones. Press ENTER to proceed."
 
@@ -54,6 +54,9 @@ rm -rf /var/opt/shepherd
 
 # Remove the weekly cache-purge cron job installed by `install`.
 rm -rf /etc/cron.weekly/shepherd-clearcache
+
+# Remove the shepherd-cli wrapper's PATH symlink installed by `install`.
+rm -rf /usr/local/bin/shepherd-cli
 
 # keep /etc/shepherd configuration - see WHAT SURVIVES above.
 

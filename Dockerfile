@@ -3,15 +3,16 @@
 #
 # This image:
 # 1. Starts shepherd-java web service which listens on 8080
-# 2. Provides shepherd-cli script which you can use via `docker exec`.
+# 2. Provides the CLI at /opt/shepherd-cli/bin/shepherd-cli, which the host's
+#    installer/shepherd-cli wrapper runs via `docker exec`.
 #
 ## Usage ##
 #
 # Install Shepherd-Traefik as per instructions at https://github.com/mvysny/shepherd-traefik .
 # Once everything is configured, Shepherd-Web starts as part of running `docker-compose up -d`.
 #
-# To run shepherd-cli commands, exec commands via docker:
-# $ docker exec -ti -w /opt/shepherd-cli/bin int_shepherd ./shepherd-cli stats
+# To run shepherd-cli commands, as root on the box:
+# $ shepherd-cli stats
 #
 ## Building ##
 #

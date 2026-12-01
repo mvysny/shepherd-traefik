@@ -473,8 +473,11 @@ path nobody drills, so a value becomes configurable only when someone else wants
 **In a container, the admin is wired like the rest of the box**: Traefik routes it by its labels,
 as it routes every app, and serves it https under the same wildcard; it reaches Jenkins as
 `jenkins:8080` on `admin.int`, with no port published; the build step calls it back with
-`docker exec int_shepherd shepherd-cli restart`; and the host carries nothing but Docker, so
-`install` and `uninstall` stay as they are. Isolation plays no part: the admin is trusted, and the
+`docker exec int_shepherd shepherd-cli restart`; and the host carries nothing but Docker. The CLI
+reaches the operator's PATH anyway, as `installer/shepherd-cli`, a wrapper that `docker exec`s it,
+linked into `/usr/local/bin` the way the cache purge is linked into cron; the build step calls the
+same wrapper, so the `docker exec` line is written once. It costs the CLI the host's files: a
+descriptor goes in on stdin, as `-f -`. Isolation plays no part: the admin is trusted, and the
 Docker socket makes it root on the box wherever it runs.
 
 Why not CLI only, over SSH, which shepherd2-dokku chose until 2026-11-18 when the requirement had
@@ -500,7 +503,7 @@ installs unattended. Why not literals in the code: the testbed runs the same bui
 values, and the box's own `config.json` is where the operator looks for them. Why not run it on the
 host, as a systemd unit on Ubuntu's JRE, as shepherd2-dokku decided (its `design/decisions.md` →
 *Why does the admin run on the host rather than as a Dokku app?*): unattended-upgrades would patch
-the JRE and `shepherd-cli` would be on the operator's PATH, but the web admin is the control
+the JRE and `shepherd-cli` would read the host's files, but the web admin is the control
 surface and the redeploy pulls a patched JRE anyway, while the host costs a second way for Traefik
 to route (a file-provider route to the host gateway), Jenkins published on a host port, a new road
 for the build step's call back, and a unit, a user, a JRE and a folder more for `install` and

@@ -71,7 +71,7 @@ enum class Command(val argName: String) {
      */
     Create("create") {
         override fun run(args: Args, client: ShepherdClient) {
-            val project = Project.loadFromFile(Path(args.createSubcommand.jsonFile))
+            val project = loadProject(args.createSubcommand.jsonFile)
             client.createProject(project)
         }
     },
@@ -92,7 +92,7 @@ enum class Command(val argName: String) {
      */
     Update("update") {
         override fun run(args: Args, client: ShepherdClient) {
-            val project = Project.loadFromFile(Path(args.updateSubcommand.jsonFile))
+            val project = loadProject(args.updateSubcommand.jsonFile)
             client.updateProject(project)
         }
     },
@@ -191,5 +191,12 @@ enum class Command(val argName: String) {
         return args.project
     }
 }
+
+/**
+ * Reads the project descriptor from [file], or from stdin when [file] is `-`: the host's
+ * `shepherd-cli` wrapper runs this CLI in a container that sees none of the host's files.
+ */
+private fun loadProject(file: String): Project =
+    if (file == "-") Project.fromJson(System.`in`.reader().readText()) else Project.loadFromFile(Path(file))
 
 fun Build.formatShort(): String = "#${number} [${outcome}]: Started ${buildStarted.atZone(ZoneId.systemDefault())}, duration $duration"

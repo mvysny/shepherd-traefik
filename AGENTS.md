@@ -46,7 +46,7 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Module map
 
-- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `shepherd-build` (Jenkins' build step), `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `shepherd-clearcache` (weekly cron), `shepherd-traefik-connect-networks`.
+- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `shepherd-build` (Jenkins' build step), `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-traefik-connect-networks`.
 - `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in.

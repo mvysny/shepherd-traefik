@@ -68,14 +68,14 @@ class DeleteSubcommand: Subcommand(Command.Delete.argName, "Deletes a project. D
     override fun execute() {}
 }
 class CreateSubcommand: Subcommand(Command.Create.argName, "Creates a new project. Fails if the project already exists.") {
-    val jsonFile by option(ArgType.String, "file", "f", "The JSON file describing the project").required()
+    val jsonFile by option(ArgType.String, "file", "f", "The JSON file describing the project; '-' reads it from stdin").required()
     override fun execute() {}
 }
 class MetricsSubcommand: Subcommand(Command.Metrics.argName, "Shows basic metrics of the project's main container.") {
     override fun execute() {}
 }
 class UpdateSubcommand: Subcommand(Command.Update.argName, "Updates a project with the new configuration. Fails if the project doesn't exist yet.") {
-    val jsonFile by option(ArgType.String, "file", "f", "The JSON file describing the project").required()
+    val jsonFile by option(ArgType.String, "file", "f", "The JSON file describing the project; '-' reads it from stdin").required()
     override fun execute() {}
 }
 class BuildsSubcommand: Subcommand(Command.Builds.argName, "Lists last 10 builds of given project.") {
