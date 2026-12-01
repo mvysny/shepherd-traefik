@@ -111,7 +111,7 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 |---|---|---|---|---|
 | `F_install` | Reproducible host provisioning | `install`: Docker, address pools, snapshotter, directories, cron, `config.json`; then seven printed manual steps | Ubuntu 26.04 only (`D_host_os`); the steps automated, no prompts, a self-signed certificate on the testbed (`D_wildcard_cert`); the Cloudflare token | 🔧 |
 | `F_uninstall` ⁿᵉʷ | Tear the box down, symmetric with `install` | `uninstall`; keeps `/etc/shepherd`; its `docker system prune -a -f` leaves named volumes | removes the `cache-<id>` volumes, and Postgres' once they exist | 🔧 |
-| `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the caches are volumes, which nothing collects (`D_buildpack`'s cost, `Q_purge_cache`) | 🔧 |
+| `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the same script, which also removes every `cache-<id>` volume no build is using; no per-project purge (`D_buildpack`). Written, not yet run | 🔧 |
 | `F_safe_reboot` ⁿᵉʷ | Wait until no build runs before a reboot | `shepherd-cli shutdown` and the admin's *Shutdown* button: Jenkins' quiet-down, then a wait on the build **queue**, not on the running build | `safe-box-upgrade.md` | 🔧 |
 | `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unneeded: on the host's network Traefik has no attachments to lose (`D_network_per_project`) | ✂️ decided |
 
@@ -141,8 +141,6 @@ Say so if any of these is wrong:
   (`D_java_admin`).
 
 ## Open questions
-
-The build one is `v-herd-next.md`'s `Q_purge_cache`. Added here:
 
 - **`Q_custom_https`**: is https on custom domains needed at go-live? `v-herd-next.md` lists it as
   something v-herd-next must add; on v-herd.eu two projects use custom domains, and the cutover plan

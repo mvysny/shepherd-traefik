@@ -200,8 +200,10 @@ build (`D_quota`). **Images are bigger**: each app carries its own JDK, 211 MB u
 herokuish (`R_herokuish`). **The runtime image is ours to build**: `shepherd-runtime` holds
 herokuish's binary, which must be the build's own version, so a bump of the herokuish pin rebuilds
 it, and an app moves onto a new runtime image only at its next build. **Isolation is paid in disk**: a cache volume per project, which nothing collects,
-so a weekly purge stays; its cadence is the cache's real lifetime, and a nightly one would defeat
-the cache.
+so a weekly purge removes every project's cache (the owner, 2026-12-01). Its cadence is the cache's
+real lifetime: a nightly one would defeat the cache, and one fired by a full disk would let a broken
+cache live until then. There is no per-project purge and no button for one: a broken cache waits
+for the next purge, or for `shepherd-clearcache` run by hand.
 
 ## D_poll_scm — Why does Jenkins poll each repo, rather than take a webhook or a push?
 

@@ -121,8 +121,6 @@ The build step was the sidecar `nx-build`, since become `installer/shepherd-buil
 
 ## Open
 
-- `Q_purge_cache`: does `shepherd-clearcache` gain a per-project mode (a volume `rm`), and does the
-  admin need a button for it?
 - `Q_descriptor`: the descriptor stays (`D_docker_traefik`). shepherd2-dokku blamed a descriptor plus
   converger for drift that "killed both predecessors"; with shepherd-java as the only edit path, how
   real was that drift on v1 and v2? Worth a look before the admin grows fields.
