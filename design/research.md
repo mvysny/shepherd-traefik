@@ -1,4 +1,4 @@
-# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds; and the PaaS products surveyed before building on it
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads; and the PaaS products surveyed before building on it
 
 What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
 is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
@@ -450,6 +450,72 @@ for consistency; a marker already says where a claim came from, so the prose doe
   (`R_bridge`). **[unverified]**
 - Without a `tls.domains` declaring the wildcard, Traefik's ACME resolver orders one certificate per
   router, for the domains of its rule. **[unverified]**
+
+## R_traefik_timeouts — Traefik's timeouts and body size: uploads, WebSockets, slow responses
+
+The trials ran `traefik:latest` (3.8.0) in podman on the dev box's own network, with a file provider,
+a plain-http entrypoint, and an HTTP/1.1 client and backend in stdlib Python.
+
+- An entrypoint's `transport.respondingTimeouts` default to `readTimeout` 60 s, `idleTimeout` 180 s
+  and no `writeTimeout`, alike on 3.6.25 and 3.8.0. **[src]**
+- The 60 s `readTimeout` came in v2.11.2 and v3.0.0-rc5 (2024-04) against CVE-2024-28869, a slow
+  client holding connections; before, it was 0, and the maintainers named large uploads as the
+  one case it hurts (traefik#10598). **[docs]**
+- `readTimeout` bounds the whole request, headers and body, from its start, not the gap between two
+  reads as nginx's `client_body_timeout` does: a 10 MB body trickled over 150 s was cut at 60 s with
+  `499 Client Closed Request`, the backend holding 4 MB of it. **[verified 2026-12-01, Traefik 3.8.0]**
+- Over HTTP/2 the same deadline runs per stream from the request's headers, and closes the request
+  body when it fires. **[src]**
+- Traefik puts no limit on a body's size: a 500 MB body passed. **[verified 2026-12-01, Traefik
+  3.8.0]**
+- The `buffering` middleware's `maxRequestBodyBytes` answers 413 at once to a `Content-Length` above
+  it. **[verified 2026-12-01, Traefik 3.8.0]**
+- That middleware reads the whole body before forwarding any of it, past 1 MiB into a temp file.
+  **[src]**
+- Unless `disableResponseBuffer` (new in 3.8) is set, it holds back the whole response too, which
+  breaks a streamed response; a WebSocket, once upgraded, bypasses it. **[docs]**
+- An idle WebSocket stayed open for 11 minutes, when the probe stopped waiting. **[verified
+  2026-12-01, Traefik 3.8.0]**
+- No entrypoint timeout reaches a WebSocket: the upgrade hijacks the connection, and Go's hijack
+  clears the read and write deadlines the timeouts set. **[src]**
+- Go's HTTP/2 server leaves WebSocket over HTTP/2 (RFC 8441) off unless `GODEBUG=http2xconnect=1`,
+  which Traefik's image does not set. **[src]**
+- A response silent for 150 s, before its headers or between two chunks, came through whole.
+  **[verified 2026-12-01, Traefik 3.8.0]**
+- `serversTransport.forwardingTimeouts` cut neither by default: `dialTimeout` is 30 s,
+  `idleConnTimeout` 90 s over pooled idle connections only, `responseHeaderTimeout` 0. **[src]**
+- 3.8 adds `forwardingTimeouts.readTimeout` and `writeTimeout`, default 0, counting the gap between
+  two reads from the backend like nginx's `proxy_read_timeout`. **[src]**
+- Since 3.8.0 a router overrides the entrypoint's `readTimeout` and `writeTimeout`, by label
+  `traefik.http.routers.<r>.respondingtimeouts.readtimeout`; `idleTimeout` stays per entrypoint.
+  **[docs]**
+- With `readTimeout: 10m` on one router, a body trickled over 150 s passed there, while the same
+  upload through another router was cut at 60 s. **[verified 2026-12-01, Traefik 3.8.0]**
+- `--entrypoints.<ep>.transport.respondingtimeouts.readtimeout=10m` lands as a 10-minute
+  `readTimeout` in the static configuration. **[verified 2026-12-01, Traefik 3.6.25 and 3.8.0]**
+
+## R_vaadin_push — Vaadin Push and Upload behind a reverse proxy
+
+- Vaadin's `heartbeatInterval`, 300 s by default, is a plain POST of its own and never travels over
+  the push WebSocket. **[src]**
+- Up to Flow 24.2.1, Flow switched Atmosphere's `HeartbeatInterceptor` off, so nothing crossed an
+  idle push WebSocket at all. **[src]**
+- Since Flow 24.2.2 (vaadin/flow#17845), Atmosphere sends the client an `X` text frame after every
+  60 s in which the server sent nothing. **[src]**
+- Nothing travels from client to server over the socket to keep it open: Atmosphere's client
+  heartbeat is off by default. **[src]**
+- Vaadin 25.3's reverse-proxy page raises nginx's `proxy_read_timeout` to 300 s, the 60 s default
+  being "exactly the heartbeat interval, which leaves no margin at all". **[docs]**
+- When a proxy closes the socket, Atmosphere reopens it after 5 s; under the default `WEBSOCKET_XHR`
+  transport the client shows nothing meanwhile. **[src]**
+- The server keeps the changes it could not push until the client is back. **[src]**
+- On Vaadin 8, a write into a socket a proxy had silently dropped froze the client; the owner's post
+  *Vaadin 8 Push issues* (mvysny.github.io, 2020-11-11) advised a 10–20 minute proxy timeout. **[docs]**
+- Upload sends each file as one request, never chunked: multipart up to Vaadin 25.0, and by default
+  since 25.1 the raw bytes with an `X-Filename` header. **[src]**
+- Neither the component nor Vaadin's servlet limits a file's size by default. **[docs]**
+- In a Spring Boot app, Spring's own multipart limits, 1 MB a file and 10 MB a request, still apply
+  to a multipart upload. **[docs]**
 
 ## R_tls_wildcard — Let's Encrypt wildcards
 

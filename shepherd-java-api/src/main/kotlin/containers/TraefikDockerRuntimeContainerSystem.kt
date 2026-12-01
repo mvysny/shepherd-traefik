@@ -114,7 +114,12 @@ public class TraefikDockerRuntimeContainerSystem(
     override fun getMainDomainDeployURL(id: ProjectId): String = "https://${id.id}.${hostDNS}"
 
     override val features: ClientFeatures
-        get() = ClientFeatures(false, true, false, false, EnumSet.noneOf(ServiceType::class.java))
+        get() = ClientFeatures(
+            supportsPrivateRepos = false,
+            supportsCustomDomains = true,
+            supportsHttpsOnCustomDomains = false,
+            supportedServices = EnumSet.noneOf(ServiceType::class.java)
+        )
 
     override val name: String
         get() = "Traefik"

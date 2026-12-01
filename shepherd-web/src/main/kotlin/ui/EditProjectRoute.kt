@@ -229,16 +229,6 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
             // isVisible = features.supportsHttpsOnCustomDomains
             bind(binder).bind(MutableProject::publishAdditionalDomainsHttps)
         }
-        integerField("Max request body size, in megabytes, defaults to 1m. Increase if you intend your project to accept large file uploads.") {
-            setId("ingressMaxBodySizeMb")
-            isVisible = features.supportsIngressConfig
-            bind(binder).bind(MutableProject::ingressMaxBodySizeMb)
-        }
-        integerField("Proxy Read Timeout, in seconds, defaults to 60s. Increase to 6 minutes or more if you use Vaadin Push, otherwise the connection will be dropped out. Alternatively, set this to 3 minutes and set Vaadin heartbeat frequency to 2 minutes.") {
-            setId("ingressProxyReadTimeoutSeconds")
-            isVisible = features.supportsIngressConfig
-            bind(binder).bind(MutableProject::ingressProxyReadTimeoutSeconds)
-        }
         h3("Additional Services") {
             colspan = 2
             isVisible = features.supportedServices.isNotEmpty()

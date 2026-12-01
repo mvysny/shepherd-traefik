@@ -226,5 +226,4 @@ public fun ShepherdClient.validate(updatedOrCreatedProject: Project) {
     require(features.supportedServices.containsAll(updatedOrCreatedProject.additionalServices.map { it.type })) {
         "Current backend only supports these service types: ${features.supportedServices}; these services were attempted to be activated: ${updatedOrCreatedProject.additionalServices.map { it.type }}"
     }
-    // no need to check features.supportsIngressConfig since those are just ignored if not supported.
 }

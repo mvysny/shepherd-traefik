@@ -272,35 +272,14 @@ public data class Service(
  * Useful e.g. when CloudFlare unwraps https for us.
  * @property additionalDomains additional domains to publish to project at. Must not contain the main domain.
  * E.g. `yourproject.com`.
- * @property ingressConfig per-project reverse-proxy limits.
  */
 @Serializable
 public data class Publication(
     val publishOnMainDomain: Boolean = true,
     val https: Boolean = true,
     val additionalDomains: Set<String> = setOf(),
-    val ingressConfig: IngressConfig = IngressConfig()
 ) {
     init {
         require(publishOnMainDomain || additionalDomains.isNotEmpty()) { "The publication is empty: no DNS domains configured" }
-    }
-}
-
-/**
- * Per-project limits the reverse proxy in front of the app enforces. Applied only when
- * [ClientFeatures.supportsIngressConfig] is true; otherwise stored and ignored.
- * @property maxBodySizeMb max request body size, in megabytes; increase if you intend to upload large files.
- * @property proxyReadTimeoutSeconds how long the proxy waits for the app to answer, in seconds.
- * Increase to 6 minutes or more if you use Vaadin Push, otherwise the connection will be dropped. Alternatively, set this to 3 minutes and set
- * Vaadin heartbeat frequency to 2 minutes.
- */
-@Serializable
-public data class IngressConfig(
-    val maxBodySizeMb: Int = 1,
-    val proxyReadTimeoutSeconds: Int = 60,
-) {
-    init {
-        require(maxBodySizeMb >= 1) { "maxBodySize: must be 1 or greater but was $maxBodySizeMb" }
-        require(proxyReadTimeoutSeconds >= 1) { "proxyReadTimeout: must be 1 or greater but was $proxyReadTimeoutSeconds" }
     }
 }

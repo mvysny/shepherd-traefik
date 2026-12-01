@@ -27,7 +27,7 @@ services:
     # See https://mvysny.github.io/2-vaadin-apps-1-traefik/
     # The official Traefik docker image
     # Traefik 3.6+ required; otherwise docker client is too old and won't connect to newer docker daemon
-    image: traefik:v3.6
+    image: traefik:v3.8
     container_name: int_traefik
     command:
       # Enables the web UI and tells Traefik to listen to docker
@@ -39,6 +39,9 @@ services:
       # Enables http :80 entrypoint. This is because certain services (e.g. Cloudflare) are capable of unwrapping https to http,
       # and so Shepherd receives pure http traffic. See customdomains+http for more info.
       - --entrypoints.http.address=:80
+      # Ten minutes, not 60 s, to receive a whole request, upload body included (D_upload_timeout).
+      - --entrypoints.https.transport.respondingtimeouts.readtimeout=10m
+      - --entrypoints.http.transport.respondingtimeouts.readtimeout=10m
       # No-op certificate resolver by default; configure Traefik's dnsChallenge for wildcard DNS certificates for your DNS vendor.
       # Email address used for registration.
       - --certificatesresolvers.default_shepherd.acme.email=your@email

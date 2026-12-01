@@ -3,7 +3,6 @@ package com.github.mvysny.shepherd.web.ui
 import com.github.mvysny.shepherd.api.BuildSpec
 import com.github.mvysny.shepherd.api.Config
 import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.IngressConfig
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ProjectOwner
@@ -53,11 +52,6 @@ import java.math.BigDecimal
  * Useful e.g. when CloudFlare unwraps https for us. Ignored if there are no additional domains.
  * @property publishAdditionalDomains additional domains to publish to project at. Must not contain the main domain.
  * E.g. `yourproject.com`. You need to configure your domain DNS record to point to v-herd.app IP address first!
- * @property ingressMaxBodySizeMb Max request body size, in megabytes, defaults to 1m.
- * Increase if you intend to upload large files.
- * @property ingressProxyReadTimeoutSeconds Proxy Read Timeout, in seconds, defaults to 60s.
- * Increase to 6 minutes or more if you use Vaadin Push, otherwise the connection will be dropped out. Alternatively, set this to 3 minutes and set
- * Vaadin heartbeat frequency to 2 minutes.
  * @property additionalServices additional services, only accessible by your project. If you enable PostgreSQL, then use the following values to access the database:
  * JDBC URI: `jdbc:postgresql://postgres-service:5432/postgres`, username: `postgres`, password: `mysecretpassword`.
  */
@@ -122,14 +116,6 @@ data class MutableProject(
     var publishAdditionalDomainsHttps: Boolean,
     @field:NotNull
     var publishAdditionalDomains: MutableSet<String>,
-    @field:NotNull
-    @field:Min(1)
-    @field:Max(10)
-    var ingressMaxBodySizeMb: Int,
-    @field:NotNull
-    @field:Min(1)
-    @field:Max(600)
-    var ingressProxyReadTimeoutSeconds: Int,
 
     @field:NotNull
     var additionalServices: MutableSet<ServiceType>
@@ -155,8 +141,6 @@ data class MutableProject(
             publishOnMainDomain = true,
             publishAdditionalDomainsHttps = true,
             publishAdditionalDomains = mutableSetOf(),
-            ingressMaxBodySizeMb = 1,
-            ingressProxyReadTimeoutSeconds = 60,
             additionalServices = mutableSetOf()
         )
     }
@@ -204,7 +188,6 @@ data class MutableProject(
                 publishOnMainDomain = publishOnMainDomain,
                 https = publishAdditionalDomainsHttps,
                 additionalDomains = publishAdditionalDomains.toSet(),
-                ingressConfig = IngressConfig(ingressMaxBodySizeMb, ingressProxyReadTimeoutSeconds)
             ),
             additionalServices = additionalServices.map { Service(it) } .toSet(),
             additionalAdmins = if (projectAdmins.isEmpty()) null else projectAdmins.toSet(),
@@ -245,7 +228,5 @@ fun Project.toMutable(): MutableProject = MutableProject(
     publishOnMainDomain = publication.publishOnMainDomain,
     publishAdditionalDomainsHttps = publication.https,
     publishAdditionalDomains = publication.additionalDomains.toMutableSet(),
-    ingressMaxBodySizeMb = publication.ingressConfig.maxBodySizeMb,
-    ingressProxyReadTimeoutSeconds = publication.ingressConfig.proxyReadTimeoutSeconds,
     additionalServices = additionalServices.map { it.type } .toMutableSet()
 )

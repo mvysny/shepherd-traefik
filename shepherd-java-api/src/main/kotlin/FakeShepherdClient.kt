@@ -135,7 +135,12 @@ public class FakeShepherdClient @JvmOverloads constructor(
     override fun close() {}
 
     override val features: ClientFeatures
-        get() = ClientFeatures(true, true, true, true, EnumSet.allOf(ServiceType::class.java))
+        get() = ClientFeatures(
+            supportsPrivateRepos = true,
+            supportsCustomDomains = true,
+            supportsHttpsOnCustomDomains = true,
+            supportedServices = EnumSet.allOf(ServiceType::class.java)
+        )
 
     override val description: String
         get() = "Fake"

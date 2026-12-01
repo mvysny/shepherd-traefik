@@ -64,8 +64,7 @@ v-herd.eu's projects move.
 What it must add to v2: private repos (v2's `ClientFeatures` says unsupported, although Jenkins
 clones; `private-repo-credentials.md`); Postgres as a container on the project's network
 (`postgres-support.md`); https on custom domains (an HTTP-01 resolver beside the DNS-01 one);
-`ingressConfig`'s body size and timeouts as Traefik middlewares; build-failure mail
-(`build-failure-notifications.md`).
+build-failure mail (`build-failure-notifications.md`).
 
 What becomes dead weight in v2, from `herokuish-builds.md`: `--cache-from`/`--cache-to type=local`,
 the containerd snapshotter the installer enables for it, `shepherd-clearcache`'s wipe of

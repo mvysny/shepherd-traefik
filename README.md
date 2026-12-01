@@ -304,11 +304,7 @@ A more complex example:
     "https": true,
     "additionalDomains": [
       "demo.jdbiorm.eu"
-    ],
-    "ingressConfig": {
-      "maxBodySizeMb": 2,
-      "proxyReadTimeoutSeconds": 360
-    }
+    ]
   },
   "additionalServices": [
     {
@@ -319,7 +315,7 @@ A more complex example:
 ```
 
 The v2 backend supports custom domains but not private repositories, https on custom domains or Postgres; the
-admin refuses a project that asks for them. It stores `ingressConfig` but ignores it.
+admin refuses a project that asks for them.
 
 ### Updating a project
 

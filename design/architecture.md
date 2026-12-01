@@ -19,6 +19,7 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   on :80 and :443, with no API or dashboard. It discovers containers through the Docker socket,
   routes `https://<id>.v-herd.app` by their labels to each container's IP, joining none of their
   networks (`D_network_per_project`), and holds the one wildcard certificate (`D_wildcard_cert`).
+  It gives a request ten minutes to arrive, upload body included (`D_upload_timeout`).
 - **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`); one executor, so one
   build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
   no Traefik route.

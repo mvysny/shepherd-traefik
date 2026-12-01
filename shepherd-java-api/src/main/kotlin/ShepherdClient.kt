@@ -398,13 +398,11 @@ public class NoSuchProjectException(public val projectId: ProjectId, cause: Thro
  * @property supportsPrivateRepos if false, [GitRepo.credentialsID] is not supported and must be null.
  * @property supportsCustomDomains If false, [Publication.additionalDomains] is unsupported and must be empty.
  * @property supportsHttpsOnCustomDomains If false, [Publication.https] is unsupported and must be false.s
- * @property supportsIngressConfig if false, [Publication.ingressConfig] is stored but ignored, and the proxy uses its own defaults.
  * @property supportedServices set of supported service types, may be empty.
  */
 public data class ClientFeatures(
     val supportsPrivateRepos: Boolean,
     val supportsCustomDomains: Boolean,
     val supportsHttpsOnCustomDomains: Boolean,
-    val supportsIngressConfig: Boolean,
     val supportedServices: EnumSet<ServiceType>,
 )

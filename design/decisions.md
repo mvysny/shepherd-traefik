@@ -327,6 +327,29 @@ rewrite the zone, which makes it a bigger secret than any certificate, and one m
 `D_single_operator` holds. **The testbed exercises none of the https half**: the resolver, the token
 and Google sign-in first run on a box with a real zone.
 
+## D_upload_timeout — Why does Traefik give every request ten minutes, with no proxy settings per project?
+
+Both of Traefik's entrypoints take up to ten minutes to receive a request, where Traefik's default
+is 60 s (`installer/docker-compose.yaml`), and a project's descriptor carries no proxy settings.
+**The one limit Traefik puts on a request is time**: its `readTimeout` counts the whole request,
+body included, so with the default an upload that takes longer than a minute fails at any size
+(`R_traefik_timeouts`). Ten minutes carries 750 MB over a 10 Mbit/s uplink. **Nothing else needs
+setting**: Traefik puts no limit on a body's size, and cuts neither an idle push WebSocket nor a
+slow response (`R_traefik_timeouts`). Vaadin's own keep-alive on the socket, every 60 s since Flow
+24.2.2, is not even needed behind it (`R_vaadin_push`).
+
+Why not v1's per-project `ingressConfig`, a maximum body size and a proxy read timeout: both
+loosened nginx limits that Traefik does not have. nginx answered 413 above 1 MB, and cut an idle
+WebSocket after 60 s, which Vaadin up to Flow 24.2.1 left silent for good (`R_vaadin_push`). Why not an
+upload timeout per project, which Traefik 3.8 can set on a router by label (`R_traefik_timeouts`):
+a field in every project's form that one demo in many would touch, for a value that the box-wide
+setting already covers. If an app ever outgrows ten minutes, the box-wide value is one line. Why
+not 0, no limit at all: the 60 s default is Traefik's answer to clients that hold connections
+open by sending a request slowly (CVE-2024-28869), and ten minutes keeps a bound on that.
+
+The cost. **Every app, not only those with uploads, lets a slow client hold a connection for ten
+minutes**, where Traefik's default lets it hold one for one.
+
 ## D_host_os — Why Ubuntu 26.04 rather than 24.04?
 
 **Ubuntu 26.04 LTS, on the box and on the dev box**, deliberately the same, so a bug is never "the

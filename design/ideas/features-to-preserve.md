@@ -82,11 +82,7 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 | `F_wildcard_https` | One wildcard certificate, so a new app is on https at once | one resolver `default_shepherd` and wildcard `tls.domains` labels; the compose file has no `dnsChallenge`, left to the operator | Cloudflare DNS-01, configured by the installer (`D_wildcard_cert`) | 🔧 |
 | `F_custom_domains` ⁿᵉʷ | Extra domains per project | extra `Host()` rules on the `http` entrypoint, plain http only; `ClientFeatures` refuses https on them | https on them: an HTTP-01 resolver beside the DNS-01 one (`v-herd-next.md`); `Q_custom_https` | ✅ http · 🔧 https |
 | `F_apex_domain` ⁿᵉʷ | One project at the apex | **not a feature**: `publishOnMainDomain` only toggles the `<id>.<domain>` router, so that a project can live on its custom domains alone; nothing serves the apex | drop the toggle with custom domains, or keep it | ✂️ |
-| `F_ingress_tuning` ⁿᵉʷ | Per-project max body size and read timeout | `ingressConfig` stored and ignored (`supportsIngressConfig = false`) | Traefik middlewares (`v-herd-next.md`): `buffering` for the body size; the read timeout may need nothing **[unverified]** | 🔧 |
-
-**`F_ingress_tuning`'s read timeout was nginx's problem.** v1 needed it because nginx's 60-second
-`proxy_read_timeout` cut Vaadin Push. Whether Traefik cuts a long-lived response or a WebSocket at
-all is the thing to check before writing a middleware for it; if it doesn't, half of this row goes.
+| `F_ingress_tuning` ⁿᵉʷ | Per-project max body size and read timeout | gone with `ingressConfig`; Traefik has neither limit, and its entrypoints take ten minutes per request | unchanged (`D_upload_timeout`) | ✂️ decided |
 
 ## D. Project lifecycle
 
@@ -139,6 +135,8 @@ Say so if any of these is wrong:
   cache export only (`v-herd-next.md`).
 - **`shepherd-java-api` on Maven Central and the Kubernetes backend**: decided when the admin moved
   in (`AGENTS.md`).
+- **`F_ingress_tuning`, v1's per-project body size and proxy read timeout**: decided, one box-wide
+  ten-minute `readTimeout` instead (`D_upload_timeout`).
 - **`mvysny/shepherd-java` on Docker Hub**: decided, the box builds the admin's image
   (`D_java_admin`).
 
