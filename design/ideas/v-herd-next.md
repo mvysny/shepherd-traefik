@@ -28,6 +28,24 @@ once its projects have moved; nothing migrates from its install.
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and has an
   http mode for the testbed.
 
+## The first cut
+
+What the owner's nine apps on v2's 5678912.xyz need, and so what v-herd-next must do before its first
+install on the v-herd.app box (the migration strategy of 2026-12-01, in the owner's v-herd repo). They
+use buildpack builds and `https://<id>.<domain>`, nothing else:
+
+- **the installer, with no hand steps**: Jenkins configured as code and hidden, the fixed values
+  written into `config.json`, an http mode for the testbed;
+- **the build step**, herokuish under `docker run` (*The design still to build*), with the buildpack
+  field in the admin;
+- **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with them;
+- **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
+- **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
+
+Rehearsed on the testbed first; the https half first runs on the real box, which stays disposable
+until the first colleague's project lands. Everything in the next paragraph waits until before
+v-herd.eu's projects move.
+
 What it must add to v2: private repos (v2's `ClientFeatures` says unsupported, although Jenkins
 clones; `private-repo-credentials.md`); Postgres as a container on the project's network
 (`postgres-support.md`); https on custom domains (an HTTP-01 resolver beside the DNS-01 one);
