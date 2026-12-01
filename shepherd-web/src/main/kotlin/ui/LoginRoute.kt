@@ -37,9 +37,7 @@ class LoginRoute : VerticalLayout(), ComponentEventListener<AbstractLogin.LoginE
         alignItems = FlexComponent.Alignment.CENTER
 
         login.addLoginListener(this)
-        val loginI18n = LoginI18n.createDefault();
-        loginI18n.form.username = "E-mail"
-        login.setI18n(loginI18n)
+        login.setI18n(LoginI18n().apply { form = LoginI18n.Form().apply { username = "E-mail" } })
         add(login)
 
         maybeAddGoogleSignInButton()

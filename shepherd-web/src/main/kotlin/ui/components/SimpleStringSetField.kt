@@ -90,5 +90,4 @@ class SimpleStringSetField(label: String? = null) : CustomField<Set<String>>() {
         }
 }
 
-@VaadinDsl
 fun (@VaadinDsl HasComponents).simpleStringSetField(label: String? = null, block: (@VaadinDsl SimpleStringSetField).() -> Unit = {}) = init(SimpleStringSetField(label), block)

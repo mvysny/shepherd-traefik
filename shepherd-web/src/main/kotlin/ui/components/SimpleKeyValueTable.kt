@@ -44,7 +44,6 @@ open class SimpleKeyValueTable : KComposite() {
         div.strong(header)
         div.add(body)
     }
-    @VaadinDsl
     fun row(header: String, dsl: (@VaadinDsl HasComponents).() -> Unit) {
         addRow(header, buildSingleComponent(block = dsl))
     }
@@ -53,10 +52,8 @@ open class SimpleKeyValueTable : KComposite() {
     }
 }
 
-@VaadinDsl
 fun (@VaadinDsl HasComponents).simpleKeyValueTable(block: (@VaadinDsl SimpleKeyValueTable).() -> Unit = {}) = init(SimpleKeyValueTable(), block)
 
-@VaadinDsl
 fun (@VaadinDsl HasComponents).shepherdStatsTable() {
     val stats = Bootstrap.getClient().getStats()
     simpleKeyValueTable {
@@ -104,5 +101,4 @@ class ProjectQuickDetailsTable(project: Project? = null) : SimpleKeyValueTable()
     }
 }
 
-@VaadinDsl
 fun (@VaadinDsl HasComponents).projectQuickDetailsTable(project: Project? = null) = init(ProjectQuickDetailsTable(project))

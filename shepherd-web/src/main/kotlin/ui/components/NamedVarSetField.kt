@@ -122,5 +122,4 @@ private class NamedVarForm(val existingNames: Set<String>, val creating: Boolean
     }
 }
 
-@VaadinDsl
 fun (@VaadinDsl HasComponents).namedVarSetField(label: String? = null, block: (@VaadinDsl NamedVarSetField).() -> Unit = {}) = init(NamedVarSetField(label), block)

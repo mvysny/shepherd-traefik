@@ -111,7 +111,6 @@ class ProjectListRoute : KComposite() {
     }
 }
 
-@VaadinDsl
 private fun (@VaadinDsl HasComponents).buildLinks(project: ProjectView): HorizontalLayout {
     fun getIcon(result: BuildResult): String = when(result) {
         BuildResult.SUCCESS -> "✅"
@@ -133,7 +132,6 @@ private fun (@VaadinDsl HasComponents).buildLinks(project: ProjectView): Horizon
     }
 }
 
-@VaadinDsl
 fun (@VaadinDsl HasComponents).publishedURLsAsVerticalLayout(project: Project) : VerticalLayout {
     return verticalLayout {
         isPadding = false

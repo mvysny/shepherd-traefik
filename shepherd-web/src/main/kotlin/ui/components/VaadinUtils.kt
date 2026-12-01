@@ -17,7 +17,6 @@ import com.vaadin.flow.data.binder.ValidationResult
 import com.vaadin.flow.data.binder.Validator
 import com.vaadin.flow.data.binder.ValueContext
 
-@VaadinDsl
 fun <T> (@VaadinDsl Grid<T>).iconButtonColumn(
     icon: VaadinIcon,
     tooltip: String,

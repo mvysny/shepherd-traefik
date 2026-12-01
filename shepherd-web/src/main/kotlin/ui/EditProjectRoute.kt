@@ -261,5 +261,4 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
     }
 }
 
-@VaadinDsl
 fun (@VaadinDsl HasComponents).projectForm(creatingNew: Boolean, block: ProjectForm.() -> Unit = {}) = init(ProjectForm(creatingNew), block)
