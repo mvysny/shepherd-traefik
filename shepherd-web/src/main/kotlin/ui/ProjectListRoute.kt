@@ -32,11 +32,14 @@ import com.github.mvysny.shepherd.web.ui.components.showInfoNotification
 import com.vaadin.flow.component.Component
 import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.UI
+import com.vaadin.flow.component.grid.Grid
 import com.vaadin.flow.component.html.Anchor
 import com.vaadin.flow.component.icon.VaadinIcon
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout
 import com.vaadin.flow.component.orderedlayout.VerticalLayout
 import com.vaadin.flow.data.renderer.ComponentRenderer
+import com.vaadin.flow.router.BeforeEnterEvent
+import com.vaadin.flow.router.BeforeEnterObserver
 import com.vaadin.flow.router.PageTitle
 import com.vaadin.flow.router.Route
 import com.vaadin.flow.router.RouterLink
@@ -45,7 +48,9 @@ import jakarta.annotation.security.PermitAll
 @Route("", layout = MainLayout::class)
 @PageTitle("Projects")
 @PermitAll
-class ProjectListRoute : KComposite() {
+class ProjectListRoute : KComposite(), BeforeEnterObserver {
+    private lateinit var projectGrid: Grid<ProjectView>
+
     private val layout = ui {
         verticalLayout {
             setSizeFull()
@@ -58,12 +63,8 @@ class ProjectListRoute : KComposite() {
                 }
             }
 
-            val user = getCurrentUser()
-            val ownerEmail = if (user.isAdmin) null else user.email
-            val projects: List<ProjectView> = Bootstrap.getClient().getAllProjects(ownerEmail)
-            grid<ProjectView> {
+            projectGrid = grid<ProjectView> {
                 isExpand = true
-                setItems(projects)
 
                 componentColumn({ p -> buildLinks(p) }) {
                     isExpand = false; isAutoWidth = true
@@ -99,6 +100,14 @@ class ProjectListRoute : KComposite() {
                 setItemDetailsRenderer(ComponentRenderer { p -> ProjectQuickDetailsTable(p.project) })
             }
         }
+    }
+
+    // Loaded on every navigation, not once in the constructor: the router reuses this instance when
+    // navigating to the list from the list itself, as deleteProject() does.
+    override fun beforeEnter(event: BeforeEnterEvent) {
+        val user = getCurrentUser()
+        val ownerEmail = if (user.isAdmin) null else user.email
+        projectGrid.setItems(Bootstrap.getClient().getAllProjects(ownerEmail))
     }
 
     private fun createNewProject() {

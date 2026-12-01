@@ -81,7 +81,7 @@ virsh -c qemu:///system shutdown shepherd2-tb  # stop the VM afterwards; it hold
 
 The web admin in dev mode: run `com.github.mvysny.shepherd.web.MainKt` with the program argument `dummy`, which
 wires `FakeShepherdClient` and pre-creates the admin `mavi@vaadin.com` / password `admin`. Some tests start real
-containers through Testcontainers and need a working local Docker daemon.
+containers, through Testcontainers and the `docker` CLI, and need a working local Docker daemon.
 
 ## Skills this project follows
 

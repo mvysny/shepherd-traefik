@@ -1,12 +1,17 @@
 package com.github.mvysny.shepherd.web.ui
 
 import com.github.mvysny.kaributesting.v10.MockAccessDeniedException
+import com.github.mvysny.kaributesting.v10._click
 import com.github.mvysny.kaributesting.v10._expectOne
+import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.vaadin.flow.router.AccessDeniedException
+import com.github.mvysny.shepherd.web.Bootstrap
+import com.vaadin.flow.component.button.Button
+import com.vaadin.flow.component.html.Span
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import kotlin.test.expect
 
 class AdminRouteTest : AbstractAppTest() {
     @Test
@@ -26,5 +31,15 @@ class AdminRouteTest : AbstractAppTest() {
     fun userCantNavigate() {
         loginUser()
         assertThrows<MockAccessDeniedException> { navigateTo<AdminRoute>() }
+    }
+
+    @Test
+    fun shutDown() {
+        login()
+        navigateTo<AdminRoute>()
+        _expectOne<Span> { text = "Working normally" }
+        _get<Button> { text = "Shut Down" }._click()
+        _expectOne<Span> { text = "Shepherd is shut down, you can now update the host machine. Note that updating Jenkins can abort the shutdown mode and resume Shepherd" }
+        expect(true) { Bootstrap.getClient().builder.isShuttingDown() }
     }
 }

@@ -4,6 +4,9 @@ import com.github.mvysny.shepherd.api.FakeShepherdClient
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.web.AbstractAppTest
 import com.github.mvysny.shepherd.web.Bootstrap
+import jakarta.validation.ConstraintViolationException
+import jakarta.validation.ValidationException
+import org.junit.jupiter.api.assertThrows
 import kotlin.test.Test
 import kotlin.test.expect
 
@@ -48,5 +51,24 @@ class MutableProjectTest : AbstractAppTest() {
             m.gitRepoURL = it
             m.validate()
         }
+    }
+
+    private fun expectInvalid(message: String, block: MutableProject.() -> Unit) {
+        val ex = assertThrows<ValidationException> { fakeProject.toMutable().apply(block).validate() }
+        expect(true, ex.message) { ex.message!!.contains(message) }
+    }
+
+    @Test fun validateFieldConstraints() {
+        val ex = assertThrows<ConstraintViolationException> { fakeProject.toMutable().apply { description = " " }.validate() }
+        expect(listOf("description")) { ex.constraintViolations.map { it.propertyPath.toString() } }
+    }
+
+    @Test fun validateReservedId() {
+        expectInvalid("Project ID foo-admin is reserved") { id = "foo-admin" }
+    }
+
+    @Test fun validateMainDomain() {
+        expectInvalid("Additional domains must not contain v-herd.app") { publishAdditionalDomains = mutableSetOf("v-herd.app") }
+        expectInvalid("Additional domains must not contain *.v-herd.app") { publishAdditionalDomains = mutableSetOf("foo.v-herd.app") }
     }
 }

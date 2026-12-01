@@ -17,6 +17,10 @@ import com.vaadin.flow.data.binder.ValidationResult
 import com.vaadin.flow.data.binder.Validator
 import com.vaadin.flow.data.binder.ValueContext
 
+/**
+ * Adds a column of small icon buttons, each calling [onClick] with its row's item. The column's key is
+ * the icon's name in lowercase, so a grid holds an icon once: `grid._clickRenderer(0, "trash")`.
+ */
 fun <T> (@VaadinDsl Grid<T>).iconButtonColumn(
     icon: VaadinIcon,
     tooltip: String,
@@ -32,6 +36,7 @@ fun <T> (@VaadinDsl Grid<T>).iconButtonColumn(
         setTooltipText(tooltip)
     }
 }) {
+    key = icon.name.lowercase()
     width = "40px"
     flexGrow = 0
 }

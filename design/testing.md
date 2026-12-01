@@ -13,11 +13,15 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
 ## The levels
 
 1. **Gradle tests, in the inner loop and in CI.** `./gradlew build` runs them, and GitHub Actions
-   runs the same on every push. The admin is tested against `FakeShepherdClient`, its web UI through
-   Karibu-Testing without a browser; the Jenkins job XML and the `docker run` command line the admin
-   generates are checked as strings; `RealJenkinsTest` drives a real Jenkins in a Testcontainers
-   container, so it needs a local Docker daemon. Fast and box-free, and blind to everything that
-   runs on the box: the installer, Traefik, the build step, Docker's networks.
+   runs the same on every push; Kover measures their coverage. The web UI is tested against
+   `FakeShepherdClient` through Karibu-Testing without a browser, the CLI against the same fake.
+   The real backend runs against real tools on the local Docker daemon: `RealJenkinsTest` takes a
+   project through creation, builds, updates and deletion on a Jenkins in a Testcontainers
+   container, plugin-less, so a job keeps no git checkout and its build fails at once;
+   `RealDockerTest` creates, runs, restarts and deletes a project's network and container through
+   the `docker` CLI, with the installer's Traefik image as `int_traefik` and as the app, and skips
+   itself where an `int_traefik` already runs. Box-free, and blind to the installer, Traefik's
+   routing, the build step, and Jenkins with its plugins.
 2. **The testbed: a real box in a VM on the dev box**, reset to a fresh Ubuntu 26.04 in seconds
    (`D_host_os`). The installer, Docker, Jenkins, Traefik, the admin and the build step run for
    real, laid out as on the box (`D_docker_traefik`), and builds fetch their buildpacks and

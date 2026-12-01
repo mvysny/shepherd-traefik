@@ -4,6 +4,7 @@ import com.github.mvysny.shepherd.api.GitRepo
 import com.github.mvysny.shepherd.api.ProjectId
 import com.vaadin.flow.data.binder.ValidationResult
 import com.vaadin.flow.data.binder.ValueContext
+import jakarta.validation.ConstraintViolationException
 import jakarta.validation.Validation
 import jakarta.validation.Validator
 
@@ -15,7 +16,10 @@ private val validator: Validator =
  * @throws jakarta.validation.ValidationException if validation fails.
  */
 fun jsr303Validate(obj: Any) {
-    validator.validate(obj)
+    val violations = validator.validate(obj)
+    if (violations.isNotEmpty()) {
+        throw ConstraintViolationException(violations)
+    }
 }
 
 /**

@@ -1,17 +1,34 @@
 package com.github.mvysny.shepherd.web.ui
 
+import com.github.mvysny.kaributesting.v10._click
+import com.github.mvysny.kaributesting.v10._clickRenderer
 import com.github.mvysny.kaributesting.v10._expect
+import com.github.mvysny.kaributesting.v10._expectOne
 import com.github.mvysny.kaributesting.v10._get
+import com.github.mvysny.kaributesting.v10._value
+import com.github.mvysny.kaributesting.v10.expectNotifications
 import com.github.mvysny.kaributesting.v10.expectRow
 import com.github.mvysny.kaributesting.v10.expectRows
+import com.github.mvysny.kaributesting.v10.pro._fireConfirm
+import com.github.mvysny.kaributesting.v10.pro._getText
 import com.github.mvysny.kaributools.navigateTo
+import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ProjectView
 import com.github.mvysny.shepherd.web.AbstractAppTest
+import com.github.mvysny.shepherd.web.Bootstrap
+import com.vaadin.flow.component.UI
+import com.vaadin.flow.component.button.Button
+import com.vaadin.flow.component.confirmdialog.ConfirmDialog
+import com.vaadin.flow.component.dialog.Dialog
 import com.vaadin.flow.component.grid.Grid
+import com.vaadin.flow.component.textfield.TextField
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import kotlin.test.expect
 
 class ProjectListRouteTest : AbstractAppTest() {
+    private val fakeProject = Bootstrap.getClient().getProjectInfo(ProjectId("vaadin-boot-example-gradle"))
+
     @BeforeEach fun navigate() {
         login()
         navigateTo<ProjectListRoute>()
@@ -23,6 +40,42 @@ class ProjectListRouteTest : AbstractAppTest() {
         grid.expectRows(2)
         grid.expectRow(0,  "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='my-fake-project2']", "Martin Vysny <mavi@vaadin.com>", "Anchor[text='https://github.com/mvysny/vaadin-boot-example-gradle', href='https://github.com/mvysny/vaadin-boot-example-gradle']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
         grid.expectRow(1,  "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='vaadin-boot-example-gradle']", "Martin Vysny <mavi@vaadin.com>", "Anchor[text='https://github.com/mvysny/vaadin-boot-example-gradle', href='https://github.com/mvysny/vaadin-boot-example-gradle']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
+    }
+
+    @Test fun restart() {
+        _get<Grid<ProjectView>>()._clickRenderer(0, "refresh")
+        expectNotifications("Project my-fake-project2 restarted successfully")
+    }
+
+    @Test fun delete() {
+        val doomed = ProjectId("zz-doomed")
+        Bootstrap.getClient().createProject(fakeProject.copy(id = doomed))
+        try {
+            UI.getCurrent().page.reload()
+            val grid = _get<Grid<ProjectView>>()
+            grid.expectRows(3)
+            grid._clickRenderer(2, "trash")
+            expect(true, _get<ConfirmDialog>()._getText()) { _get<ConfirmDialog>()._getText().contains("Delete project zz-doomed?") }
+            _get<ConfirmDialog>()._fireConfirm()
+
+            expectNotifications("Project zz-doomed deleted successfully")
+            expect(false) { Bootstrap.getClient().existsProject(doomed) }
+            _get<Grid<ProjectView>>().expectRows(2)
+        } finally {
+            Bootstrap.getClient().deleteProject(doomed)
+        }
+    }
+
+    @Test fun createProjectWithTakenIdFails() {
+        _get<Button> { text = "Create New Project" }._click()
+        _get<TextField> { id = "projectid" }._value = "my-fake-project2"
+        _get<TextField> { id = "description" }._value = "A clash"
+        _get<TextField> { id = "gitRepoURL" }._value = "https://github.com/mvysny/foo"
+        _get<TextField> { id = "gitRepoBranch" }._value = "main"
+        _get<Button> { text = "Save" }._click()
+
+        expectNotifications("There are errors in the form: my-fake-project2: project already exists")
+        _expectOne<Dialog>()
     }
 
     @Test fun userSeesProjectForWhichItIsAdditionalAdmin() {

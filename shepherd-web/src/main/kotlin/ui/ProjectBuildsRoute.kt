@@ -37,6 +37,7 @@ class ProjectBuildsRoute : KComposite(), HasUrlParameter<String> {
                 columnFor(Build::buildStarted, InstantRenderer(Build::buildStarted))
                 columnFor(Build::duration, DurationRenderer(Build::duration))
                 componentColumn({ build -> anchor(Downloads.buildLog(project.id, build), "Log", AttachmentType.INLINE) }) {
+                    key = "log"
                     setHeader("Build Log")
                 }
             }

@@ -2,15 +2,19 @@ package com.github.mvysny.shepherd.web.ui.components
 
 import com.github.mvysny.kaributesting.v10.MockVaadin
 import com.github.mvysny.kaributesting.v10._click
+import com.github.mvysny.kaributesting.v10._clickRenderer
+import com.github.mvysny.kaributesting.v10._expectInvalid
 import com.github.mvysny.kaributesting.v10._expectNone
 import com.github.mvysny.kaributesting.v10._expectOne
+import com.github.mvysny.kaributesting.v10._expectReadOnly
 import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributesting.v10._value
-import com.github.mvysny.shepherd.web.AbstractAppTest
+import com.github.mvysny.kaributesting.v10.expectRows
 import com.github.mvysny.shepherd.web.generateRandomOfflineKey
 import com.github.mvysny.shepherd.web.ui.NamedVar
 import com.vaadin.flow.component.UI
 import com.vaadin.flow.component.button.Button
+import com.vaadin.flow.component.grid.Grid
 import com.vaadin.flow.component.textfield.TextField
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
@@ -72,5 +76,50 @@ class NamedVarSetFieldTest {
         _expectNone<FormDialog<*>>()
 
         expect(setOf(NamedVar("offlinekey", offlineKey))) { f._value }
+    }
+
+    @Test fun editValue() {
+        val f = NamedVarSetField()
+        UI.getCurrent().add(f)
+        add("foo", "bar")
+
+        _get<Grid<NamedVar>>()._clickRenderer(0, "edit")
+        _get<TextField> { label = "Name" }._expectReadOnly()
+        _get<TextField> { label = "Value" }._value = "baz"
+        _get<Button> { text = "Save" }._click()
+
+        _expectNone<FormDialog<*>>()
+        expect(setOf(NamedVar("foo", "baz"))) { f._value }
+    }
+
+    @Test fun deleteValue() {
+        val f = NamedVarSetField()
+        UI.getCurrent().add(f)
+        add("foo", "bar")
+        add("baz", "qux")
+
+        _get<Grid<NamedVar>>()._clickRenderer(0, "trash")
+        expect(setOf(NamedVar("baz", "qux"))) { f._value }
+        _get<Grid<NamedVar>>().expectRows(1)
+    }
+
+    @Test fun duplicateNameIsRejected() {
+        val f = NamedVarSetField()
+        UI.getCurrent().add(f)
+        add("foo", "bar")
+        add("foo", "baz")
+
+        _expectOne<FormDialog<*>>()
+        _get<TextField> { label = "Name" }._expectInvalid("This name is already present")
+        expect(setOf(NamedVar("foo", "bar"))) { f._value }
+    }
+
+    @Test fun setValueShowsInTheGrid() {
+        val f = NamedVarSetField()
+        UI.getCurrent().add(f)
+        f.value = setOf(NamedVar("foo", "bar"))
+        _get<Grid<NamedVar>>().expectRows(1)
+        f.value = null
+        _get<Grid<NamedVar>>().expectRows(0)
     }
 }
