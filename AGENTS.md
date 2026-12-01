@@ -56,7 +56,7 @@ Every fact lives in exactly one of these; the others link to it.
 ## Conventions
 
 - **Pre-release, rebuilt from the ground up: break anything.** Nothing stays compatible with v2's box; the docs describe the target and the code catches up.
-- **It assumes its one deployment**: v-herd.app, `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com`. The installer writes them into `config.json`, never Kotlin literals; the testbed's http mode on `shepherd2.test` is the one exception.
+- **It assumes its one deployment**: v-herd.app, `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com`. The installer writes them into `config.json`, never Kotlin literals; the testbed's `shepherd2.test`, under a self-signed certificate, is the one exception.
 - **Bash with `set -euo pipefail`, shellcheck-clean**; a script's comment header stands alone: usage, env knobs, prerequisites, and a `WHY THIS IS NEEDED` block where the what isn't self-evident.
 - **`install` is a script whose output is documentation**: its trailing `echo` block lists the manual steps; `bash -n` it after every edit.
 - **Kotlin on JDK 21**; versions in `gradle/libs.versions.toml` only; `shepherd-java-api` uses `explicitApi()`.

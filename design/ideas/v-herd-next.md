@@ -33,7 +33,9 @@ once its projects have moved; nothing migrates from its install.
 - **The admin** as in v2: the descriptor in `/etc/shepherd/java/projects/<id>.json`, the container
   on its own `<id>.shepherd` network, Traefik labels; it starts the app with `PORT=8080`. **Check
   before believing it**: that the admin passes no command of its own to `docker run`, so the
-  image's `/start web` runs, and that `PORT` is all the port contract needs.
+  image's `/start web` runs. `PORT` is not all the port contract needs: the image exposes no port,
+  so Traefik routes nothing to it until a label names 8080 (`R_traefik`), which the admin's labels
+  don't yet.
 - **The admin's redeploy**, a script in this repo run on the dev box (`D_java_admin`): it builds
   `shepherd-web` and `shepherd-cli` with `-Pvaadin.productionMode`, stamped with `git describe` for
   the admin's footer, copies them to the box, and there runs `docker compose build --pull shepherd
@@ -46,9 +48,10 @@ once its projects have moved; nothing migrates from its install.
   redeploy.
 - **Traefik** routes `https://<id>.v-herd.app` from the host's network, joining no app's
   (`D_network_per_project`), with no API (`D_hosting_firewall`), and issues the wildcard itself over
-  Cloudflare DNS-01 (`D_wildcard_cert`).
-- **The installer** writes the fixed values into `config.json`, prompts for nothing, and has an
-  http mode for the testbed. **Running it again is the recovery** (the owner, 2026-12-01), so it
+  Cloudflare DNS-01, its resolver and names on the `https` entrypoint and no TLS label on any
+  router (`D_wildcard_cert`).
+- **The installer** writes the fixed values into `config.json`, prompts for nothing, and on the
+  testbed makes the self-signed wildcard Traefik serves there. **Running it again is the recovery** (the owner, 2026-12-01), so it
   converges a live box: it keeps the secrets it finds, restarts Docker only when `daemon.json`
   changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). v2's
   overwrites `config.json`, restarts Docker every time and runs `apt dist-upgrade` with prompts.
@@ -60,11 +63,12 @@ install on the v-herd.app box (the migration strategy of 2026-12-01, in the owne
 use buildpack builds and `https://<id>.<domain>`, nothing else:
 
 - **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
-  and hidden, the fixed values written into `config.json`, an http mode for the testbed;
+  and hidden, the fixed values written into `config.json`, the testbed's self-signed certificate;
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
 - **the build step**, herokuish under `docker run`, picking the buildpack: written, to be run
   under Jenkins;
-- **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with them;
+- **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with
+  them, and the port label Traefik needs (`R_traefik`);
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
 

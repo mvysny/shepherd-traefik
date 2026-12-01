@@ -25,9 +25,10 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
 2. **The testbed: a real box in a VM on the dev box**, reset to a fresh Ubuntu 26.04 in seconds
    (`D_host_os`). The installer, Docker, Jenkins, Traefik, the admin and the build step run for
    real, laid out as on the box (`D_docker_traefik`), and builds fetch their buildpacks and
-   dependencies from the internet as the box's do (`D_buildpack`, `R_herokuish`). No certificate:
-   the testbed's domain is `shepherd2.test`, which no ACME order can reach. Everything that can be
-   tested before Hetzner is tested here.
+   dependencies from the internet as the box's do (`D_buildpack`, `R_herokuish`). No ACME: the
+   testbed's domain is `shepherd2.test`, which no ACME order can reach, so Traefik serves a
+   self-signed wildcard for it, and routes as on the box (`D_wildcard_cert`). Everything that can
+   be tested before Hetzner is tested here.
 3. **The https rehearsal, before go-live**: the same VM, with Traefik issuing the wildcard for
    v-herd.app's Cloudflare zone against Let's Encrypt **staging** (`D_wildcard_cert`). DNS-01 never
    contacts the box, so a VM behind NAT issues as well as the real box does. It needs the zone on
@@ -60,8 +61,10 @@ trimmed.
   ignore, to `/opt/shepherd-traefik/installer`, the path the installer and Jenkins expect; `install`
   runs it from there and answers its prompts with ENTER. Nothing else of the repo reaches the VM.
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
-  `curl --resolve`. Never an `/etc/hosts` line, and never a `.app` name: browsers force those to
-  https.
+  `curl --resolve` on :443, the box's self-signed certificate passed as `--cacert`, so the check
+  also proves the wildcard is what Traefik served; `testbed/testbed`'s header has the line. Never
+  `-k`, which accepts any certificate, never an `/etc/hosts` line, and never a `.app` name, which
+  browsers hold to https and to a trusted certificate.
 - **`testbed/hello-maven` is the testbed's own app**: the smallest Maven project on the repo
   contract, so a builder is tried in a minute rather than with a cold Vaadin build. Its `pom.xml`
   header says what it is, `hello.Main` what its page tells a check. The owner's Vaadin apps stay
@@ -141,3 +144,23 @@ case ran `shepherd-build` as root in a checkout, as the Jenkins job would.
   that afternoon, which is why.
 - **It does not prove**: a run under Jenkins, the admin's restart, an out-of-memory build's
   message, or the weekly purge.
+
+### traefik-tls — Traefik's TLS settings, before the installer writes them
+
+**Run 2026-12-01**, on the VM still holding v2's install, with `traefik:v3.8` started by hand on the
+host's network and four containers of `hello-maven`'s image on `shepherd-runtime`, each on its own
+`<id>.shepherd` network, with label sets that differed. What Traefik did is research:
+`R_traefik_tls`, and new bullets in `R_traefik`.
+
+- **The testbed's configuration works**: TLS on the `https` entrypoint and the self-signed wildcard
+  as the file provider's default certificate. A router with no TLS label answered on :443, verified
+  by `curl --cacert`, and not on :80.
+- **v-herd.app's configuration works up to the order**: the resolver and the wildcard pair on the
+  entrypoint reached every router with no TLS label, and two such routers made one ACME order,
+  against a CA address that refused the connection, so nothing left the VM.
+- **A router's own TLS label opts it out**: `tls=true` alone lost it the resolver.
+- **Traefik reached every app from the host's network**, joined to none of theirs.
+- **The admin's labels route nothing to an app on `shepherd-runtime`**, which exposes no port:
+  Traefik logged `port is missing` until a label named 8080.
+- **It does not prove**: an order that succeeds (level 3), the installer writing either
+  configuration, or the admin's own router.

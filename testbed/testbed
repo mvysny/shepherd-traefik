@@ -18,8 +18,10 @@
 #   testbed/testbed destroy          remove the VM, its snapshot and its disk; the image stays
 #
 # The usual run is `reset`, `push`, `install`, then checks over `ssh`. An app's vhost is reached with
-# `curl --resolve APP.shepherd2.test:80:$(testbed/testbed ip) http://APP.shepherd2.test/` — never an
-# /etc/hosts line, and never a `.app` name, which browsers force to https.
+# `curl --resolve APP.shepherd2.test:443:$(testbed/testbed ip) --cacert CERT https://APP.shepherd2.test/`,
+# CERT being the box's self-signed wildcard, copied out once with
+# `testbed/testbed ssh sudo cat /var/opt/shepherd/tls-certificates/testbed.crt > CERT` — never `-k`,
+# never an /etc/hosts line, and never a `.app` name, which browsers force to https.
 #
 # ENVIRONMENT
 #   TESTBED_NAME       the VM's libvirt name. Default shepherd2-tb.
@@ -29,7 +31,8 @@
 #   TESTBED_DISK_GB    the disk's virtual size. Default 40; it is a qcow2 overlay on the image, so the
 #                      host pays only for what the VM writes.
 #   TESTBED_SSH_KEY    the public key the VM's `ubuntu` user accepts. Default ~/.ssh/id_ed25519.pub.
-#   TESTBED_DOMAIN     the http box's domain. Default shepherd2.test, a reserved TLD.
+#   TESTBED_DOMAIN     the test box's domain, under a self-signed certificate. Default shepherd2.test,
+#                      a reserved TLD.
 #
 # The sizes take effect at `create`. `reset` reverts to the snapshot, which keeps the size the VM was
 # created with, so another size is `destroy` and `create`.

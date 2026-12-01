@@ -18,14 +18,12 @@ which was written for Dokku and its Ruby CLI; only the order and the kinds of ch
 - **Stop the VM afterwards**: `virsh -c qemu:///system shutdown shepherd2-tb`; it holds 8 GB of the
   dev box.
 
-## Two gaps in the rig, before anything past the installer
+## A gap in the rig, before anything past the installer
 
-- **`Q_testbed_tls`: how a check reaches an app.** v2's app routers are on the `https` entrypoint
-  only, with TLS and the resolver (`calculateDockerRunCommand`), so the testbed header's
-  `curl --resolve APP.shepherd2.test:80:…` routes nothing on v2's labels, and on `shepherd2.test` no
-  certificate can be issued. Until the installer's http mode exists (`v-herd-next.md`), a check goes
-  to :443 with `curl -k`, against the default certificate Traefik serves when it has none
-  **[unverified]**. The http mode then decides which entrypoint the labels use.
+- **How a check reaches an app is settled** (`D_wildcard_cert`, `testing.md` → *traefik-tls*): on
+  :443 with `--cacert` and the testbed's self-signed wildcard. Until the installer makes that
+  certificate, v2's labels ask a resolver with no challenge, so a check uses `curl -k`, and what
+  Traefik serves then is for scenario 1 to see.
 - **`Q_testbed_admin_image`: how the admin reaches the VM.** `push` copies `installer/` only;
   `docker-compose.yaml` runs `mvysny/shepherd-java:latest` from Docker Hub, which is not this
   working tree. Build the image on the dev box and `docker save | testbed ssh 'sudo docker load'`,
@@ -47,8 +45,8 @@ password into `config.json`.
   `shepherd-cli create` with the README's simple descriptor.
 - **Checks**: the network `vaadin-boot-example-gradle.shepherd` with Traefik on it; the Jenkins job
   polling, its first build green; `shepherd_vaadin-boot-example-gradle` running with its memory and
-  CPU limits; the app answering through Traefik (`Q_testbed_tls`); the admin's login page through
-  Traefik; Compose v2's view of `version: '3'` in the compose file.
+  CPU limits; the app answering through Traefik on :443, with `curl -k` (above); the admin's login
+  page through Traefik; Compose v2's view of `version: '3'` in the compose file.
 - **What it finds out**: whether v2's stack runs on 26.04 at all (Docker 29, Compose v2 2.40, the
   admin's JRE, Jenkins' LTS), and how long each manual step takes to automate.
 
@@ -63,8 +61,8 @@ the trial used, now through Jenkins rather than by hand.
   `build.gradle`, so a root `package.json` doesn't build Node, a repo's `.env` or `.buildpacks`
   overriding the pick, and a repo with neither build file refused (`D_buildpack`); a canary
   build-time variable in neither the image's configuration nor its files; `shepherd/<id>` running `/start web` on `PORT=8080`, reached through
-  Traefik (`features-to-preserve.md` → `F_port_contract`); a runtime env var reaching the app
-  (`F_runtime_env`).
+  Traefik, which takes the port label the admin doesn't write yet (`features-to-preserve.md` →
+  `F_port_contract`, `R_traefik`); a runtime env var reaching the app (`F_runtime_env`).
 - **The timeout**: a build killed by Jenkins' 15-minute timeout leaves no `build-<id>` container
   behind (`F_build_timeout`).
 - **Measures** the disk one app takes, image plus cache volume, which the box's sizing still lacks,
@@ -111,6 +109,9 @@ deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it
 
 ## 8. later, as the work lands
 
+- **The installer's TLS** (`D_wildcard_cert`): every router, the admin's included, answers on :443
+  under the testbed's self-signed wildcard, checked with `--cacert`; no container carries a TLS
+  label; Traefik's log shows no ACME order and no `port is missing`.
 - **The admin's login**: the seeded admin's random password (`D_admin_login`), and Google sign-in
   only on the real box, which alone has a certificate a browser trusts.
 - **Postgres** (`postgres-support.md`), **a private repo** (`private-repo-credentials.md`),

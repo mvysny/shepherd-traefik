@@ -599,7 +599,7 @@ for consistency; a marker already says where a claim came from, so the prose doe
   options such as bridge IP addresses did not change
   ([live restore](https://docs.docker.com/engine/daemon/live-restore/)). **[docs, read 2026-12-01]**
 
-## R_traefik — Traefik: an unreachable backend, and wildcard orders
+## R_traefik — Traefik: an unreachable backend, and a container's port
 
 - With Traefik (`traefik:v3.7.10`, `--providers.docker`) on Docker's default bridge and an app on a
   user-defined bridge Traefik was not attached to, a request through Traefik hung with no response
@@ -608,9 +608,13 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - Traefik's log showed nothing for that request. **[verified 2026-09-11]**
 - Traefik on the host's network (`network_mode: host`) routes to a container on a user-defined
   bridge it shares no network with, by that container's IP, as a host process reaches any bridge
-  (`R_bridge`). **[unverified]**
-- Without a `tls.domains` declaring the wildcard, Traefik's ACME resolver orders one certificate per
-  router, for the domains of its rule. **[unverified]**
+  (`R_bridge`). **[verified 2026-12-01, Traefik v3.8]**
+- A container whose image exposes no port, with no `traefik.http.services.<s>.loadbalancer.server.port`
+  label, gets no route: Traefik logged `service "shepherd-a" error: port is missing` and answered 404
+  for its host. An image committed on `shepherd-runtime` exposes none. **[verified 2026-12-01,
+  Traefik v3.8]**
+- Traefik's own container, on the host's network, drew the same error for itself. **[verified
+  2026-12-01, Traefik v3.8]**
 
 ## R_traefik_timeouts — Traefik's timeouts and body size: uploads, WebSockets, slow responses
 
@@ -677,6 +681,53 @@ a plain-http entrypoint, and an HTTP/1.1 client and backend in stdlib Python.
 - Neither the component nor Vaadin's servlet limits a file's size by default. **[docs]**
 - In a Spring Boot app, Spring's own multipart limits, 1 MB a file and 10 MB a request, still apply
   to a multipart upload. **[docs]**
+
+## R_traefik_tls — Traefik's TLS: entrypoint defaults, a certificate from a file, and HSTS
+
+The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host's network with
+`--providers.docker`, before containers from an image on `shepherd-runtime`, each on its own
+`<id>.shepherd` network. The docs read are v3.8's reference pages.
+
+- `entryPoints.<ep>.http.tls` enables TLS "on every router attached to the `entryPoint`", and
+  `.certResolver` and `.options` apply to each of those routers
+  ([entrypoints](https://doc.traefik.io/traefik/reference/install-configuration/entrypoints/)).
+  **[docs, read 2026-12-01]**
+- A router with no `tls` label of its own, on an entrypoint with `http.tls`, answered over https.
+  **[verified 2026-12-01, Traefik v3.8]**
+- `--entrypoints.<ep>.http.tls.domains[0].main` and `.sans` are accepted, and every router on the
+  entrypoint without a `tls` label of its own showed the resolver and both names in the API's view
+  of it, though the entrypoints reference lists no `domains` option. **[verified 2026-12-01, Traefik
+  v3.8]**
+- A router's own `tls` section "replaces the entrypoint TLS configuration for that router (no
+  merge)". **[docs, read 2026-12-01]**
+- A bare `tls=true` label left a router with neither the entrypoint's resolver nor its domains; one
+  with only `tls.domains` kept its own domains and lost the resolver. **[verified 2026-12-01,
+  Traefik v3.8]**
+- With two routers inheriting the resolver and the pair `shepherd2.test`, `*.shepherd2.test`,
+  Traefik attempted one ACME order, for the pair, not one per router. **[verified 2026-12-01,
+  Traefik v3.8]**
+- A certificate resolver "requests certificates for a set of domain names inferred from routers"
+  ([ACME](https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/)).
+  **[docs, read 2026-12-01]**
+- Without a `tls.domains` declaring the wildcard, that is one certificate per router, for the
+  domains of its rule. **[unverified]**
+- Certificates, TLS options and stores are configured through the file provider: "It is the only
+  available method", the one exception being a store's ACME-generated default, which a Docker label
+  can name ([TLS certificates](https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-certificates/)).
+  **[docs, read 2026-12-01]**
+- A self-signed certificate for `shepherd2.test` and `*.shepherd2.test` from `openssl req -x509`
+  (EC P-256), set as the default store's `defaultCertificate` in a file named by
+  `--providers.file.filename`, was served for every name, an unknown SNI included, and
+  `curl --cacert` with that certificate verified it. **[verified 2026-12-01, Traefik v3.8]**
+- With no default certificate, Traefik falls back to one it generates, self-signed, and logs
+  `No default certificate, fallback to the internal generated certificate`. **[docs; the log line
+  verified 2026-12-01, Traefik v3.8]**
+- Traefik adds no `Strict-Transport-Security` header unasked: the headers reference lists only the
+  `X-Forwarded-*` headers and `X-Real-Ip` as added by default
+  ([headers](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/headers/)).
+  **[docs, read 2026-12-01]**
+- An https response through a router with no middleware carried no `Strict-Transport-Security`
+  header. **[verified 2026-12-01, Traefik v3.8]**
 
 ## R_tls_wildcard — Let's Encrypt wildcards
 

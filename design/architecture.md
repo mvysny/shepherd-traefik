@@ -18,7 +18,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 - **`int_traefik`**, from `installer/docker-compose.yaml`, on the host's network: the reverse proxy
   on :80 and :443, with no API or dashboard. It discovers containers through the Docker socket,
   routes `https://<id>.v-herd.app` by their labels to each container's IP, joining none of their
-  networks (`D_network_per_project`), and holds the one wildcard certificate (`D_wildcard_cert`).
+  networks (`D_network_per_project`), and holds the one wildcard certificate, set with its resolver
+  on the `https` entrypoint, so no router carries a TLS label (`D_wildcard_cert`).
   It gives a request ten minutes to arrive, upload body included (`D_upload_timeout`).
 - **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`); one executor, so one
   build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
@@ -76,7 +77,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 4. `shepherd-build` asks the admin to restart the project; the admin stops and removes
    `shepherd_<id>`, creates `<id>.shepherd` if the weekly prune took it, then starts the container
    again from the new image on that network, with `PORT=8080`,
-   the runtime env vars, memory and CPU limits, and Traefik's labels.
+   the runtime env vars, memory and CPU limits, and Traefik's labels: the `https` entrypoint, the
+   `Host` rule, and port 8080, which the image does not expose (`R_traefik`).
 5. Traefik sees the new container and routes `<id>.v-herd.app` to it.
 
 **A project is registered** (web admin or `shepherd-cli create`):

@@ -78,8 +78,8 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 | `F_` | Feature | v2 today | v-herd-next | |
 |---|---|---|---|---|
 | `F_subdomain` | The app at `https://<id>.<domain>` | Traefik `Host()` rule from a label | unchanged | ✅ |
-| `F_port_contract` | The app listens on 8080 | the image's `EXPOSE 8080`, from its own `Dockerfile` | the committed image exposes nothing: a `loadbalancer.server.port=8080` label, or `EXPOSE 8080` at commit **[unverified which Traefik needs]**, plus `PORT=8080` | 🔧 |
-| `F_wildcard_https` | One wildcard certificate, so a new app is on https at once | one resolver `default_shepherd` and wildcard `tls.domains` labels; the compose file has no `dnsChallenge`, left to the operator | Cloudflare DNS-01, configured by the installer (`D_wildcard_cert`) | 🔧 |
+| `F_port_contract` | The app listens on 8080 | the image's `EXPOSE 8080`, from its own `Dockerfile` | the committed image exposes nothing, and Traefik routes nothing to such a container (`R_traefik`): a `loadbalancer.server.port=8080` label beside `PORT=8080` (`architecture.md` → *A commit lands*) | 🔧 |
+| `F_wildcard_https` | One wildcard certificate, so a new app is on https at once | one resolver `default_shepherd` and wildcard `tls.domains` labels; the compose file has no `dnsChallenge`, left to the operator | Cloudflare DNS-01, configured by the installer on the `https` entrypoint, no TLS label on any router; a self-signed wildcard on the testbed (`D_wildcard_cert`) | 🔧 |
 | `F_custom_domains` ⁿᵉʷ | Extra domains per project | extra `Host()` rules on the `http` entrypoint, plain http only; `ClientFeatures` refuses https on them | https on them: an HTTP-01 resolver beside the DNS-01 one (`v-herd-next.md`); `Q_custom_https` | ✅ http · 🔧 https |
 | `F_apex_domain` ⁿᵉʷ | One project at the apex | **not a feature**: `publishOnMainDomain` only toggles the `<id>.<domain>` router, so that a project can live on its custom domains alone; nothing serves the apex | drop the toggle with custom domains, or keep it | ✂️ |
 | `F_ingress_tuning` ⁿᵉʷ | Per-project max body size and read timeout | gone with `ingressConfig`; Traefik has neither limit, and its entrypoints take ten minutes per request | unchanged (`D_upload_timeout`) | ✂️ decided |
@@ -109,7 +109,7 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 
 | `F_` | Feature | v2 today | v-herd-next | |
 |---|---|---|---|---|
-| `F_install` | Reproducible host provisioning | `install`: Docker, address pools, snapshotter, directories, cron, `config.json`; then seven printed manual steps | Ubuntu 26.04 only (`D_host_os`); the steps automated, no prompts, an http mode for the testbed (`v-herd-next.md`); the Cloudflare token | 🔧 |
+| `F_install` | Reproducible host provisioning | `install`: Docker, address pools, snapshotter, directories, cron, `config.json`; then seven printed manual steps | Ubuntu 26.04 only (`D_host_os`); the steps automated, no prompts, a self-signed certificate on the testbed (`D_wildcard_cert`); the Cloudflare token | 🔧 |
 | `F_uninstall` ⁿᵉʷ | Tear the box down, symmetric with `install` | `uninstall`; keeps `/etc/shepherd`; its `docker system prune -a -f` leaves named volumes | removes the `cache-<id>` volumes, and Postgres' once they exist | 🔧 |
 | `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the caches are volumes, which nothing collects (`D_buildpack`'s cost, `Q_purge_cache`) | 🔧 |
 | `F_safe_reboot` ⁿᵉʷ | Wait until no build runs before a reboot | `shepherd-cli shutdown` and the admin's *Shutdown* button: Jenkins' quiet-down, then a wait on the build **queue**, not on the running build | `safe-box-upgrade.md` | 🔧 |

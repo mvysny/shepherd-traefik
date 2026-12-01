@@ -296,26 +296,33 @@ the host's sshd (keys only) and anything listening on the host's `0.0.0.0`, thro
 server's cloud-init user-data **[unverified]**: nothing secret goes into the user-data. Not yet so:
 `docker-compose.yaml` runs Traefik with `--api.insecure` and publishes :8080.
 
-## D_wildcard_cert — Why one wildcard certificate that Traefik issues over Cloudflare DNS-01, and why is http a testbed mode rather than a switch?
+## D_wildcard_cert — Why one wildcard certificate that Traefik issues over Cloudflare DNS-01, and why does the testbed serve a self-signed one?
 
 **A new app is on https the moment Traefik sees its container, and nobody orders a certificate per
 app, ever.**
 
 - **One certificate for `*.v-herd.app`, with `v-herd.app` as its second name**, since a wildcard
-  does not cover the apex (`R_tls_wildcard`). Every router, the apps' and the admin's alike, asks
-  for the same pair in its `tls.domains` labels, so all of them share it.
+  does not cover the apex (`R_tls_wildcard`). The pair and the resolver are the `https`
+  entrypoint's TLS defaults, so every router on it, the apps' and the admin's alike, shares the
+  one certificate and carries no TLS label of its own: a router's own `tls` labels replace the
+  entrypoint's settings, resolver included, rather than add to them, and Traefik orders the pair
+  once however many routers inherit it (`R_traefik_tls`).
 - **Traefik's own ACME client issues and renews it**, through the resolver `default_shepherd` with
   the DNS-01 challenge against Cloudflare, and keeps it in `acme.json` under
   `/var/opt/shepherd/tls-certificates`. Not yet built: `docker-compose.yaml` declares the resolver
-  with no challenge and a placeholder email.
+  with no challenge and a placeholder email, and every router still carries its own `tls` labels.
 - **The zone is v-herd.app's, at Cloudflare, where the domain is registered**: `@` and `*` A records
   pointing at the box, DNS only. Proxied, Cloudflare would terminate TLS in front of the box, which
   is another design. The box holds one API token, scoped to DNS edits on that one zone.
-- **The testbed runs plain http, on `shepherd2.test`**: no resolver, no token, every router on the
-  http entrypoint, password sign-in (`D_admin_login`). Which of the two a box runs is fixed at
+- **The testbed serves a self-signed wildcard for `shepherd2.test`**: the installer makes it with
+  `openssl` into `/var/opt/shepherd/tls-certificates`, and Traefik serves it as its default
+  certificate through its file provider, the one place a certificate file is configured
+  (`R_traefik_tls`); no resolver, no token, password sign-in (`D_admin_login`). Everything else is
+  v-herd.app's: the entrypoints, the router labels, the `https://` URLs. The admin knows no mode;
+  the installer's Traefik configuration is the whole difference. A check verifies the certificate
+  with `curl --cacert`, never `-k` (`design/testing.md`). Which of the two a box runs is fixed at
   install by the domain the installer writes as `hostDNS` (`D_java_admin`), and never switched on a
-  live box. Not yet built: every router is https-only today, and the admin builds each app's URL as
-  `https://`.
+  live box. Not yet built: the installer makes no certificate.
 
 **A wildcard is DNS-01 by definition** (`R_tls_wildcard`), and DNS-01 issues before any app exists,
 without the box answering anything. **On `.app`, a certificate error is a dead end**: all of `.app`
@@ -329,19 +336,22 @@ more domains or a paid plan, and its key reaches every domain on the account, wh
 token is scoped to one zone (`R_dns_api`). **One provider**, because each provider is a code path
 nobody drills. **Rate limits stop mattering**: one certificate, renewed every sixty days or so, is
 far below every Let's Encrypt limit. **A mode is its domain, so it is never switched**: no browser
-loads v-herd.app over http, all of `.app` being preloaded, and `shepherd2.test`, a reserved name with
-no public zone, can never get a certificate over DNS-01. Switching a box is therefore a new
-`hostDNS`: every app's URL, the router labels baked into every running container at `docker run`,
-and the sign-in (`D_admin_login`) — a reinstall in all but name.
+gets past a self-signed certificate on v-herd.app, all of `.app` being preloaded, and
+`shepherd2.test`, a reserved name with no public zone, can never get a certificate over DNS-01.
+Switching a box is therefore a new `hostDNS`: every app's URL, the `Host` rule baked into every
+running container at `docker run`, and the sign-in (`D_admin_login`) — a reinstall in all but name.
+**The testbed's certificate is self-signed rather than absent**, so that the certificate is the
+only difference: the testbed routes exactly as v-herd.app does, and the https rehearsal
+(`design/testing.md`, level 3) is left to test issuance alone. Plain http there, the earlier
+answer, put the mode into the admin, which would have written http-only labels and `http://` URLs
+on the testbed, so the labels v-herd.app runs would first have run at the rehearsal or on the real
+box.
 
-The Dokku variant had a second reason the mode was one-way, nginx's default HSTS header pinning
-https into every visitor's browser for half a year (shepherd2-dokku's `design/decisions.md` → *Why
-one wildcard certificate from certbot over Cloudflare DNS, and why is `http` a mode rather than a
-fallback?*). For Traefik it is **[unverified]**: nothing in our router labels or
-`docker-compose.yaml` asks for HSTS, and whether Traefik sends it unasked was not checked. On
-v-herd.app the preload list does as much for every name regardless.
-
-Why not a certificate per app over HTTP-01 or TLS-ALPN-01, a resolver's usual setup: an ACME order
+Why not Traefik's generated certificate on the testbed, which costs nothing: a check can pass it
+only with `curl -k`, which accepts any certificate, so it cannot tell the wildcard from the
+fallback. Why not Pebble, Let's Encrypt's test CA, on the VM: Traefik's ACME client would run, but
+against some DNS provider other than Cloudflare, so the token and the zone, the parts that break on
+the real box, would stay untested. Why not a certificate per app over HTTP-01 or TLS-ALPN-01, a resolver's usual setup: an ACME order
 per app at its first start, every one counted against Let's Encrypt's limits and all of them
 ordered again on a fresh box, and on `.app` an app whose order fails cannot be opened at all. Why
 not certbot beside Traefik, the Dokku variant's answer, chosen there because nginx has no ACME
@@ -357,7 +367,7 @@ The cost. **A wildcard covers no custom domain**; how a project's own domain get
 decided here. **The zone is tied to Cloudflare**; moving it is a change to the resolver's
 configuration and a new token, not a flag. **A DNS API token lives on the box**, root-only; it can
 rewrite the zone, which makes it a bigger secret than any certificate, and one more reason
-`D_single_operator` holds. **The testbed exercises none of the https half**: the resolver, the token
+`D_single_operator` holds. **The testbed exercises TLS but not issuance**: the resolver, the token
 and Google sign-in first run on a box with a real zone.
 
 ## D_upload_timeout — Why does Traefik give every request ten minutes, with no proxy settings per project?
@@ -572,10 +582,11 @@ seeds `mavi@vaadin.com` with the password `admin` into any empty registry, produ
   Google sign-in ever breaks, a misconfigured or expired OAuth client say; on the testbed it is
   read once with `sudo cat`. Not yet built: `UserRegistry` still seeds the literal address with
   `admin`, and the installer's closing steps tell the operator to log in with it.
-- **v-herd.app signs in through Google, over https; the testbed has password sign-in only, over
-  http** (`D_wildcard_cert`). Google accepts no plain-http redirect, localhost aside, so it cannot
-  sign anyone in to a VM on `shepherd2.test`: the testbed's `config.json` leaves `googleSSOClientId`
-  unset, which hides the button.
+- **v-herd.app signs in through Google; the testbed has password sign-in only**, under its
+  self-signed certificate (`D_wildcard_cert`). Google redirects only to a URI registered on its
+  OAuth client, under a public suffix **[unverified]**, which `shepherd2.test` is not, so it cannot
+  sign anyone in to a VM there: the testbed's `config.json` leaves `googleSSOClientId` unset, which
+  hides the button.
 - **The registry need not survive a reinstall.** It caches who has signed in: Google users come back
   at their next sign-in, and the admin is created again at first start. Only the testbed's password
   users are lost, and the testbed is throwaway.
