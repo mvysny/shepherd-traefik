@@ -389,6 +389,30 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - Paketo's Java buildpack does not cache Maven dependencies between builds and documents
   bind-mounting `$HOME/.m2` instead, so a Maven cache is a property of Heroku's buildpack, not of
   CNB. **[docs]**
+- pack v0.40.11, of 2026-11-13, has no memory or CPU flag on `pack build`
+  ([`internal/commands/build.go`](https://github.com/buildpacks/pack/blob/v0.40.11/internal/commands/build.go)).
+  **[src]**
+- pack trusts `heroku/builder:24` by default, and for a trusted builder runs the lifecycle's
+  `creator`, every phase in one container with the Docker socket; with `--trust-builder=false` it
+  runs the five phases, the socket only in the analyzer, the restorer and the exporter
+  ([`internal/builder/trusted_builder.go`](https://github.com/buildpacks/pack/blob/v0.40.11/internal/builder/trusted_builder.go),
+  [`internal/build/lifecycle_execution.go`](https://github.com/buildpacks/pack/blob/v0.40.11/internal/build/lifecycle_execution.go)).
+  **[src]**
+- `--cache` takes the build cache and the launch cache as separate volumes, each named or random.
+  **[docs — `pack build --help`, v0.40.11]**
+- mise installs pack through its aqua backend, `aqua:buildpacks/pack`, as one static binary.
+  **[verified 2026-12-01, pack 0.40.11]**
+- On Docker 29.1.3's containerd image store, `pack build` with `heroku/builder:24` failed before
+  building, trusted or not: "failed to fetch base layers: open /tmp/imgutil.local.image…/blobs/…:
+  no such file or directory", the missing blob the builder's config. It warns that a daemon on the
+  containerd store "may be significantly degraded"
+  ([pack#2272](https://github.com/buildpacks/pack/issues/2272)). **[verified 2026-12-01, pack
+  0.40.11, Docker 29.1.3]**
+- The cause is Docker's export: `docker save heroku/builder:24` writes three blobs and no layers,
+  and `docker save --platform linux/amd64` refuses, "does not provide the specified platform",
+  although containers from the image run; `heroku/heroku:24` exports whole. The builder, pulled by
+  its amd64 manifest's digest, exported two blobs. **[verified 2026-12-01, Docker 29.1.3,
+  containerd image store]**
 
 ## R_cnb_lifecycle — The CNB lifecycle's phases, run without `pack`
 

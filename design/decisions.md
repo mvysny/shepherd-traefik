@@ -84,8 +84,10 @@ PaaS makes it a click.
 Every app is built by a buildpack (the owner, 2026-11-19), run by herokuish and by nothing else
 (the owner, 2026-12-01), in a container the build step starts and gives 3 GB of memory. The repo
 supplies its source, a `Procfile`, usually a `system.properties`, and in a `.env` whatever settings
-its buildpack reads, such as `GRADLE_TASK` or `MAVEN_CUSTOM_GOALS`; the admin has no field for
-them. **The build step chooses the buildpack** (the owner, 2026-12-01): the one the repo names, as
+its buildpack reads, such as `MAVEN_CUSTOM_GOALS`; the admin has no field for them. **A Gradle app
+builds for production through a `stage` task** (the owner, 2026-12-01): grouped, depending on
+`installDist`, with `productionMode` keyed on its name, and no `GRADLE_TASK` (`R_vaadin_builds`).
+**The build step chooses the buildpack** (the owner, 2026-12-01): the one the repo names, as
 `BUILDPACK_URL` in its `.env` or in a `.buildpacks`, and otherwise the Java buildpack for a
 `pom.xml` or the Gradle one for a `build.gradle` or `build.gradle.kts`, each pinned to a release
 tag in the build step itself. A repo with none of these is refused, never guessed. The build's cache is a Docker volume the platform names for the project, `cache-<id>`, and
@@ -182,10 +184,14 @@ commands. Why not `docker cp -a` into the runtime container: it writes every fil
 `/start` then refuses to run (`R_run_image`, `R_herokuish`).
 
 The cost. **Every hosted repo needs files it doesn't have**, colleagues' repos included: a
-`Procfile`, usually a `system.properties`, and for some apps a recipe in a `.env`
-(`R_vaadin_builds` has a Maven Vaadin Boot one). **Those files are herokuish's**: another builder
-reads others (Cloud Native Buildpacks a `project.toml`), so a move touches every repo or translates
-them. **Building from a `Dockerfile` is a dropped feature**, and build args go with it: a
+`Procfile`, usually a `system.properties`, and for some apps a recipe: a `stage` task in a Gradle
+build file, a `.env` for Maven (`R_vaadin_builds` has both). **Those files are written for both
+Heroku builders**: Heroku's Cloud Native Buildpacks read the `Procfile`, `system.properties`,
+`MAVEN_CUSTOM_*` and the `stage` task too (`R_cnb_lifecycle`), which is why the Gradle recipe is a
+task and not a `GRADLE_TASK` line, which `heroku/gradle` takes as a single task name; a move to CNB
+needs no repo change, short of `.env` settings outside that list. Why not `GRADLE_TASK=clean
+installDist -Pvaadin.productionMode` in `.env`, karibu's recipe until 2026-12-01: herokuish runs
+it, CNB fails it. **Building from a `Dockerfile` is a dropped feature**, and build args go with it: a
 buildpack sees the project's config vars at build time instead. **The build step carries a
 detection of its own**: two build files and two pinned versions are ours to keep current, and a
 repo that builds with neither Maven nor Gradle has to name its buildpack. **A build takes 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
