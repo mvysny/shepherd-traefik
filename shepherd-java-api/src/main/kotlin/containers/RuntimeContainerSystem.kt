@@ -56,8 +56,8 @@ public interface RuntimeContainerSystem {
     public fun restartProject(project: Project)
 
     /**
-     * Retrieves the run logs of the main app pod (=the app itself). There may be additional pods (e.g. PostgreSQL)
-     * but their logs are not returned.
+     * Retrieves the run logs of the project's main container (the app itself); a service container's
+     * (e.g. PostgreSQL) logs are not included.
      *
      * The project exists, but the main container may not be running or not even created yet (e.g. if no Jenkins build passed yet).
      * If it's not running, you may return an empty string. If the container doesn't exist yet, you may return an empty string, or you may fail with an exception.
@@ -65,7 +65,7 @@ public interface RuntimeContainerSystem {
     public fun getRunLogs(id: ProjectId): String
 
     /**
-     * Returns the current CPU/memory usage of the main app pod.
+     * Returns the current CPU/memory usage of the project's main container.
      *
      * The project exists, but it may not be running (e.g. if no Jenkins build passed yet).
      * If it's not running, return [ResourcesUsage.zero]. If the container doesn't exist yet, you may return [ResourcesUsage.zero], or you may fail with an exception.
@@ -73,7 +73,7 @@ public interface RuntimeContainerSystem {
     public fun getRunMetrics(id: ProjectId): ResourcesUsage
 
     /**
-     * Returns the URL of the main domain (e.g. `https://v-herd.eu/pid` or `http://pid.v-herd.eu`) where the project is deployed.
+     * Returns the URL on the main domain where the project is deployed, e.g. `https://pid.v-herd.app`.
      */
     public fun getMainDomainDeployURL(id: ProjectId): String
 

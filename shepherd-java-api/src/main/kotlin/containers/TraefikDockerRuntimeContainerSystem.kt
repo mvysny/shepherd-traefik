@@ -10,7 +10,7 @@ import java.util.EnumSet
 
 /**
  * Interacts with the [Shepherd-Traefik](https://github.com/mvysny/shepherd-traefik) system running via Docker+Traefik.
- * @property hostDNS the main/default DNS domain where Shepherd is running, e.g. `v-herd.eu`.
+ * @property hostDNS the main/default DNS domain where Shepherd is running, e.g. `v-herd.app`.
  */
 public class TraefikDockerRuntimeContainerSystem(
     public val hostDNS: String

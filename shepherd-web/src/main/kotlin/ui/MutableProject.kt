@@ -47,12 +47,12 @@ import java.math.BigDecimal
  * @property buildArgs optional build args, passed as `--build-arg name="value"` to `docker build`. You can e.g. pass Vaadin Offline Key here.
  * @property buildDockerFile if not null, we build off this dockerfile instead of the default `Dockerfile`.
  * @property publishOnMainDomain if true (the default), the project will be published on the main domain as well.
- * Say the main domain is `v-herd.eu`, then the project will be accessible at `v-herd.eu/PROJECT_ID`.
+ * Say the main domain is `v-herd.app`, then the project will be accessible at `PROJECT_ID.v-herd.app`.
  * @property publishAdditionalDomainsHttps only affects additional domains; if the project is published on the main domain then it always uses https.
  * Defaults to true. If false, the project is published on additional domains via plain http.
  * Useful e.g. when CloudFlare unwraps https for us. Ignored if there are no additional domains.
  * @property publishAdditionalDomains additional domains to publish to project at. Must not contain the main domain.
- * E.g. `yourproject.com`. You need to configure your domain DNS record to point to v-herd.eu IP address first!
+ * E.g. `yourproject.com`. You need to configure your domain DNS record to point to v-herd.app IP address first!
  * @property ingressMaxBodySizeMb Max request body size, in megabytes, defaults to 1m.
  * Increase if you intend to upload large files.
  * @property ingressProxyReadTimeoutSeconds Proxy Read Timeout, in seconds, defaults to 60s.

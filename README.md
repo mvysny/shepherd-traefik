@@ -318,8 +318,8 @@ A more complex example:
 }
 ```
 
-The v2 backend supports custom domains but not private repositories, https on custom domains, ingress settings
-or Postgres; the admin refuses a project that asks for them.
+The v2 backend supports custom domains but not private repositories, https on custom domains or Postgres; the
+admin refuses a project that asks for them. It stores `ingressConfig` but ignores it.
 
 ### Updating a project
 

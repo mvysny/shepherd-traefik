@@ -188,7 +188,7 @@ public data class Project(
 ) {
     /**
      * Returns URLs on which this project runs (can be browsed to). E.g. for `vaadin-boot-example-gradle`
-     * on the `v-herd.eu` host, this returns `https://v-herd.eu/vaadin-boot-example-gradle`.
+     * on the `v-herd.app` host, this returns `https://vaadin-boot-example-gradle.v-herd.app`.
      */
     public fun getPublishedURLs(client: ShepherdClient): List<String> {
         val additionalDomainProtocol = if (publication.https) "https" else "http"
@@ -265,14 +265,14 @@ public data class Service(
 /**
  * The project publication over http/https.
  * @property publishOnMainDomain if true (the default), the project will be published on the main domain as well.
- * Say the main domain is `v-herd.eu`, then the project will be accessible at `v-herd.eu/PROJECT_ID` or `PROJECT_ID.v-herd.eu`
+ * Say the main domain is `v-herd.app`, then the project will be accessible at `PROJECT_ID.v-herd.app`
  * (consult [ShepherdClient.getMainDomainDeployURL] for exact address).
  * @property https only affects [additionalDomains]; if the project is published on the main domain then it always uses https.
  * Defaults to true. If false, the project is published on [additionalDomains] via plain http.
  * Useful e.g. when CloudFlare unwraps https for us.
  * @property additionalDomains additional domains to publish to project at. Must not contain the main domain.
  * E.g. `yourproject.com`.
- * @property ingressConfig additional NGINX Ingress configuration.
+ * @property ingressConfig per-project reverse-proxy limits.
  */
 @Serializable
 public data class Publication(
@@ -287,11 +287,11 @@ public data class Publication(
 }
 
 /**
- * NGINX Ingress additional configuration.
- * @property maxBodySizeMb in megabytes, defaults to 1m. [client_max_body_size](http://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size).
- * Max request body size, increase if you intend to upload large files.
- * @property proxyReadTimeoutSeconds in seconds, defaults to 60s. [proxy_read_timeout](http://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout).
- * Increase to 6 minutes or more if you use Vaadin Push, otherwise the connection will be dropped out. Alternatively, set this to 3 minutes and set
+ * Per-project limits the reverse proxy in front of the app enforces. Applied only when
+ * [ClientFeatures.supportsIngressConfig] is true; otherwise stored and ignored.
+ * @property maxBodySizeMb max request body size, in megabytes; increase if you intend to upload large files.
+ * @property proxyReadTimeoutSeconds how long the proxy waits for the app to answer, in seconds.
+ * Increase to 6 minutes or more if you use Vaadin Push, otherwise the connection will be dropped. Alternatively, set this to 3 minutes and set
  * Vaadin heartbeat frequency to 2 minutes.
  */
 @Serializable

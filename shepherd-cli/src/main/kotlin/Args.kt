@@ -60,7 +60,7 @@ class ListProjectSubcommand: Subcommand(Command.ListProjects.argName, "List all 
 class ShowProjectSubcommand: Subcommand(Command.ShowProject.argName, "Show project information as a pretty-printed JSON") {
     override fun execute() {}
 }
-class LogsSubcommand: Subcommand(Command.Logs.argName, "Prints the runtime logs of the main pod of given project") {
+class LogsSubcommand: Subcommand(Command.Logs.argName, "Prints the runtime logs of the main container of given project") {
     override fun execute() {}
 }
 class DeleteSubcommand: Subcommand(Command.Delete.argName, "Deletes a project. Dangerous operation, requires -y to confirm") {
@@ -71,7 +71,7 @@ class CreateSubcommand: Subcommand(Command.Create.argName, "Creates a new projec
     val jsonFile by option(ArgType.String, "file", "f", "The JSON file describing the project").required()
     override fun execute() {}
 }
-class MetricsSubcommand: Subcommand(Command.Metrics.argName, "Shows basic metrics of the main app pod.") {
+class MetricsSubcommand: Subcommand(Command.Metrics.argName, "Shows basic metrics of the project's main container.") {
     override fun execute() {}
 }
 class UpdateSubcommand: Subcommand(Command.Update.argName, "Updates a project with the new configuration. Fails if the project doesn't exist yet.") {

@@ -81,15 +81,15 @@ public interface ShepherdClient : Closeable {
     public fun deleteProject(id: ProjectId)
 
     /**
-     * Retrieves the run logs of the main app pod (=the app itself). There may be additional pods (e.g. PostgreSQL)
-     * but their logs are not returned.
+     * Retrieves the run logs of the project's main container (the app itself); a service container's
+     * (e.g. PostgreSQL) logs are not included.
      * @return main container runtime logs. May return an empty string if the container is not running or has not been created yet (e.g. first build is ongoing).
      * @throws NoSuchProjectException if the project doesn't exist.
      */
     public fun getRunLogs(id: ProjectId): String
 
     /**
-     * Returns the current CPU/memory usage of the main app pod.
+     * Returns the current CPU/memory usage of the project's main container.
      * @return main container runtime metrics. May return [ResourcesUsage.zero] if the container is not running or has not been created yet (e.g. first build is ongoing).
      * @throws NoSuchProjectException if the project doesn't exist.
      */
@@ -124,7 +124,7 @@ public interface ShepherdClient : Closeable {
     public fun restartContainers(id: ProjectId)
 
     /**
-     * Returns the URL of the main domain (e.g. `https://v-herd.eu/pid` or `http://pid.v-herd.eu`) where the project is deployed.
+     * Returns the URL on the main domain where the project is deployed, e.g. `https://pid.v-herd.app`.
      */
     public fun getMainDomainDeployURL(id: ProjectId): String
 
@@ -197,7 +197,7 @@ public data class ProjectView(
     val lastBuildOngoing: Boolean get() = lastBuild != null && !lastBuild.isCompleted
     /**
      * Returns URLs on which this project runs (can be browsed to). E.g. for `vaadin-boot-example-gradle`
-     * on the `v-herd.eu` host, this returns `https://v-herd.eu/vaadin-boot-example-gradle`.
+     * on the `v-herd.app` host, this returns `https://vaadin-boot-example-gradle.v-herd.app`.
      */
     public fun getPublishedURLs(client: ShepherdClient): List<String> = project.getPublishedURLs(client)
 }
@@ -398,7 +398,7 @@ public class NoSuchProjectException(public val projectId: ProjectId, cause: Thro
  * @property supportsPrivateRepos if false, [GitRepo.credentialsID] is not supported and must be null.
  * @property supportsCustomDomains If false, [Publication.additionalDomains] is unsupported and must be empty.
  * @property supportsHttpsOnCustomDomains If false, [Publication.https] is unsupported and must be false.s
- * @property supportsIngressConfig if false, [Publication.ingressConfig] is ignored and the runtime may use arbitrary values.
+ * @property supportsIngressConfig if false, [Publication.ingressConfig] is stored but ignored, and the proxy uses its own defaults.
  * @property supportedServices set of supported service types, may be empty.
  */
 public data class ClientFeatures(

@@ -141,8 +141,8 @@ public class JenkinsBasedShepherdClient(
         jenkins.updateJob(project)
 
         // 4. Detect what kind of update is needed.
-        val isMainPodRunning = containerSystem.isProjectRunning(project.id)
-        if (!isMainPodRunning) {
+        val isMainContainerRunning = containerSystem.isProjectRunning(project.id)
+        if (!isMainContainerRunning) {
             log.info("${project.id.id}: isn't running yet, there is probably no Jenkins job which completed successfully yet")
             jenkins.build(project.id)
         } else if (SimpleJenkinsClient.needsProjectRebuild(project, oldProject)) {

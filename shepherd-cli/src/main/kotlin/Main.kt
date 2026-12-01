@@ -47,7 +47,7 @@ enum class Command(val argName: String) {
     },
 
     /**
-     * The `logs` command, prints the runtime logs of the main pod of given project.
+     * The `logs` command, prints the runtime logs of the main container of given project.
      */
     Logs("logs") {
         override fun run(args: Args, client: ShepherdClient) {
@@ -77,7 +77,7 @@ enum class Command(val argName: String) {
     },
 
     /**
-     * The `metrics` command, shows basic metrics of the main app pod.
+     * The `metrics` command, shows basic metrics of the project's main container.
      */
     Metrics("metrics") {
         override fun run(args: Args, client: ShepherdClient) {
