@@ -9,7 +9,8 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 
 /**
- * Manages list of users. The list of users is persisted as a JSON file at `/etc/shepherd/java/webadmin-users.json`.
+ * Manages list of users. The list of users is persisted as a JSON file, `/var/opt/shepherd/admin/users.json` on the box
+ * ([com.github.mvysny.shepherd.api.StateFolder.users]).
  */
 class UserRegistry(val configFile: Path) {
     companion object {

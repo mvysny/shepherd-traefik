@@ -7,52 +7,53 @@ import java.nio.file.Path
 import kotlin.io.path.*
 
 /**
- * Manages the project config [folder] which contains project JSONs. Defaults to `/etc/shepherd/java/projects`.
+ * The project descriptors, one `<id>.json` per project in [folder]. Only `*.json` names count as
+ * projects: a write's temp file, or an editor's swap file, is skipped.
  */
-public class ProjectConfigFolder(public val folder: Path) {
+public class ProjectFolder(public val folder: Path) {
     /**
      * Returns all registered projects, sorted ascending by their IDs.
      */
-    public fun getAllProjects(): List<ProjectId> {
-        val files = Files.list(folder)
-            .map { it.name }
+    public fun getAllProjects(): List<ProjectId> = Files.list(folder).use { files ->
+        files.map { it.name }
+            .filter { it.endsWith(".json") }
+            .map { ProjectId(it.removeSuffix(".json")) }
             .toList()
-        return files.map { ProjectId(it.removeSuffix(".json")) }
             .sorted()
     }
 
-    private fun getConfigFile(id: ProjectId): Path = folder.resolve(id.id + ".json")
+    private fun getDescriptorFile(id: ProjectId): Path = folder.resolve(id.id + ".json")
 
     public fun requireProjectExists(id: ProjectId): Path {
-        val configFile = getConfigFile(id)
-        if (!configFile.exists()) {
+        val file = getDescriptorFile(id)
+        if (!file.exists()) {
             throw NoSuchProjectException(id)
         }
-        return configFile
+        return file
     }
 
     public fun requireProjectDoesntExist(id: ProjectId) {
-        val configFile = getConfigFile(id)
-        require(!configFile.exists()) { "Project $id already exists: the file $configFile exists" }
+        val file = getDescriptorFile(id)
+        require(!file.exists()) { "Project $id already exists: the file $file exists" }
     }
 
     /**
-     * Loads config file for given project. Fails if the project json file doesn't exist.
+     * Loads the descriptor of given project. Fails if the project json file doesn't exist.
      */
     public fun getProjectInfo(id: ProjectId): Project =
         Project.loadFromFile(requireProjectExists(id))
 
     public fun writeProjectJson(project: Project) {
-        val file = getConfigFile(project.id)
+        val file = getDescriptorFile(project.id)
         log.info("Writing project json file to $file")
         project.saveToFile(file)
     }
 
     /**
-     * Deletes config file for given project. Does nothing if the file doesn't exist.
+     * Deletes the descriptor of given project. Does nothing if the file doesn't exist.
      */
     public fun deleteIfExists(id: ProjectId) {
-        val f = getConfigFile(id)
+        val f = getDescriptorFile(id)
         if (!f.deleteIfExists()) {
             log.warn("File $f doesn't exist, not deleted")
         } else {
@@ -61,10 +62,11 @@ public class ProjectConfigFolder(public val folder: Path) {
     }
 
     /**
-     * Deletes config file for given project. Does nothing if the file doesn't exist.
+     * Deletes the descriptor of given project.
+     * @throws NoSuchProjectException if the file doesn't exist.
      */
     public fun delete(id: ProjectId) {
-        val f = getConfigFile(id)
+        val f = getDescriptorFile(id)
         if (!f.deleteIfExists()) {
             throw NoSuchProjectException(id)
         } else {
@@ -72,32 +74,34 @@ public class ProjectConfigFolder(public val folder: Path) {
         }
     }
 
-    public fun existsProject(id: ProjectId): Boolean = getConfigFile(id).exists()
+    public fun existsProject(id: ProjectId): Boolean = getDescriptorFile(id).exists()
 
     public companion object {
         @JvmStatic
-        private val log = LoggerFactory.getLogger(ProjectConfigFolder::class.java)
+        private val log = LoggerFactory.getLogger(ProjectFolder::class.java)
     }
 }
 
 /**
- * The Shepherd configuration folder, defaults to [ETC_SHEPHERD]. Obtain from [LocalFS.configFolder].
+ * The admin's state, which the admin alone writes:
+ *
+ * ```
+ * /var/opt/shepherd/admin/
+ *     projects/<id>.json    the descriptors, the source of truth Jenkins and Docker are converged onto
+ *     users.json            the web admin's user registry
+ * ```
+ *
+ * Creates `projects/` if missing. The operator changes a descriptor through `shepherd-cli update -f -`,
+ * never by editing the file in place.
  */
-public class ConfigFolder(public val rootFolder: Path = ETC_SHEPHERD) {
-    /**
-     * Stores projects as json files named `projectid.json`. Stores to `rootFolder/java/projects`.
-     */
-    public val projects: ProjectConfigFolder = ProjectConfigFolder(rootFolder / "java" / "projects")
+public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
+    public val projects: ProjectFolder = ProjectFolder(rootFolder / "projects")
+    public val users: Path = rootFolder / "users.json"
     init {
         Files.createDirectories(projects.folder)
     }
     public companion object {
-        private val ETC_SHEPHERD: Path = Path("/etc/shepherd")
-    }
-
-    public fun loadConfig(): Config {
-        val configLocation = rootFolder / "java" / "config.json"
-        return Config.load(configLocation)
+        private val VAR_OPT_SHEPHERD_ADMIN: Path = Path("/var/opt/shepherd/admin")
     }
 }
 
@@ -120,15 +124,25 @@ public class CacheFolder(
 }
 
 /**
- * Defines paths where Shepherd-java looks up files from. Passed to [JenkinsBasedShepherdClient] as a parameter.
- * Each [ShepherdClient] needs to have an instance of this class, to know where the files are located.
+ * Where the admin's files are on the box. [JenkinsBasedShepherdClient] takes one; production
+ * passes the defaults:
+ *
+ * ```
+ * LocalFS().createClient()
+ * ```
+ *
+ * @property configFile the box-wide settings, written by the installer and edited by the operator;
+ * the admin only reads it.
  */
 public class LocalFS(
-    public val configFolder: ConfigFolder = ConfigFolder(),
+    public val configFile: Path = Path("/etc/shepherd/config.json"),
+    public val stateFolder: StateFolder = StateFolder(),
     public val cacheFolder: CacheFolder = CacheFolder()
-)
+) {
+    public fun loadConfig(): Config = Config.load(configFile)
+}
 
 public fun LocalFS.createClient(): ShepherdClient {
-    val config = configFolder.loadConfig()
+    val config = loadConfig()
     return JenkinsBasedShepherdClient(this, TraefikDockerRuntimeContainerSystem(config.hostDNS))
 }

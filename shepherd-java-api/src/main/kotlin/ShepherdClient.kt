@@ -32,7 +32,7 @@ public interface ShepherdClient : Closeable {
     /**
      * Creates new [project]:
      *
-     * * creates a config file for it on the filesystem (`/etc/shepherd/projects`);
+     * * writes its descriptor, `/var/opt/shepherd/admin/projects/<id>.json` ([StateFolder]);
      * * creates the project's runtime setup, e.g. its Docker network
      * * registers the project to Jenkins and starts first Jenkins build. The build is configured to call the `shepherd-build` script.
      *
@@ -44,7 +44,7 @@ public interface ShepherdClient : Closeable {
 
     /**
      * Updates the project:
-     * * updates the project config file on the filesystem (`/etc/shepherd/projects`);
+     * * rewrites its descriptor;
      * * updates the project's runtime setup.
      * * updates the project registration in Jenkins.
      * Fails if the project json config file doesn't exist yet.
@@ -67,7 +67,7 @@ public interface ShepherdClient : Closeable {
 
     /**
      * Deletes given project: stops and removes all builds, stops and removes its containers and network,
-     * and removes the project json config (from `/etc/shepherd/projects`).
+     * and removes its descriptor.
      * Kills all running project containers.
      *
      * This function will still try to unregister the project from Jenkins and Docker

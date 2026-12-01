@@ -5,7 +5,12 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.io.IOException
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import kotlin.io.path.createDirectories
 import kotlin.io.path.div
+import kotlin.io.path.getPosixFilePermissions
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.writeText
 import kotlin.test.expect
 
@@ -34,6 +39,23 @@ class UtilsTest {
         expect(fakeProject.toJson()) { file.toFile().readText() }
         expect(fakeProject) { JsonUtils.fromFile<Project>(file) }
         expect(fakeProject) { JsonUtils.fromJson<Project>(JsonUtils.toJson(fakeProject)) }
+    }
+
+    @Test fun saveToFileReplacesAtomically(@TempDir dir: Path) {
+        val file = dir / "project.json"
+        file.writeText("old content, longer than the new one".repeat(100))
+        JsonUtils.saveToFile(fakeProject, file)
+        expect(fakeProject) { JsonUtils.fromFile<Project>(file) }
+        expect(listOf("project.json")) { dir.listDirectoryEntries().map { it.name } } // no temp file left behind
+        expect("rw-------") { PosixFilePermissions.toString(file.getPosixFilePermissions()) }
+    }
+
+    @Test fun saveToFileLeavesNoTempFileOnFailure(@TempDir dir: Path) {
+        val file = dir / "project.json"
+        file.createDirectories() // a non-empty directory can't be replaced by a file
+        (file / "child").writeText("")
+        assertThrows<IOException> { JsonUtils.saveToFile(fakeProject, file) }
+        expect(listOf("project.json")) { dir.listDirectoryEntries().map { it.name } }
     }
 
     @Test fun invalidJsonFile(@TempDir dir: Path) {

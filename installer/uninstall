@@ -1,10 +1,8 @@
 #!/bin/bash
-set -e -o pipefail
-
 # uninstall
 # =========
-# Removes Shepherd-Traefik from a Linux box. Takes no arguments and reads no env
-# variables.
+# Removes Shepherd-Traefik from a Linux box: everything `install` created but the packages, and every
+# project with it. Takes no arguments and reads no env variables.
 #
 # USAGE
 # -----
@@ -19,14 +17,19 @@ set -e -o pipefail
 # `docker system prune -a -f`, not just Shepherd's. Do not run it on a box that
 # hosts anything else.
 #
-# WHAT SURVIVES
-# -------------
-# /etc/shepherd is kept on purpose, so that a reinstall lands on the existing
-# shepherd-java config instead of the scaffolded default. Everything else goes:
-# /etc/docker/daemon.json (so the enlarged address pools revert), the projects'
-# cache-<id> volumes, every image (shepherd-runtime included), /var/opt/shepherd
-# (Jenkins home AND the Traefik TLS certificates - a reinstall re-issues them from
-# Let's Encrypt), the weekly cache-purge cron symlink and the shepherd-cli symlink.
+# NOTHING SURVIVES
+# ----------------
+# /etc/shepherd/config.json, and all of /var/opt/shepherd: the admin's state (every project's
+# descriptor and the user registry), Jenkins' home, and the TLS certificates, which a reinstall
+# issues again. Also /etc/docker/daemon.json (so the enlarged address pools revert), every image
+# (shepherd-runtime included), the projects' cache-<id> volumes, .env beside this script, and the
+# cron and shepherd-cli links. A later `install` starts from no state; the projects are registered
+# again (D_admin_state in design/decisions.md). The packages docker.io, docker-buildx and
+# docker-compose-v2 stay.
+set -euo pipefail
+
+INSTALLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly INSTALLER_DIR
 
 read -r -p "Warning: this will stop and kill all running Docker containers, including non-Shepherd ones. Press ENTER to proceed."
 
@@ -48,17 +51,18 @@ read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 # Restart the docker daemon, in order for the settings to take effect:
 systemctl restart docker.service
 
-# Remove the folder where Jenkins will store everything: projects being built, its configuration,
-# its plugins...
+# Jenkins' home, the admin's state and the TLS certificates; then the box-wide settings.
 rm -rf /var/opt/shepherd
+rm -rf /etc/shepherd
+
+# The docker group's id for docker-compose.yaml, written by `install`.
+rm -f "$INSTALLER_DIR/.env"
 
 # Remove the weekly cache-purge cron job installed by `install`.
 rm -rf /etc/cron.weekly/shepherd-clearcache
 
 # Remove the shepherd-cli wrapper's PATH symlink installed by `install`.
 rm -rf /usr/local/bin/shepherd-cli
-
-# keep /etc/shepherd configuration - see WHAT SURVIVES above.
 
 # done
 echo "Shepherd-Traefik is now uninstalled"

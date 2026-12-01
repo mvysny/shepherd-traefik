@@ -5,15 +5,20 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
-import kotlinx.serialization.json.encodeToStream
 import org.zeroturnaround.exec.MessageLogger
 import org.zeroturnaround.exec.MessageLoggers
 import org.zeroturnaround.exec.ProcessExecutor
 import org.zeroturnaround.exec.ProcessResult
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import kotlin.io.path.deleteIfExists
 import kotlin.io.path.inputStream
-import kotlin.io.path.outputStream
+import kotlin.io.path.name
 
 /**
  * Runs given [command], awaits until the command succeeds, then returns stdout. Fails with an exception on non-zero exit code.
@@ -75,14 +80,36 @@ public object JsonUtils {
     }
 
     /**
-     * Saves [obj] as a JSON to given [file]. Pretty-prints the JSON by default;
-     * override via the [prettyPrint] parameter.
+     * Saves [obj] as a JSON to given [file], atomically (see [writeAtomically]). Pretty-prints the
+     * JSON by default; override via the [prettyPrint] parameter.
      */
     public inline fun <reified T> saveToFile(obj: T, file: Path, prettyPrint: Boolean = true) {
-        file.outputStream().use {
-            it.buffered().use { b ->
-                getJson(prettyPrint).encodeToStream<T>(obj, b)
+        writeAtomically(file, getJson(prettyPrint).encodeToString<T>(obj).toByteArray())
+    }
+
+    /**
+     * Replaces [file] with [content] so that a reader sees either the old file or the new one,
+     * never a torn one, even across a crash: the content goes to a temp file beside [file], is
+     * flushed to disk, then renamed over [file]. The file ends up `rw-------`.
+     *
+     * The temp file is named `.<name>.<random>.tmp`, never `*.json`, so a [ProjectFolder] listing
+     * skips it.
+     */
+    @PublishedApi
+    internal fun writeAtomically(file: Path, content: ByteArray) {
+        val tmp = Files.createTempFile(file.toAbsolutePath().parent, ".${file.name}.", ".tmp")
+        try {
+            FileChannel.open(tmp, StandardOpenOption.WRITE).use { channel ->
+                val buffer = ByteBuffer.wrap(content)
+                while (buffer.hasRemaining()) {
+                    channel.write(buffer)
+                }
+                channel.force(true)
             }
+            Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: Throwable) {
+            tmp.deleteIfExists()
+            throw e
         }
     }
 

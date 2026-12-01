@@ -12,7 +12,7 @@
 #   testbed/testbed create           build the VM on that image and snapshot it as `fresh`
 #   testbed/testbed reset            revert the VM to `fresh` and boot it
 #   testbed/testbed push             copy the working tree's installer/ to /opt/shepherd-traefik in the VM
-#   testbed/testbed install          run the pushed installer, answering its prompts with ENTER
+#   testbed/testbed install          run the pushed installer, for the testbed's domain
 #   testbed/testbed ssh [CMD...]     a shell, or one command, in the VM as `ubuntu` (sudo for root)
 #   testbed/testbed ip               print the VM's address
 #   testbed/testbed destroy          remove the VM, its snapshot and its disk; the image stays
@@ -217,11 +217,10 @@ cmd_push() {
     vm_ssh "sudo rm -rf $REMOTE_DIR && sudo mkdir -p $REMOTE_DIR && sudo tar -xzf - -C $REMOTE_DIR"
 }
 
-# The installer asks for ENTER before each Docker restart, and apt asks to continue: `yes ''` answers
-# both. It derives its paths from the directory it runs in, hence the cd.
+# The installer prompts for nothing; the testbed's domain is the one thing it is told.
 cmd_install() {
-  log "running $REMOTE_DIR/installer/install"
-  vm_ssh "cd $REMOTE_DIR/installer && yes '' | sudo DEBIAN_FRONTEND=noninteractive ./install"
+  log "running $REMOTE_DIR/installer/install for $DOMAIN"
+  vm_ssh "sudo SHEPHERD_DOMAIN=$DOMAIN $REMOTE_DIR/installer/install"
 }
 
 cmd_ssh() { vm_ssh "$@"; }

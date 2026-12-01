@@ -59,7 +59,8 @@ trimmed.
   starts from the same vanilla box Hetzner would hand over.
 - **`push` copies the working tree's `installer/`**, tracked files and untracked ones git does not
   ignore, to `/opt/shepherd-traefik/installer`, the path the installer and Jenkins expect; `install`
-  runs it from there and answers its prompts with ENTER. Nothing else of the repo reaches the VM.
+  runs it from there with `SHEPHERD_DOMAIN` set to the testbed's domain. Nothing else of the repo
+  reaches the VM.
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
   `curl --resolve` on :443, the box's self-signed certificate passed as `--cacert`, so the check
   also proves the wildcard is what Traefik served; `testbed/testbed`'s header has the line. Never
@@ -164,3 +165,29 @@ host's network and four containers of `hello-maven`'s image on `shepherd-runtime
   Traefik logged `port is missing` until a label named 8080.
 - **It does not prove**: an order that succeeds (level 3), the installer writing either
   configuration, or the admin's own router.
+
+### installer — the rewritten `install`, re-run, then `uninstall`
+
+**Run 2026-12-01**, on the 8 GB VM reset to `fresh`: the from-scratch `installer/install`, which
+prompts for nothing and runs each step only when its result is missing, with
+`SHEPHERD_DOMAIN=shepherd2.test`; then `uninstall`, and `install` again on the same VM. It installs
+only what is built, so Jenkins, Traefik and the admin never started.
+
+- **The first run** installed everything in 91 s: the packages, `daemon.json` with a Docker
+  restart, `admin.int`, `shepherd-runtime` on the pinned herokuish and that image, the folders,
+  the links, `.env` and `config.json`.
+- **What it installed passed 24 checks**: the folders' modes and owners (`admin` and
+  `tls-certificates` 0700, `jenkins_home` owned by uid 1000), `config.json` alone in
+  `/etc/shepherd`, 0600, with `hostDNS` `shepherd2.test` and the `vaadin.com` allowlist, the
+  links, `.env` holding the docker group's id, and Compose resolving Jenkins' `group_add` from it.
+  The admin's mounts were tried with `docker compose run` of the `shepherd` service, on
+  `shepherd-runtime` tagged as its image: `/etc/shepherd` read-only, `config.json` readable,
+  `/var/opt/shepherd/admin` writable (`D_admin_state`).
+- **A second run did nothing**, and Docker's start time stayed the same. With the CLI's link and
+  `.env` deleted, a third run redid exactly those two. An edit to `config.json`'s
+  `memoryQuotaMb` survived a fourth.
+- **`uninstall` left nothing of Shepherd's**: no `/etc/shepherd`, `/var/opt/shepherd`, `.env`,
+  links or `daemon.json`, no image, no `admin.int`, no `cache-` volume; the three packages stayed.
+  `install` on that VM then skipped apt, did the rest in 48 s, and passed the same 24 checks.
+- **It does not prove**: the stack under `docker compose up`, Jenkins, the admin's own image,
+  TLS, or anything about an app.

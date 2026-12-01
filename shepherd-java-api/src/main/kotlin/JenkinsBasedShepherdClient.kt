@@ -12,13 +12,13 @@ public class JenkinsBasedShepherdClient(
     private val fs: LocalFS,
     private val containerSystem: RuntimeContainerSystem
 ) : ShepherdClient {
-    private val projectConfigFolder get() = fs.configFolder.projects
+    private val descriptors get() = fs.stateFolder.projects
 
     private fun checkProjectExists(id: ProjectId) {
-        projectConfigFolder.requireProjectExists(id)
+        descriptors.requireProjectExists(id)
     }
 
-    override fun getAllProjectIDs(): List<ProjectId> = projectConfigFolder.getAllProjects()
+    override fun getAllProjectIDs(): List<ProjectId> = descriptors.getAllProjects()
 
     override fun getAllProjects(ownerEmail: String?): List<ProjectView> {
         var projects = getAllProjectIDs()
@@ -34,12 +34,12 @@ public class JenkinsBasedShepherdClient(
         }
     }
 
-    override fun getProjectInfo(id: ProjectId): Project = projectConfigFolder.getProjectInfo(id)
-    override fun existsProject(id: ProjectId): Boolean = projectConfigFolder.existsProject(id)
+    override fun getProjectInfo(id: ProjectId): Project = descriptors.getProjectInfo(id)
+    override fun existsProject(id: ProjectId): Boolean = descriptors.existsProject(id)
 
-    override fun getConfig(): Config = fs.configFolder.loadConfig()
+    override fun getConfig(): Config = fs.loadConfig()
     override fun restartContainers(id: ProjectId) {
-        containerSystem.restartProject(projectConfigFolder.getProjectInfo(id))
+        containerSystem.restartProject(descriptors.getProjectInfo(id))
     }
 
     override fun getMainDomainDeployURL(id: ProjectId): String = containerSystem.getMainDomainDeployURL(id)
@@ -64,7 +64,7 @@ public class JenkinsBasedShepherdClient(
         ): String = jenkins.getBuildConsoleText(id, buildNumber)
 
         override fun getLastBuilds(id: ProjectId): List<Build> {
-            projectConfigFolder.requireProjectExists(id)
+            descriptors.requireProjectExists(id)
             val lastBuilds = try {
                 jenkins.getLastBuilds(id)
             } catch (e: FileNotFoundException) {
@@ -84,11 +84,11 @@ public class JenkinsBasedShepherdClient(
     override fun createProject(project: Project) {
         // check prerequisites
         require(!project.id.isReserved) { "${project.id} is reserved" }
-        projectConfigFolder.requireProjectDoesntExist(project.id)
+        descriptors.requireProjectDoesntExist(project.id)
         validate(project)
 
         // 1. Create project JSON file
-        projectConfigFolder.writeProjectJson(project)
+        descriptors.writeProjectJson(project)
 
         // 2. Create the project's runtime setup in Docker
         containerSystem.createProject(project)
@@ -104,7 +104,7 @@ public class JenkinsBasedShepherdClient(
         jenkins.deleteJobIfExists(id)
         fs.cacheFolder.deleteCacheIfExists(id)
         containerSystem.deleteProject(id)
-        projectConfigFolder.deleteIfExists(id)
+        descriptors.deleteIfExists(id)
     }
 
     override fun getRunLogs(id: ProjectId): String {
@@ -126,13 +126,13 @@ public class JenkinsBasedShepherdClient(
     }
 
     override fun updateProject(project: Project) {
-        val oldProject = fs.configFolder.projects.getProjectInfo(project.id)
+        val oldProject = descriptors.getProjectInfo(project.id)
         require(oldProject.gitRepo.url == project.gitRepo.url) { "gitRepo is not allowed to be changed: new ${project.gitRepo.url} old ${project.gitRepo.url}" }
 
         validate(project)
 
         // 1. Overwrite the project JSON file
-        fs.configFolder.projects.writeProjectJson(project)
+        descriptors.writeProjectJson(project)
 
         // 2. Update the project's runtime setup
         val needsRestart = containerSystem.updateProjectConfig(project, oldProject)

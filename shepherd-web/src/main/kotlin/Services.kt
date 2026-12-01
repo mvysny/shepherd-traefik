@@ -1,14 +1,11 @@
 package com.github.mvysny.shepherd.web
 
-import com.github.mvysny.shepherd.api.ConfigFolder
 import com.github.mvysny.shepherd.api.FakeShepherdClient
 import com.github.mvysny.shepherd.api.LocalFS
 import com.github.mvysny.shepherd.api.ShepherdClient
 import com.github.mvysny.shepherd.api.createClient
 import com.github.mvysny.shepherd.web.security.UserRegistry
 import java.io.Closeable
-import java.nio.file.Path
-import kotlin.io.path.div
 
 data class Services(
     val client: ShepherdClient,
@@ -20,16 +17,15 @@ data class Services(
 
     companion object {
         private var services: Services? = null
-        private val ConfigFolder.userRegistryFolder: Path get() = rootFolder / "java" / "webadmin-users.json"
         fun newFake() {
             destroy()
             val client = FakeShepherdClient().withFakeProject()
-            services = Services(client, UserRegistry(client.configFolder.userRegistryFolder))
+            services = Services(client, UserRegistry(client.stateFolder.users))
         }
         fun newReal(fs: LocalFS) {
             destroy()
             val client = fs.createClient()
-            services = Services(client, UserRegistry(fs.configFolder.userRegistryFolder))
+            services = Services(client, UserRegistry(fs.stateFolder.users))
         }
         val initialized: Boolean get() = services != null
         fun get(): Services = checkNotNull(services) { "App not initialized" }

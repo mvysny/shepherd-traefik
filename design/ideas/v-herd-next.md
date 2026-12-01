@@ -31,7 +31,7 @@ once its projects have moved; nothing migrates from its install.
   (`D_buildpack`, `architecture.md`), and has run on the testbed outside Jenkins (`testing.md` →
   *build-step*). What it still waits for is Jenkins: a run under the job the admin writes.
 - **The admin** as in v2: the descriptor in `/var/opt/shepherd/admin/projects/<id>.json`
-  (`project-store.md`), the container
+  (`D_admin_state`, built), the container
   on its own `<id>.shepherd` network, Traefik labels. Its `docker run` passes no command, so the
   image's `/start web` runs, with `PORT=8080` and the runtime env vars, and a label names 8080 to
   Traefik, since the image exposes no port (`R_traefik`).
@@ -52,8 +52,13 @@ once its projects have moved; nothing migrates from its install.
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and on the
   testbed makes the self-signed wildcard Traefik serves there. **Running it again is the recovery** (the owner, 2026-12-01), so it
   converges a live box: it keeps the secrets it finds, restarts Docker only when `daemon.json`
-  changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). v2's
-  overwrites `config.json`, restarts Docker every time and runs `apt dist-upgrade` with prompts.
+  changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). Rewritten
+  2026-12-01 and run on the testbed (`testing.md` → *installer*): no prompts, each step only when
+  its result is missing (the owner's rule), `config.json` written once with `hostDNS` from
+  `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist, the docker group's id handed to Compose in
+  `.env`. Still to come: Jenkins' image, the admin's image, the testbed's certificate,
+  `googleSSOClientId`, `docker compose up -d` and the doctor; until then its closing block lists
+  them as manual steps.
 
 ## The first cut
 

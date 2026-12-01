@@ -52,10 +52,11 @@ $ cd installer && sudo ./install
 ```
 
 It installs Docker itself, so there is nothing to `apt install` beforehand. It is intended for
-Ubuntu 24.04+; on anything else, don't run it — read it and replicate its commands by hand. It
-prompts twice for ENTER, and **ends by printing a numbered list of manual follow-up steps** (the
-`docker` group id for `docker-compose.yaml`, the Jenkins first-run wizard, your DNS domain). Those
-steps are not optional and are not repeated here — work through them from the terminal.
+Ubuntu 26.04; on anything else, don't run it — read it and replicate its commands by hand. It
+prompts for nothing, is safe to run again (each step runs only when its result is missing), and
+**ends by printing a numbered list of manual follow-up steps** (the admin's image, your DNS domain
+in `docker-compose.yaml`, the Jenkins first-run wizard). Those steps are not optional and are not
+repeated here — work through them from the terminal.
 
 ## https
 
@@ -92,7 +93,7 @@ Run them as root.
 
 | Script | When you run it |
 |---|---|
-| `./install` | once, to provision a fresh box (see [Installation](#installation)) |
+| `./install` | to provision a fresh box (see [Installation](#installation)); safe to run again, it only does what is missing |
 | `./shepherd-traefik-connect-networks` | after any Traefik recreate, or on a 502 (above) |
 | `./shepherd-clearcache` | never by hand normally — `install` wires it as a weekly cron; run it manually if the disk fills |
 | `./uninstall` | to tear the box down. **Kills *all* Docker containers, not just Shepherd's** |
@@ -183,8 +184,10 @@ both are built on), `shepherd-web` and `shepherd-cli`. They require Java 21. In 
 
 ## Configuration
 
-The admin requires a configuration file at `/etc/shepherd/java/config.json`, which `install` writes. Example
-contents:
+The admin requires a configuration file at `/etc/shepherd/config.json`, which `install` writes once and
+never again: from then on it is yours to edit, and the admin only reads it. Its state, every project's
+descriptor and the user registry, lives in `/var/opt/shepherd/admin`; that is the admin's, not for hand
+editing (see [Updating a project](#updating-a-project)). Example `config.json`:
 
 ```json
 {
@@ -195,7 +198,7 @@ contents:
     "cpu": 1
   },
   "maxProjectBuildResources": {
-    "memoryMb": 2500,
+    "memoryMb": 3072,
     "cpu": 2
   },
   "jenkins": {
@@ -203,7 +206,8 @@ contents:
     "username": "admin",
     "password": "admin"
   },
-  "hostDNS": "mydomain.me",
+  "hostDNS": "v-herd.app",
+  "ssoOnlyAllowEmailsEndingWith": "@vaadin.com",
   "shepherdHome": "/opt/shepherd-traefik/installer"
 }
 ```
@@ -396,11 +400,12 @@ only Shepherd-Web has access to Jenkins, and therefore it's not important to kee
 
 ## Updating the Web Admin container
 
-1. `cd /opt/shepherd-traefik/installer`
-2. `docker compose pull`
+1. `docker build -t mvysny/shepherd-java:latest /opt/shepherd-traefik`, from this repo's checkout:
+   Docker Hub's image of that name is not this repo's admin
+2. `cd /opt/shepherd-traefik/installer`
 3. `docker compose up -d --no-deps shepherd`
 
-Docker will re-create shepherd container from the newest image, and will automatically
+Docker will re-create shepherd container from the new image, and will automatically
 join it to the correct 'admin.int' network.
 
 Note that you must not update Traefik this way too, since docker compose will drop all container network bindings,

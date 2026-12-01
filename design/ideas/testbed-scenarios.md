@@ -36,9 +36,8 @@ which was written for Dokku and its Ruby CLI; only the order and the kinds of ch
 
 The baseline before the build step changes, and a rehearsal of exactly the steps the new installer
 will automate. From `fresh`: `push`, `install`, then the printed follow-up steps by hand: the
-`docker` group id into `docker-compose.yaml`, the admin image (above), `docker compose up -d`,
-Jenkins' first-run wizard with **one** executor (the printed step 5 says 2, against `config.json`'s
-`concurrentJenkinsBuilders: 1`; `features-to-preserve.md` → `F_build_serial`), and Jenkins'
+admin image (above), the domain in `docker-compose.yaml`, `docker compose up -d`, Jenkins'
+first-run wizard with one executor (`features-to-preserve.md` → `F_build_serial`), and Jenkins'
 password into `config.json`.
 
 - **The app**: `vaadin-boot-example-gradle`, the owner's, with a v2 `Dockerfile`, registered through
@@ -74,7 +73,10 @@ the trial used, now through Jenkins rather than by hand.
 Create, save and delete through the host's `shepherd-cli` wrapper, the descriptor on stdin, then the
 same through the web admin. A save that
 changes only a runtime setting restarts the container and builds nothing; one that changes a
-build-time variable starts a build (`updateProject`). After delete: no container,
+build-time variable starts a build (`updateProject`). The descriptor lands in
+`/var/opt/shepherd/admin/projects/<id>.json`, mode 0600, and `/etc/shepherd` still holds
+`config.json` alone (`D_admin_state`); the README's recipe, `show` to a file, an edit of one runtime
+variable, `update -f -`, restarts the container and builds nothing. After delete: no container,
 no network, no Jenkins job, no `cache-<id>` volume. `deleteProject` today removes
 `/var/cache/shepherd/docker/<id>` instead, so this check fails until it learns the volume.
 
@@ -82,9 +84,9 @@ no network, no Jenkins job, no `cache-<id>` volume. `deleteProject` today remove
 
 From a box with one app, `uninstall` back to vanilla, checked against the box's inventory in
 `design/architecture.md`, then `install` again on the same VM, not a reset. Nothing of Shepherd's
-survives, `/etc/shepherd` and `/var/opt/shepherd` included (`project-store.md`); until that is
-built, `/etc/shepherd` does. Expect the `cache-<id>` volumes to survive, since
-`docker system prune -a -f` leaves named volumes (`F_uninstall`), until `uninstall` removes them.
+survives, `/etc/shepherd` and `/var/opt/shepherd` included (`D_admin_state`); the installer alone
+already passed that (`testing.md` → *installer*), and this run adds a box with an app, its
+`cache-<id>` volume among what goes.
 
 ## 5. isolation, and what a container reaches
 

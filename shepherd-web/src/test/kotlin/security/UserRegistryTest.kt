@@ -31,7 +31,7 @@ class UserRegistryTest : AbstractAppTest() {
     }
 
     @Test fun persistsToFile(@TempDir dir: Path) {
-        val file = dir / "webadmin-users.json"
+        val file = dir / "users.json"
         val registry = UserRegistry(file)
         expect(listOf("mavi@vaadin.com")) { registry.getUsers().map { it.email } } // the default admin
 

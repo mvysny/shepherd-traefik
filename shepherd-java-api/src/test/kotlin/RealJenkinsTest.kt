@@ -78,9 +78,9 @@ class RealJenkinsTest {
         private val id = fakeProject.id
 
         @BeforeEach fun createClient(@TempDir root: Path) {
-            fs = LocalFS(ConfigFolder(root / "etc"), CacheFolder(root / "cache"))
+            fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"))
             val config = Config(10240, 1, Resources(512, 1f), Resources(3072, 2f), JenkinsConfig(jenkinsUrl))
-            JsonUtils.saveToFile(config, root / "etc" / "java" / "config.json")
+            JsonUtils.saveToFile(config, fs.configFile)
             client = JenkinsBasedShepherdClient(fs, containers)
         }
 
@@ -128,7 +128,7 @@ class RealJenkinsTest {
         }
 
         @Test fun createProjectFailsIfItExists() {
-            fs.configFolder.projects.writeProjectJson(fakeProject)
+            fs.stateFolder.projects.writeProjectJson(fakeProject)
             assertThrows<IllegalArgumentException> { client.createProject(fakeProject) }
         }
 
@@ -171,7 +171,7 @@ class RealJenkinsTest {
 
         @Test fun getLastBuildsWithoutJenkinsJob() {
             assertThrows<NoSuchProjectException> { client.builder.getLastBuilds(id) }
-            fs.configFolder.projects.writeProjectJson(fakeProject)
+            fs.stateFolder.projects.writeProjectJson(fakeProject)
             assertThrows<NoSuchProjectException> { client.builder.getLastBuilds(id) }
         }
 
@@ -179,7 +179,7 @@ class RealJenkinsTest {
             assertThrows<NoSuchProjectException> { client.getRunLogs(id) }
             assertThrows<NoSuchProjectException> { client.getRunMetrics(id) }
 
-            fs.configFolder.projects.writeProjectJson(fakeProject)
+            fs.stateFolder.projects.writeProjectJson(fakeProject)
             containers.createProject(fakeProject)
             expect("") { client.getRunLogs(id) }
             expect(ResourcesUsage.zero) { client.getRunMetrics(id) }

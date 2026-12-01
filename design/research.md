@@ -599,6 +599,16 @@ for consistency; a marker already says where a claim came from, so the prose doe
   options such as bridge IP addresses did not change
   ([live restore](https://docs.docker.com/engine/daemon/live-restore/)). **[docs, read 2026-12-01]**
 
+## R_bind_mount — A bind-mounted file, and an edit that replaces it
+
+- A bind mount of a single file binds its inode. `sed -i` on the host, which writes a new file and
+  renames it over the old one, left the container reading the old content; a mount of the folder
+  holding the file showed the new content at once. **[verified 2026-12-01, Docker 29.1.3]**
+- `docker restart` mounts the file afresh, and the container then reads the new content.
+  **[verified 2026-12-01, Docker 29.1.3]**
+- Docker's maintainers call it "a known limitation of file-mounts", "not fixable"
+  ([moby/moby#15793](https://github.com/moby/moby/issues/15793)). **[docs, read 2026-12-01]**
+
 ## R_traefik — Traefik: an unreachable backend, and a container's port
 
 - With Traefik (`traefik:v3.7.10`, `--providers.docker`) on Docker's default bridge and an app on a

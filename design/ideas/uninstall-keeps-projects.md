@@ -1,10 +1,11 @@
 # An `uninstall` that keeps the projects, and `--purge` that doesn't
 
 Deferred 2026-12-01 (the owner): for now `uninstall` removes everything and `install` starts from
-no state (`project-store.md`). This is the version that carries the box's projects across an
+no state (`D_admin_state`). This is the version that carries the box's projects across an
 uninstall and a reinstall: `uninstall` keeps `/etc/shepherd` and `/var/opt/shepherd/admin`, and
 `uninstall --purge` removes them too. apt's `remove` and `purge` split the same way, as do GitLab's
-`gitlab-ctl uninstall` and `cleanse` **[unverified]**.
+`gitlab-ctl uninstall` and `cleanse` (docs.gitlab.com → *Uninstall the Linux package*, read
+2026-12-01).
 
 ## Why keeping the folders is not enough
 
@@ -20,8 +21,7 @@ lists every project, and none of them builds or runs:
 
 By hand, each project comes back through `show`, `delete -y`, and `create` from the saved file:
 `deleteProject` tolerates a missing job and container, and `create` registers and builds anew. That
-is a loop over every project, through a file the admin's container can read (`-f -`,
-`project-store.md`). Keeping the folders pays off only with an `apply`.
+is a loop over every project, through a file the admin's container can read (`-f -`). Keeping the folders pays off only with an `apply`.
 
 ## The idea: `shepherd-cli apply`
 

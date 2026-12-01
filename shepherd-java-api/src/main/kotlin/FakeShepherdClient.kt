@@ -28,14 +28,14 @@ public class FakeShepherdClient @JvmOverloads constructor(
     )
 ) : ShepherdClient {
     private val rootFolder = createTempDirectory("shepherd-fake-client")
-    public val configFolder: ConfigFolder = ConfigFolder(rootFolder)
-    private val projectConfigFolder = configFolder.projects
+    public val stateFolder: StateFolder = StateFolder(rootFolder)
+    private val descriptors = stateFolder.projects
 
     public fun withFakeProject(): FakeShepherdClient = apply {
         createProject(fakeProject)
     }
 
-    override fun getAllProjectIDs(): List<ProjectId> = projectConfigFolder.getAllProjects()
+    override fun getAllProjectIDs(): List<ProjectId> = descriptors.getAllProjects()
 
     override fun getAllProjects(ownerEmail: String?): List<ProjectView> {
         var projects = getAllProjectIDs().map { getProjectInfo(it) }
@@ -45,29 +45,29 @@ public class FakeShepherdClient @JvmOverloads constructor(
         return projects.map { ProjectView(it, Build(1, Duration.ofMinutes(3), Duration.ofMinutes(5), Instant.now(), BuildResult.BUILDING)) }
     }
 
-    override fun getProjectInfo(id: ProjectId): Project = projectConfigFolder.getProjectInfo(id)
-    override fun existsProject(id: ProjectId): Boolean = projectConfigFolder.existsProject(id)
+    override fun getProjectInfo(id: ProjectId): Project = descriptors.getProjectInfo(id)
+    override fun existsProject(id: ProjectId): Boolean = descriptors.existsProject(id)
 
     override fun createProject(project: Project) {
-        projectConfigFolder.requireProjectDoesntExist(project.id)
+        descriptors.requireProjectDoesntExist(project.id)
         validate(project)
-        projectConfigFolder.writeProjectJson(project)
+        descriptors.writeProjectJson(project)
     }
 
     override fun updateProject(project: Project) {
-        val oldProject = projectConfigFolder.getProjectInfo(project.id)
+        val oldProject = descriptors.getProjectInfo(project.id)
         require(oldProject.gitRepo.url == project.gitRepo.url) { "gitRepo URL is not allowed to be changed: new ${project.gitRepo.url} old ${oldProject.gitRepo.url}" }
         validate(project)
 
-        projectConfigFolder.writeProjectJson(project)
+        descriptors.writeProjectJson(project)
     }
 
     override fun deleteProject(id: ProjectId) {
-        projectConfigFolder.deleteIfExists(id)
+        descriptors.deleteIfExists(id)
     }
 
     override fun getRunLogs(id: ProjectId): String {
-        projectConfigFolder.requireProjectExists(id)
+        descriptors.requireProjectExists(id)
         return """
     2023-05-15 11:49:40.109 [main] INFO com.github.mvysny.vaadinboot.VaadinBoot - Starting App
     2023-05-15 11:49:40.195 [main] INFO com.github.mvysny.vaadinboot.Env - Vaadin production mode is on: jar:file:/app/lib/app.jar!/META-INF/VAADIN/config/flow-build-info.json contains '"productionMode": true'
@@ -87,7 +87,7 @@ public class FakeShepherdClient @JvmOverloads constructor(
     }
 
     override fun getRunMetrics(id: ProjectId): ResourcesUsage {
-        projectConfigFolder.requireProjectExists(id)
+        descriptors.requireProjectExists(id)
         return ResourcesUsage(
             Random.nextInt(64, 256),
             Random.nextFloat()
@@ -102,12 +102,12 @@ public class FakeShepherdClient @JvmOverloads constructor(
             id: ProjectId,
             buildNumber: Int
         ): String {
-            projectConfigFolder.requireProjectExists(id)
+            descriptors.requireProjectExists(id)
             return "Dummy build log"
         }
 
         override fun getLastBuilds(id: ProjectId): List<Build> {
-            projectConfigFolder.requireProjectExists(id)
+            descriptors.requireProjectExists(id)
             return listOf(
                 Build(
                     1,

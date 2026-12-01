@@ -49,7 +49,7 @@ Six of v-herd.eu's projects build from private repos, on a company GitLab and on
   strategy wants a `known_hosts` the container may not have **[unverified]**. The first private
   clone on the testbed will say.
 - **A reinstall loses them.** The credentials live encrypted in `jenkins_home`, under
-  `/var/opt/shepherd`, which `uninstall` deletes along with the descriptors (`project-store.md`), so
+  `/var/opt/shepherd`, which `uninstall` deletes along with the descriptors (`D_admin_state`), so
   each private repo is registered again with its credential. Should `uninstall-keeps-projects.md`
   land, the kept descriptors would name ids that no longer exist: re-enter them, or keep Jenkins'
   credentials too?

@@ -21,9 +21,9 @@ Shepherd runs on one Linux box with Docker, and every part of it is an off-the-s
 little code of ours. **Jenkins**, hidden from the internet, polls each project's repo and runs the
 build step on a change (`D_poll_scm`); the build step runs a buildpack in a container
 (`D_buildpack`). **The admin**, shepherd-java (`D_java_admin`), holds each project's descriptor in
-`/etc/shepherd/java/projects/<id>.json` and converges Docker onto it: it starts each app as a
-container on a network of its own (`D_network_per_project`), and Docker's restart policy keeps it
-up. **Traefik** routes `https://<id>.v-herd.app` to it through Docker labels, under one wildcard
+`/var/opt/shepherd/admin/projects/<id>.json` (`D_admin_state`) and converges Docker onto it: it
+starts each app as a container on a network of its own (`D_network_per_project`), and Docker's
+restart policy keeps it up. **Traefik** routes `https://<id>.v-herd.app` to it through Docker labels, under one wildcard
 certificate it issues itself (`D_wildcard_cert`). There is no scheduler and no registry: a
 container is found again by its name, which is why the naming contract (`AGENTS.md`) is
 load-bearing. Everything runs on one machine by choice; there is no story for a second node.
@@ -440,17 +440,17 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
   `shepherd-cli`, the same library from a shell, which is the operator's tool and the call that
   deploys at the end of every build. They were copied from shepherd-java-client at its `b92c65a`
   on 2026-12-01, without its history, and lost the Kubernetes backend in the same pass.
-- **The descriptor is the source of truth**: `/etc/shepherd/java/projects/<id>.json`, written by
-  the admin, with Docker and Jenkins converged onto it.
+- **The descriptor is the source of truth**: `/var/opt/shepherd/admin/projects/<id>.json`, written
+  by the admin, with Docker and Jenkins converged onto it (`D_admin_state`).
 - **`shepherd-java-api` is no longer published to Maven Central**; the published versions stay.
   The old repo is frozen as v1's admin until v-herd.eu retires.
 - **It assumes its one deployment** (the owner, 2026-12-01): deployed on v-herd.app,
   `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com` addresses. These are values the
-  installer writes into `/etc/shepherd/java/config.json` (`hostDNS`, `googleSSOClientId`,
+  installer writes into `/etc/shepherd/config.json` (`hostDNS`, `googleSSOClientId`,
   `ssoOnlyAllowEmailsEndingWith` and the rest), never a prompt and never a literal in the Kotlin
   code. The testbed is the one box that gets other values (`D_admin_login`, `D_wildcard_cert`). Not
-  yet so: the installer writes `hostDNS` as `mydomain.me` and neither Google field, `Config`
-  defaults `hostDNS` to `v-herd.app`, and the admin's address is a literal in `UserRegistry`.
+  yet so: the installer writes no `googleSSOClientId`, `Config` defaults `hostDNS` to
+  `v-herd.app`, and the admin's address is a literal in `UserRegistry`.
 - **It runs in a container, `int_shepherd` on `admin.int`, from an image the box builds** (the
   owner, 2026-12-01). No image is published: the dev box builds `shepherd-web` and `shepherd-cli`
   in production mode, they are copied to the box, and the box builds the image on a freshly pulled
@@ -573,7 +573,7 @@ because the only person who can type one is the operator.
 
 `D_single_operator` puts every user but the operator in the web admin, so its sign-in decides who
 may run code on the box. shepherd-java brings two mechanisms: Google sign-in held to one email
-domain, and passwords in its own `UserRegistry` (`/etc/shepherd/java/webadmin-users.json`), which
+domain, and passwords in its own `UserRegistry` (`/var/opt/shepherd/admin/users.json`), which
 seeds `mavi@vaadin.com` with the password `admin` into any empty registry, production included.
 
 - **Every user registers themselves through Google.** A first sign-in by an unknown address that
@@ -582,8 +582,8 @@ seeds `mavi@vaadin.com` with the password `admin` into any empty registry, produ
   installer sets to `@vaadin.com`; the button also asks Google for that domain's accounts only.
 - **`mavi@vaadin.com` is the one `ADMIN`**, its address read from `config.json` (`D_java_admin`).
   On first start with an empty registry the admin creates it with a random long password, written
-  to `/etc/shepherd/java/admin-password`, mode 0600, root-only; the log names the file, never the
-  password. On v-herd.app the operator signs in through Google, and the file is the way back in if
+  to `/var/opt/shepherd/admin/admin-password`, mode 0600, root-only (`D_admin_state`); the log
+  names the file, never the password. On v-herd.app the operator signs in through Google, and the file is the way back in if
   Google sign-in ever breaks, a misconfigured or expired OAuth client say; on the testbed it is
   read once with `sudo cat`. Not yet built: `UserRegistry` still seeds the literal address with
   `admin`, and the installer's closing steps tell the operator to log in with it.
@@ -631,9 +631,10 @@ and nothing in Docker sums the promises or refuses the one that doesn't fit.
   project counts from its registration, before its first build has made a container.
 - **Both front-ends go through it**: the web admin and the CLI create and update through the same
   client.
-- **A hand `docker run` or `docker update`, or a descriptor edited by hand, bypasses it**, and that
-  is accepted. `stats`, in the CLI and in the web admin, shows the quota beside the host's own
-  memory.
+- **A hand `docker run` or `docker update`, or a descriptor edited in place, bypasses it**, and
+  that is accepted; the operator's supported edit, `shepherd-cli update -f -`, is validated
+  (`D_admin_state`). `stats`, in the CLI and in the web admin, shows the quota beside the host's
+  own memory.
 - **`memoryQuotaMb` and the two caps are in `config.json`**, written by the installer for the one
   box (`D_java_admin`).
 
@@ -656,8 +657,7 @@ The cost. **The quota holds on the operator's path only as far as their discipli
 lapse shows only in the host's memory, since the quota counts descriptors. **The largest build is
 claimed box-wide**, so one project asking for a big build lowers what every project's runtime may
 claim. **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**: the quota trusts the
-config, and nothing reads the number off Jenkins. Not yet so: the installer writes 1, and its
-closing steps ask for two executors.
+config, and nothing reads the number off Jenkins.
 
 ## D_admin_namespace — Why are project ids beginning with `admin` or ending in `-admin` reserved?
 
@@ -693,6 +693,69 @@ Why not enforce it below the admin, refusing such a router in Traefik or such a 
 the only person who can start a container by hand is the operator the rule is for
 (`D_single_operator`); the admin validates its own entry point and leaves Docker's alone.
 
+## D_admin_state — Why is the admin's state a JSON file per record in `/var/opt/shepherd/admin`, rather than in `/etc` or a database?
+
+The admin keeps two kinds of file: the box-wide settings, which the installer writes and the
+operator edits, and its state, which it writes as users work. v2 kept both in `/etc/shepherd/java`.
+
+- **`/etc/shepherd/config.json` is configuration alone**: the installer writes it once, root-only
+  since it holds Jenkins' password, and never rewrites it; the operator edits it; `int_shepherd`
+  mounts `/etc/shepherd` read-only, so the admin cannot write there even by mistake.
+- **The state is in `/var/opt/shepherd/admin`**: each project's descriptor as `projects/<id>.json`,
+  the user registry as `users.json`, and `admin-password` once `D_admin_login` is built. The folder
+  is root-only and mounted read-write into `int_shepherd` at the same path, so a path the admin logs
+  is one the operator can open.
+- **One JSON file per record, each write atomic**: the new content goes to a temp file beside the
+  old one, is flushed, and is renamed over it; a listing reads only `*.json`.
+- **The operator changes a descriptor through the admin**: `shepherd-cli show -p <id>` into a file,
+  an edit, `shepherd-cli update -f -` from it, validated and compared against the stored descriptor
+  like any save. Editing the stored file in place is unsupported.
+- **`uninstall` removes all of it, `/etc/shepherd` included, and `install` starts from no state**
+  (the owner, 2026-12-01).
+
+**A file in `/etc` invites an edit, and nothing makes that edit take.** A project's settings live
+three times: in its descriptor, in its Jenkins job (the build env vars and limits, the repo and
+branch) and in its container (the runtime env vars, limits and labels). A descriptor edited in place
+reaches the container at the next build unvalidated, since the build step's `restart` reads it
+afresh and never calls `validate()`; it never reaches the Jenkins job; and an `update` from the same
+file sees no change, since `updateProject` picks a rebuild or a restart by comparing against the
+stored descriptor. Through `update -f -` the same edit is validated and lands everywhere it must.
+Where the file lives is what says "not yours to edit"; the format need not. **`/var/opt` is where a
+package under `/opt` keeps its variable data** (`hier(7)`, read on the dev box 2026-12-01), and
+`/var/opt/shepherd` already held Jenkins' home and the certificates. GitLab's Linux package splits
+the same way, its settings in `/etc/gitlab/gitlab.rb` and its data under `/var/opt/gitlab`
+([configuration](https://docs.gitlab.com/omnibus/settings/configuration/), read 2026-12-01).
+**Files are enough**: about fifty records of a dozen fields, read far more often than written, so
+transactions buy nothing, and the files stay readable with `cat` and `jq` on the emergency path,
+when the JVM is what's broken (`D_single_operator`). **A torn file would break every user**: the
+project list and `validate()`'s quota both load every descriptor. **Nothing survives an uninstall
+because nothing kept would come back by itself**: `uninstall` takes every Jenkins job, image and
+container, and `install` reads no descriptor, so a kept project lists but neither builds nor runs;
+the registry need not survive (`D_admin_login`); and a box comes back the way a lost one does, each
+project registered again (`D_no_backup`).
+
+Why not keep the state in `/etc/shepherd`, as v2 did: the edit above, invited and then lost. Why not
+`/etc/opt/shepherd` for the settings, where `hier(7)` puts a `/opt` package's configuration:
+`/etc/shepherd` is where an operator looks, and GitLab keeps `/etc/gitlab` the same way. Why not
+SQLite: a native JDBC driver, schema migrations, and `sqlite3` for every read by hand. Why not H2:
+two JVMs use the store, the web admin and every `shepherd-cli` that `docker exec` starts, the build
+step's `restart` among them, and an embedded H2 database "may only be open in one virtual machine
+(and class loader) at any time"; its mixed mode lets a second process in by making the first its
+server ([features](https://h2database.com/html/features.html), read 2026-12-01), and either way
+`cat` and `jq` are lost. A database would earn its place with history (who changed what) or build
+records. Why not keep the projects across an uninstall, as apt's `remove` keeps what `purge`
+deletes, and GitLab's `gitlab-ctl uninstall` keeps what `cleanse` deletes: a kept descriptor needs
+something to converge Jenkins and Docker back onto it, a missing job, network and image, and
+nothing does that yet.
+
+The cost. **Lost updates are possible, and accepted**: the web admin and a CLI `update` can both
+read, change and write one descriptor at once, and two creates, even both in the web admin, can
+both pass the quota; the rename prevents a torn file, not that. They are rare, and the next save
+repairs them. **An uninstall loses every project**: each is registered again, its env vars and
+licence keys entered again. **An edit in place is unsupported but not prevented**: root can still
+write the file, and the next build's `restart` runs it unvalidated, as `D_quota` already accepts
+of the operator.
+
 ## D_no_backup — Why is there no backup of the box?
 
 Losing the box is recovered by a reinstall: the installer on a fresh Ubuntu, then each project
@@ -702,7 +765,7 @@ registered again and rebuilt from its repo. Nothing on the box is backed up (the
 state back. What has to be reproducible is the box itself, from this repo alone, which is the
 installer's whole job anyway.
 
-Why not back up `/etc/shepherd` and the volumes nightly: one more job to run, watch and rehearse,
+Why not back up `/var/opt/shepherd/admin` and the volumes nightly: one more job to run, watch and rehearse,
 on a platform whose upkeep has to stay small next to the apps it hosts, for state nobody misses.
 
 The cost. **The descriptors go with the box**, and with them each project's env vars and licence

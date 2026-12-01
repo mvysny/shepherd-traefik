@@ -40,7 +40,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **Traefik runs on the host's network and joins no app network**, so a project's network is the admin's to create before each `docker run`. See `D_network_per_project`.
 - **One build at a time on the box**, Jenkins' one executor: the memory quota budgets a single build. See `D_quota`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
-- **`install` and `uninstall` stay symmetric** about what they create and remove; `/etc/shepherd` is the one deliberate survivor.
+- **`install` and `uninstall` stay symmetric** about what they create and remove, and nothing but the packages survives an uninstall. See `D_admin_state`.
 - **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is deleted; a pull breaks every build there.
 - **No secrets in this repo; it is public.** Not a Jenkins password, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
 
@@ -58,7 +58,8 @@ Every fact lives in exactly one of these; the others link to it.
 - **Pre-release, rebuilt from the ground up: break anything.** Nothing stays compatible with v2's box; the docs describe the target and the code catches up.
 - **It assumes its one deployment**: v-herd.app, `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com`. The installer writes them into `config.json`, never Kotlin literals; the testbed's `shepherd2.test`, under a self-signed certificate, is the one exception.
 - **Bash with `set -euo pipefail`, shellcheck-clean**; a script's comment header stands alone: usage, env knobs, prerequisites, and a `WHY THIS IS NEEDED` block where the what isn't self-evident.
-- **`install` is a script whose output is documentation**: its trailing `echo` block lists the manual steps; `bash -n` it after every edit.
+- **`install` is a script whose output is documentation**: its trailing block lists the manual steps; `bash -n` it after every edit.
+- **`install` prompts for nothing, and each step runs only when its result is missing**, so a re-run is safe; it never rewrites `config.json`.
 - **Kotlin on JDK 21**; versions in `gradle/libs.versions.toml` only; `shepherd-java-api` uses `explicitApi()`.
 - **UI tests with Karibu-Testing**, extending `AbstractAppTest`; no browser.
 - **Test boxes live in the testbed VM and nowhere else**, and the agent drives them.

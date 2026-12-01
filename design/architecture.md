@@ -13,7 +13,8 @@ step, the installer and the hidden Jenkins are concerned; for those, this file i
 
 One Ubuntu 26.04 machine (`D_host_os`) running Docker, behind its hosting provider's firewall and
 no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traefik/installer`
-(`shepherdHome` in the config) and its state in `/etc/shepherd`:
+(`shepherdHome` in the config), its settings in `/etc/shepherd/config.json` and its state under
+`/var/opt/shepherd`:
 
 - **`int_traefik`**, from `installer/docker-compose.yaml`, on the host's network: the reverse proxy
   on :80 and :443, with no API or dashboard. It discovers containers through the Docker socket,
@@ -35,13 +36,19 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   uid 32767; no build tools (`D_buildpack`). Its label `shepherd.herokuish` names that herokuish
   image, and `shepherd-build` builds on the image the label names, so the pin lives in the
   `Dockerfile` alone and a new pin rebuilds it; an app moves onto a new one at its next build.
-- Per project `<id>`: the descriptor `/etc/shepherd/java/projects/<id>.json`, the source of truth;
-  the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`
+- Per project `<id>`: the descriptor `/var/opt/shepherd/admin/projects/<id>.json`, the source of
+  truth; the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`
   (`D_buildpack`); the image `shepherd/<id>`, on `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's
   restart policy.
-- **`/etc/shepherd/java/config.json`**: the box-wide settings, written by the installer: the memory
-  quota and per-project maxima (`D_quota`), Jenkins' address and credentials, `hostDNS`, Google
-  sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
+- **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, root-only,
+  then the operator's: the memory quota and per-project maxima (`D_quota`), Jenkins' address and
+  credentials, `hostDNS`, Google sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the
+  load. `int_shepherd` mounts `/etc/shepherd` read-only.
+- **`/var/opt/shepherd`**: Jenkins' home; Traefik's certificates; and `admin`, the admin's state,
+  root-only and mounted read-write into `int_shepherd` at the same path: the descriptors in
+  `projects/`, the user registry `users.json` (`D_admin_state`). The admin writes each file
+  atomically, and nothing else writes them: the operator changes a descriptor through
+  `shepherd-cli update -f -`.
 - **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: prunes images and
   the per-project caches weekly.
 - **`/usr/local/bin/shepherd-cli`**, a link to the installer's wrapper, which runs the admin's CLI
@@ -88,7 +95,7 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 
 1. `ShepherdClient.validate()` checks the reserved ids (`D_admin_namespace`), the per-project
    maxima, the box's memory quota with this project added, and what the backend supports.
-2. The descriptor is written to `/etc/shepherd/java/projects/<id>.json`.
+2. The descriptor is written to `/var/opt/shepherd/admin/projects/<id>.json`.
 3. The network `<id>.shepherd` is created.
 4. The Jenkins job is created and its first build started.
 

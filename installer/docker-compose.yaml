@@ -2,11 +2,12 @@
 #
 # Read https://github.com/mvysny/shepherd-traefik for more details.
 #
-# Prerequisites (all three are done for you by `./install`; listed here so this
-# file stands alone if you ever bring the stack up on a hand-prepared box):
+# Prerequisites (all done for you by `./install`; listed here so this file stands
+# alone if you ever bring the stack up on a hand-prepared box):
 # 1. Installed docker
-# 2. Created folder `/var/opt/shepherd`
+# 2. The folders under `/var/opt/shepherd`, and `/etc/shepherd/config.json`
 # 3. Created private network: `docker network create admin.int`
+# 4. `.env` beside this file, with `DOCKER_GID=` the id of the host's `docker` group
 #
 # Bring the stack up with `docker compose up -d`. But to restart Traefik alone,
 # prefer `docker restart int_traefik` — a compose recreate drops Traefik's per-app
@@ -77,7 +78,8 @@ services:
       # Shepherd-Traefik scripts
       - /opt/shepherd-traefik:/opt/shepherd-traefik
     group_add:
-      - 125  # docker group id; obtain the correct GID of the `docker` group by running `getent group docker`.
+      # The host's `docker` group, so that Jenkins reaches the socket; `install` writes its id into .env.
+      - "${DOCKER_GID:?run ./install first: it writes DOCKER_GID into .env}"
     networks:
       - admin.int
     labels:
@@ -100,8 +102,12 @@ services:
     image: mvysny/shepherd-java:latest
     container_name: int_shepherd
     volumes:
-      # Shepherd config file
-      - /etc/shepherd:/etc/shepherd
+      # config.json, read-only: the operator edits it, the admin only reads it. The folder rather than
+      # the file: a file mount binds the inode, and an edit that saves by rename would go unseen
+      # (R_bind_mount).
+      - /etc/shepherd:/etc/shepherd:ro
+      # The admin's state: the descriptors and the user registry (D_admin_state), at the host's path.
+      - /var/opt/shepherd/admin:/var/opt/shepherd/admin
       # So that Shepherd can issue docker commands
       - /var/run/docker.sock:/var/run/docker.sock
       # The host's own docker CLI, so that the admin's always matches the daemon (D_java_admin).

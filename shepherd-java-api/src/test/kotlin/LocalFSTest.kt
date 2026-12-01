@@ -8,17 +8,18 @@ import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.div
 import kotlin.io.path.exists
+import kotlin.io.path.isDirectory
 import kotlin.io.path.writeText
 import kotlin.test.expect
 
 class LocalFSTest {
     @TempDir lateinit var root: Path
 
-    @Nested inner class ProjectConfigFolderTest {
-        private val projects get() = ConfigFolder(root).projects
+    @Nested inner class ProjectFolderTest {
+        private val projects get() = StateFolder(root).projects
 
         @Test fun empty() {
-            expect(root / "java" / "projects") { projects.folder }
+            expect(root / "projects") { projects.folder }
             expect(listOf()) { projects.getAllProjects() }
             expect(false) { projects.existsProject(fakeProject.id) }
             assertThrows<NoSuchProjectException> { projects.requireProjectExists(fakeProject.id) }
@@ -38,12 +39,26 @@ class LocalFSTest {
             projects.deleteIfExists(fakeProject2.id)
             expect(listOf()) { projects.getAllProjects() }
         }
+
+        @Test fun listingSkipsFilesThatAreNotDescriptors() {
+            projects.writeProjectJson(fakeProject)
+            (projects.folder / ".vaadin-boot-example-gradle.json.123.tmp").writeText("{")
+            (projects.folder / ".vaadin-boot-example-gradle.json.swp").writeText("")
+            (projects.folder / "vaadin-boot-example-gradle.json~").writeText("")
+            expect(listOf(fakeProject.id)) { projects.getAllProjects() }
+        }
+    }
+
+    @Test fun stateFolderLayout() {
+        val state = StateFolder(root / "admin")
+        expect(true) { (root / "admin" / "projects").isDirectory() }
+        expect(root / "admin" / "users.json") { state.users }
     }
 
     @Test fun loadConfig() {
-        val folder = ConfigFolder(root)
-        JsonUtils.saveToFile(Config(4000, 1, Resources(512, 1f), Resources(2048, 2f), hostDNS = "shepherd2.test"), root / "java" / "config.json")
-        expect("shepherd2.test") { folder.loadConfig().hostDNS }
+        val fs = LocalFS(root / "config.json", StateFolder(root / "state"))
+        JsonUtils.saveToFile(Config(4000, 1, Resources(512, 1f), Resources(2048, 2f), hostDNS = "shepherd2.test"), fs.configFile)
+        expect("shepherd2.test") { fs.loadConfig().hostDNS }
     }
 
     @Test fun deleteCache() {
@@ -58,8 +73,8 @@ class LocalFSTest {
     }
 
     @Test fun createClient() {
-        val fs = LocalFS(ConfigFolder(root / "etc"), CacheFolder(root / "cache"))
-        JsonUtils.saveToFile(Config(4000, 1, Resources(512, 1f), Resources(2048, 2f), hostDNS = "shepherd2.test"), root / "etc" / "java" / "config.json")
+        val fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"))
+        JsonUtils.saveToFile(Config(4000, 1, Resources(512, 1f), Resources(2048, 2f), hostDNS = "shepherd2.test"), fs.configFile)
         fs.createClient().use { client ->
             expect("Traefik + Jenkins") { client.description }
             expect("https://foo.shepherd2.test") { client.getMainDomainDeployURL(ProjectId("foo")) }

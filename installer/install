@@ -1,88 +1,142 @@
 #!/bin/bash
-set -e -o pipefail
-
 # install
 # =======
-# One-time host setup: prepares a Linux box for Shepherd-Traefik. Takes no
-# arguments and reads no env variables. NOT idempotent in one respect: it
-# overwrites /etc/docker/daemon.json and /etc/shepherd/java/config.json.
+# Prepares an Ubuntu box for Shepherd: Docker and its address pools, the admin's network, the image
+# every app runs on, the box's folders and links, and /etc/shepherd/config.json. It installs only what
+# is decided and built, then prints the steps it does not automate yet.
 #
 # USAGE
 # -----
-#   cd /opt/shepherd-traefik/installer && sudo ./install
+#   sudo /opt/shepherd-traefik/installer/install
 #
-# The CWD matters: the cron and PATH symlinks and config.json's "shepherdHome" are
-# all derived from $(pwd), so run it from the checkout, not from elsewhere.
+# Prompts for nothing, and is safe to run again: each step first checks whether its result is already
+# on the box, and does nothing if it is. A re-run finishes what an interrupted run left out and leaves
+# the rest alone; in particular it never rewrites an existing config.json, which holds Jenkins'
+# password and whatever the operator changed, and restarts Docker only when it rewrites
+# /etc/docker/daemon.json.
+#
+# ENVIRONMENT
+# -----------
+#   SHEPHERD_DOMAIN  the box's domain, written into a new config.json as `hostDNS`: apps are published
+#                    at https://<id>.$SHEPHERD_DOMAIN. Default v-herd.app; the testbed passes
+#                    shepherd2.test. Read only when config.json is first written: a box never changes
+#                    its domain (D_wildcard_cert in design/decisions.md).
 #
 # PREREQUISITES
 # -------------
-# - Ubuntu Linux 24.04 or higher, x86-64 or arm64. Other distros may or may not
-#   work; for those, don't run this, replicate the commands below by hand.
-# - Root.
+# - Ubuntu 26.04, x86-64 or arm64 (D_host_os). Root.
+# - This repo cloned to /opt/shepherd-traefik: docker-compose.yaml mounts that path into Jenkins, and
+#   every Jenkins job calls shepherd-build from there.
 #
-# Prompts for ENTER before restarting the docker daemon, and
-# ends by printing the manual follow-up steps it deliberately does not automate.
+# WHAT IT CREATES
+# ---------------
+# uninstall removes all of it, and the packages stay:
+# - the packages docker.io, docker-buildx and docker-compose-v2;
+# - /etc/docker/daemon.json, and the Docker network admin.int;
+# - the images shepherd-runtime and the herokuish image it is pinned to (D_buildpack);
+# - /var/opt/shepherd: jenkins_home, tls-certificates, and admin, the admin's state (D_admin_state);
+# - /etc/shepherd/config.json, the box-wide settings (D_admin_state);
+# - .env beside this script, which docker-compose.yaml reads the docker group's id from;
+# - the links /etc/cron.weekly/shepherd-clearcache and /usr/local/bin/shepherd-cli.
+set -euo pipefail
 
-# Update the system to the latest version.
-apt update && apt dist-upgrade
+readonly INSTALLER_DIR=/opt/shepherd-traefik/installer
+readonly DOMAIN="${SHEPHERD_DOMAIN:-v-herd.app}"
 
-# Docker from Ubuntu's archive; docker-buildx so that the box builds its own images with BuildKit.
-apt install docker.io docker-buildx docker-compose
-# Create a private docker network for administrative tools (Jenkins and Shepherd-Java).
-# Traefik will route jenkins-admin.mydomain.me and admin.mydomain.me here.
-if [[ -z "$(docker network ls --format '{{.Name}}' --filter name=admin.int)" ]]; then
+log() { printf '==> %s\n' "$*"; }
+die() { printf 'install: %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || die "run as root"
+[[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$INSTALLER_DIR" ]] \
+  || die "run it from $INSTALLER_DIR: docker-compose.yaml mounts that path into Jenkins"
+
+# --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit ---------
+missing=()
+for package in docker.io docker-buildx docker-compose-v2; do
+  # shellcheck disable=SC2016  # ${Status} is dpkg-query's format, not a shell variable
+  dpkg-query -W -f '${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || missing+=("$package")
+done
+if (( ${#missing[@]} > 0 )); then
+  log "installing ${missing[*]}"
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
+fi
+
+# --- Docker's address pools: every project gets a network (D_network_per_project), and the default
+# pools run out at about 30 networks ------------------------------------------------------------------
+readonly DAEMON_JSON='{
+  "default-address-pools": [
+    { "base": "172.17.0.0/12", "size": 16 },
+    { "base": "192.168.0.0/16", "size": 20 },
+    { "base": "10.99.0.0/16", "size": 24 }
+  ]
+}'
+if [[ "$(cat /etc/docker/daemon.json 2>/dev/null || true)" != "$DAEMON_JSON" ]]; then
+  log "writing /etc/docker/daemon.json and restarting Docker"
+  printf '%s\n' "$DAEMON_JSON" > /etc/docker/daemon.json
+  systemctl restart docker.service
+fi
+
+# --- admin.int: Jenkins and the admin, and no app ------------------------------------------------------
+if ! docker network inspect admin.int >/dev/null 2>&1; then
+  log "creating the network admin.int"
   docker network create admin.int
 fi
 
-# We'll use a lot of networks with docker - one network per project. The default limit of docker networks is 29
-# which means we can create and host 28 projects tops (minus 1 network allocated for admin stuff).
-# To be able to create more networks, we'll update docker daemon config.
-cat <<EOT > /etc/docker/daemon.json
-{
-   "default-address-pools": [
-        {
-            "base":"172.17.0.0/12",
-            "size":16
-        },
-        {
-            "base":"192.168.0.0/16",
-            "size":20
-        },
-        {
-            "base":"10.99.0.0/16",
-            "size":24
-        }
-    ]
+# --- shepherd-runtime, built on the herokuish pin in runtime/Dockerfile, and the pinned herokuish image
+# itself, which shepherd-build runs each build on (D_buildpack) ------------------------------------------
+pin=$(sed -n 's/^ARG HEROKUISH=//p' "$INSTALLER_DIR/runtime/Dockerfile")
+[[ -n "$pin" ]] || die "no 'ARG HEROKUISH=' line in $INSTALLER_DIR/runtime/Dockerfile"
+built_on=$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' shepherd-runtime 2>/dev/null || true)
+if [[ "$built_on" != "$pin" ]]; then
+  log "building shepherd-runtime on $pin"
+  docker build --pull -t shepherd-runtime "$INSTALLER_DIR/runtime"
+fi
+if ! docker image inspect "$pin" >/dev/null 2>&1; then
+  log "pulling $pin"
+  docker pull "$pin"
+fi
+
+# --- Folders ----------------------------------------------------------------------------------------------
+mkdir_once() {  # PATH MODE [OWNER]
+  [[ -d "$1" ]] && return
+  log "creating $1"
+  local opts=(-d -m "$2")
+  [[ -z "${3:-}" ]] || opts+=(-o "$3")
+  install "${opts[@]}" "$1"
 }
-EOT
+mkdir_once /var/opt/shepherd 0755
+mkdir_once /var/opt/shepherd/jenkins_home 0755 1000  # Jenkins runs as uid 1000
+mkdir_once /var/opt/shepherd/tls-certificates 0700   # Traefik's acme.json holds the certificate's key
+mkdir_once /var/opt/shepherd/admin 0700              # descriptors with env vars, password hashes
+mkdir_once /etc/shepherd 0755
 
-read -r -p "Docker daemon will be restarted. Press ENTER to continue."
-# Restart the docker daemon, in order for the settings to take effect:
-systemctl restart docker.service
+# --- Links: the weekly purge of images and build caches, and the admin's CLI on root's PATH, a wrapper
+# that runs it inside int_shepherd ------------------------------------------------------------------------
+link_once() {  # TARGET LINK
+  [[ "$(readlink "$2" 2>/dev/null || true)" == "$1" ]] && return
+  log "linking $2 to $1"
+  ln -sfn "$1" "$2"
+}
+link_once "$INSTALLER_DIR/shepherd-clearcache" /etc/cron.weekly/shepherd-clearcache
+link_once "$INSTALLER_DIR/shepherd-cli" /usr/local/bin/shepherd-cli
 
-# The image every app runs on, and the herokuish image the builds run on, which its label names
-# (D_buildpack in design/decisions.md). Each project's build cache is a volume, cache-<id>, which
-# shepherd-build creates at the project's first build.
-docker build --pull -t shepherd-runtime "$(pwd)/runtime"
-docker pull "$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' shepherd-runtime)"
+# --- .env: the docker group's id, which Jenkins' container joins to reach the Docker socket ----------------
+docker_gid=$(getent group docker | cut -d: -f3)
+[[ -n "$docker_gid" ]] || die "no group 'docker': docker.io creates it"
+env_file="DOCKER_GID=$docker_gid"
+if [[ "$(cat "$INSTALLER_DIR/.env" 2>/dev/null || true)" != "$env_file" ]]; then
+  log "writing $INSTALLER_DIR/.env"
+  printf '%s\n' "$env_file" > "$INSTALLER_DIR/.env"
+fi
 
-# Create a folder where Jenkins will store everything: projects being built, its configuration,
-# its plugins...
-mkdir -p /var/opt/shepherd/jenkins_home
-chown 1000 /var/opt/shepherd/jenkins_home  # Jenkins runs as user 1000
-
-# If unchecked, docker build images will consume all disk space.
-# We'll add the following cron weekly job to purge the images:
-rm -rf /etc/cron.weekly/shepherd-clearcache
-ln -s "$(pwd)/shepherd-clearcache" /etc/cron.weekly/
-
-# The admin's CLI on root's PATH: a wrapper that runs it inside int_shepherd.
-rm -rf /usr/local/bin/shepherd-cli
-ln -s "$(pwd)/shepherd-cli" /usr/local/bin/
-
-# Prepare shepherd-java configuration file
-mkdir -p /etc/shepherd/java
-cat <<EOT >/etc/shepherd/java/config.json
+# --- config.json, the box-wide settings: written once, root-only since it holds Jenkins' password, and
+# never rewritten. concurrentJenkinsBuilders is 1 because the memory quota budgets one build at a time
+# (D_quota); ssoOnlyAllowEmailsEndingWith is what holds Google sign-in to Vaadin (D_admin_login) ----------
+if [[ ! -e /etc/shepherd/config.json ]]; then
+  log "writing /etc/shepherd/config.json for $DOMAIN"
+  tmp=$(mktemp /etc/shepherd/.config.json.XXXXXX)  # mode 0600; renamed into place, never half-written
+  cat > "$tmp" <<EOT
 {
   "memoryQuotaMb": 14102,
   "concurrentJenkinsBuilders": 1,
@@ -99,46 +153,32 @@ cat <<EOT >/etc/shepherd/java/config.json
     "username": "admin",
     "password": "admin"
   },
-  "hostDNS": "mydomain.me",
-  "shepherdHome": "$(pwd)"
+  "hostDNS": "$DOMAIN",
+  "ssoOnlyAllowEmailsEndingWith": "@vaadin.com",
+  "shepherdHome": "$INSTALLER_DIR"
 }
 EOT
-# concurrentJenkinsBuilders is 1 on purpose: the memory quota budgets one build at a time.
-# Don't raise it - see `D_quota` in design/decisions.md.
+  mv "$tmp" /etc/shepherd/config.json
+fi
 
-# Everything is prepared now.
-echo
-echo "Installation is now done. Further steps:"
-echo
-echo "1. Jenkins runs as user 'jenkins' and we need to add it to the 'docker' group in order to run docker commands."
-echo "The 'docker' group GROUP_ID is:"
-getent group docker
-echo "Edit 'docker-compose.yaml', the 'group_add' clause, and update the number 125 to the correct group id of the 'docker'"
-echo
-echo "2. If this setup is a toy debug setup:"
-echo "  - Add entries for mydomain.me to /etc/hosts: '127.0.0.1 jenkins-admin.mydomain.me admin.mydomain.me vaadin-boot-example-gradle.mydomain.me'"
-echo "If this is a production setup:"
-echo '  - Edit "docker-compose.yaml" and replace "mydomain.me" with the DNS domain you own, and you allocated for this project.'
-echo "  - Remove the '--api.insecure=true' Traefik switch and prevent Traefik from listening on port 8080"
-echo
-echo "3. Edit /etc/shepherd/java/config.json and make sure the values are correct."
-echo "  - See https://github.com/mvysny/shepherd-java-client for documentation on the config file contents"
-echo
-echo "4. To start Shepherd-Traefik, run"
-echo "$ docker compose up -d"
-echo "Docker will be configured to restart the Shepherd-Traefik automatically after reboot, so no further steps are necessary"
-echo
-echo "5. Visit https://jenkins-admin.mydomain.me to configure Jenkins. Enter the generated admin password (logged to stdout of your docker compose), then:"
-echo "- Select plugins to install"
-echo '  - Disable "Folders", "Ant", all "Pipeline" plugins, "SSH Build Agents", "Matrix Auth Strategy", "PAM Auth", "LDAP", "Email Extension" and "Dark Theme".'
-echo '  - Create the "admin" user, with a good strong password.'
-echo "  - Go to *Manage Jenkins / System* and set '# of executors': 2"
-echo
-echo "6. Edit /etc/shepherd/java/config.json and update the new Jenkins password. You'll need to restart Shepherd to reload config:"
-echo "- docker restart int_shepherd"
-echo
-echo "7. Visit https://admin.mydomain.me to visit the Shepherd-Java Web administrative interface."
-echo '- Login with "mavi@vaadin.com"/"admin" and change the password'
-echo
-echo "8. The admin's CLI is on root's PATH and runs inside int_shepherd: try 'shepherd-cli stats'."
+# --- What is left to the operator ----------------------------------------------------------------------------
+cat <<EOT
 
+Installed. Still by hand, until the installer does it:
+
+1. The admin's image: Docker Hub's mvysny/shepherd-java is not this repo's admin. Build it here:
+     docker build -t mvysny/shepherd-java:latest /opt/shepherd-traefik
+2. In $INSTALLER_DIR/docker-compose.yaml, replace mydomain.me with $DOMAIN and set Traefik's
+   ACME email. On a public box, also drop --api.insecure=true and the 8080 port.
+3. Start everything:
+     cd $INSTALLER_DIR && docker compose up -d
+4. Jenkins' first-run wizard at https://jenkins-admin.$DOMAIN, with the password from
+   'docker logs int_jenkins': install the Git, Timestamper, Build Timeout and Mailer plugins and
+   nothing else, create the user 'admin' with a strong password, and keep ONE executor
+   (Manage Jenkins > System), as config.json's concurrentJenkinsBuilders says.
+5. Put that password into /etc/shepherd/config.json ("jenkins" > "password"), then:
+     docker restart int_shepherd
+6. Sign in at https://admin.$DOMAIN as mavi@vaadin.com with the password 'admin', and change it.
+
+Then try: shepherd-cli stats
+EOT
