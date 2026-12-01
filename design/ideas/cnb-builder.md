@@ -21,7 +21,7 @@ were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the o
 - **The 3 GB cap: solved.** The lifecycle's phases run as five `docker run`s from the pinned
   builder, no `pack`; the builder phase alone runs the build, and it is capped and has no socket.
   The analyzer and the exporter, the lifecycle's own code, get the socket (`R_cnb_lifecycle`). That
-  is `v-herd-next/nx-build-cnb`, about twice `nx-build`'s glue.
+  is `v-herd-next/nx-build-cnb`, about twice `shepherd-build`'s glue.
 - **`pack` from outside Ubuntu's archive: gone** with it.
 - **The cache's name: ours.** `cache-<id>` holds both the build cache and the launch cache, which
   the exporter needs on Docker 29 (`R_cnb_lifecycle`).

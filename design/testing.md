@@ -93,8 +93,9 @@ operator.
 
 **Run 2026-12-01**, on the fresh 8 GB VM with only `docker.io` installed, no installer: the two
 alternatives to committing herokuish's build container (`ideas/v-herd-next.md`,
-`ideas/cnb-builder.md`). The scripts are `ideas/v-herd-next/nx-build` with `NX_RUNTIME`,
-`nx-runtime.Dockerfile` and `nx-build-cnb`; the apps `testbed/hello-maven`,
+`ideas/cnb-builder.md`). The scripts were `ideas/v-herd-next/nx-build` with `NX_RUNTIME` and
+`nx-runtime.Dockerfile`, since become `installer/shepherd-build` and `installer/runtime/Dockerfile`,
+and `nx-build-cnb`; the apps `testbed/hello-maven`,
 karibu-helloworld-application (Gradle) and vaadin-boot-example-maven (Maven, its repo files
 recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_run_image`,
 `R_cnb_lifecycle`, and new bullets in `R_herokuish` and `R_install`.

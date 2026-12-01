@@ -196,8 +196,7 @@ buildpack sees the project's config vars at build time instead. **The build step
 detection of its own**: two build files and two pinned versions are ours to keep current, and a
 repo that builds with neither Maven nor Gradle has to name its buildpack. **A build takes 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
 passed at 3 GB (`R_vaadin_builds`, `R_memory_cap`), and the box reserves it once, for its one
-build (`D_quota`). Not yet so: `Resources.defaultBuildResources` is 2048 MB and the installer's
-`maxProjectBuildResources` 2500. **Images are bigger**: each app carries its own JDK, 211 MB under
+build (`D_quota`). **Images are bigger**: each app carries its own JDK, 211 MB under
 herokuish (`R_herokuish`). **The runtime image is ours to build**: `shepherd-runtime` holds
 herokuish's binary, which must be the build's own version, so a bump of the herokuish pin rebuilds
 it, and an app moves onto a new runtime image only at its next build. **Isolation is paid in disk**: a cache volume per project, which nothing collects,
@@ -642,8 +641,7 @@ lapse shows only in the host's memory, since the quota counts descriptors. **The
 claimed box-wide**, so one project asking for a big build lowers what every project's runtime may
 claim. **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**: the quota trusts the
 config, and nothing reads the number off Jenkins. Not yet so: the installer writes 1, and its
-closing steps ask for two executors. **A build's claim is not yet enforced**: until the build step
-runs under `docker run`, its memory limit binds nothing (`D_buildpack`).
+closing steps ask for two executors.
 
 ## D_admin_namespace — Why are project ids beginning with `admin` or ending in `-admin` reserved?
 

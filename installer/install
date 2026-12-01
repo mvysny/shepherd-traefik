@@ -19,16 +19,14 @@ set -e -o pipefail
 # - Ubuntu Linux 24.04 or higher, x86-64 or arm64. Other distros may or may not
 #   work; for those, don't run this, replicate the commands below by hand.
 # - Root.
-# - Docker 24+ ends up installed either way (see below) - needed for the
-#   containerd snapshotter that buildx local caches require.
 #
-# Prompts twice for ENTER (both times before restarting the docker daemon), and
+# Prompts for ENTER before restarting the docker daemon, and
 # ends by printing the manual follow-up steps it deliberately does not automate.
 
 # Update the system to the latest version.
 apt update && apt dist-upgrade
 
-# Install docker (make sure Docker is version 24 or higher, to have access to docker build cachces):
+# Docker from Ubuntu's archive; docker-buildx so that the box builds its own images with BuildKit.
 apt install docker.io docker-buildx docker-compose
 # Create a private docker network for administrative tools (Jenkins and Shepherd-Java).
 # Traefik will route jenkins-admin.mydomain.me and admin.mydomain.me here.
@@ -39,7 +37,6 @@ fi
 # We'll use a lot of networks with docker - one network per project. The default limit of docker networks is 29
 # which means we can create and host 28 projects tops (minus 1 network allocated for admin stuff).
 # To be able to create more networks, we'll update docker daemon config.
-# We'll also enable docker-buildx local caches, by enabling the `"containerd-snapshotter": true` feature
 cat <<EOT > /etc/docker/daemon.json
 {
    "default-address-pools": [
@@ -55,42 +52,19 @@ cat <<EOT > /etc/docker/daemon.json
             "base":"10.99.0.0/16",
             "size":24
         }
-    ],
-  "features": {
-    "containerd-snapshotter": true
-  }
+    ]
 }
 EOT
 
-read -p "Docker daemon will be restarted. Press ENTER to continue."
+read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 # Restart the docker daemon, in order for the settings to take effect:
 systemctl restart docker.service
-# Verify that the setting took effect: this should print
-# driver-type: io.containerd.snapshotter.v1
-if [[ -z "$(docker info|grep driver-type)" ]]; then
-  echo "ERROR: docker did not activate the containerd-snapshotter extension properly. Maybe docker is too old? Docker 24+ is required."
-  exit 1
-fi
 
-
-# The per-project docker-buildx layer caches live here; `shepherd-build` points
-# --cache-from/--cache-to at /var/cache/shepherd/docker/$PROJECT_ID.
-# Caches are per project and that separation is mandatory - see `D_buildpack`
-# in design/decisions.md for why, and https://mvysny.github.io/docker-build-cache/ for the
-# mechanics.
-#
-# A project can additionally keep its dependency tree out of the layers entirely by
-# putting a BuildKit cache mount in its own `Dockerfile`:
-#
-# RUN --mount=type=cache,target=/root/.gradle --mount=type=cache,target=/root/.vaadin ./gradlew clean build -Pvaadin.productionMode --no-daemon --info --stacktrace
-#
-# Note the `--mount=type=cache` arg. Caveat: with no `id=`, that mount is shared by
-# every project on this box - the hole `D_buildpack` closes by not reading the Dockerfile, and the
-# reason config.json below pins concurrentJenkinsBuilders to 1.
-
-mkdir -p /var/cache/shepherd/docker
-chgrp docker /var/cache/shepherd/docker
-chmod g+w /var/cache/shepherd/docker
+# The image every app runs on, and the herokuish image the builds run on, which its label names
+# (D_buildpack in design/decisions.md). Each project's build cache is a volume, cache-<id>, which
+# shepherd-build creates at the project's first build.
+docker build --pull -t shepherd-runtime "$(pwd)/runtime"
+docker pull "$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' shepherd-runtime)"
 
 # Create a folder where Jenkins will store everything: projects being built, its configuration,
 # its plugins...
@@ -114,7 +88,7 @@ cat <<EOT >/etc/shepherd/java/config.json
     "cpu": 1
   },
   "maxProjectBuildResources": {
-    "memoryMb": 2500,
+    "memoryMb": 3072,
     "cpu": 2
   },
   "jenkins": {
@@ -126,9 +100,8 @@ cat <<EOT >/etc/shepherd/java/config.json
   "shepherdHome": "$(pwd)"
 }
 EOT
-# concurrentJenkinsBuilders is 1 on purpose: two parallel builders introduce Gradle
-# lock timeouts and Maven corruption on the shared dependency cache mounts.
-# Don't raise it - see `D_buildpack` and `D_quota` in design/decisions.md.
+# concurrentJenkinsBuilders is 1 on purpose: the memory quota budgets one build at a time.
+# Don't raise it - see `D_quota` in design/decisions.md.
 
 # Everything is prepared now.
 echo

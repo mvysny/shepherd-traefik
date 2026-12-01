@@ -12,17 +12,17 @@ class ShepherdClientTest {
             }
         }
         @Test fun `1 project`() {
-            expect(ProjectMemoryStats(MemoryUsageStats(256, 1952), MemoryUsageStats(2304, 4000))) {
+            expect(ProjectMemoryStats(MemoryUsageStats(256, 928), MemoryUsageStats(3328, 4000))) {
                 ProjectMemoryStats.calculateQuota(Config(4000, 2, Resources.defaultRuntimeResources, Resources.defaultBuildResources), listOf(fakeProject))
             }
         }
         @Test fun `2 projects`() {
-            expect(ProjectMemoryStats(MemoryUsageStats(512, 1904), MemoryUsageStats(4608, 6000))) {
-                ProjectMemoryStats.calculateQuota(Config(6000, 2, Resources.defaultRuntimeResources, Resources.defaultBuildResources), listOf(fakeProject, fakeProject2))
+            expect(ProjectMemoryStats(MemoryUsageStats(512, 1856), MemoryUsageStats(6656, 8000))) {
+                ProjectMemoryStats.calculateQuota(Config(8000, 2, Resources.defaultRuntimeResources, Resources.defaultBuildResources), listOf(fakeProject, fakeProject2))
             }
         }
         @Test fun `2 projects 1 builder`() {
-            expect(ProjectMemoryStats(MemoryUsageStats(512, 3952), MemoryUsageStats(2560, 6000))) {
+            expect(ProjectMemoryStats(MemoryUsageStats(512, 2928), MemoryUsageStats(3584, 6000))) {
                 ProjectMemoryStats.calculateQuota(Config(6000, 1, Resources.defaultRuntimeResources, Resources.defaultBuildResources), listOf(fakeProject, fakeProject2))
             }
         }

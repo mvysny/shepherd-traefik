@@ -23,7 +23,7 @@ Six of v-herd.eu's projects build from private repos, on a company GitLab and on
 ## What v-herd-next adds to the picture
 
 - **The credential never reaches the build.** Jenkins clones; the build step streams the checkout
-  into the build container without `.git` (`nx-build`'s `--exclude=.git`). The build runs whatever
+  into the build container without `.git` (`shepherd-build`'s `--exclude=.git`). The build runs whatever
   code the repo carries, and it never sees the key, nor does the app.
 - **Jenkins is hidden** (`v-herd-next.md`), so the box's admin can no longer click a credential into
   Jenkins' UI from a browser at `jenkins-admin.<domain>`; it is an SSH tunnel, or the admin does it.

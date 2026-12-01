@@ -29,10 +29,11 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 - **`admin.int`**: the network of Jenkins and the admin; no app ever joins it
   (`D_network_per_project`).
 - **`shepherd-runtime`**: the image every app runs on, built on the box from
-  `installer/runtime/Dockerfile`: Heroku's run image `heroku/heroku:24` with herokuish's `/start`,
-  daemontools' `setuidgid` and `herokuishuser`, uid 32767, and no build tools (`D_buildpack`). It
-  takes its herokuish binary from the pinned herokuish image the builds run on, so a new pin
-  rebuilds it; an app moves onto a new one at its next build.
+  `installer/runtime/Dockerfile`: Heroku's run image `heroku/heroku:24` with herokuish's `/start`
+  and daemontools' `setuidgid`, both copied from the pinned herokuish image, and `herokuishuser`,
+  uid 32767; no build tools (`D_buildpack`). Its label `shepherd.herokuish` names that herokuish
+  image, and `shepherd-build` builds on the image the label names, so the pin lives in the
+  `Dockerfile` alone and a new pin rebuilds it; an app moves onto a new one at its next build.
 - Per project `<id>`: the descriptor `/etc/shepherd/java/projects/<id>.json`, the source of truth;
   the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`
   (`D_buildpack`); the image `shepherd/<id>`, on `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's

@@ -1,83 +1,106 @@
 #!/bin/bash
-set -e -o pipefail
-
-# shepherd-build
-# ==============
-# Builds one project into the Docker image `shepherd/PROJECT_ID`, then restarts its
-# container. INTERNAL: meant to be run by Jenkins after the project's source git repo
-# has been updated, not by the system maintainer by hand.
+# shepherd-build — Jenkins' build step: builds the project checked out in the current directory
+# into the image shepherd/PROJECT_ID, then has the admin restart the project. Internal: Jenkins
+# runs it after a poll finds a new commit; nobody runs it by hand on a live box.
 #
-# USAGE
-# -----
-#   shepherd-build PROJECT_ID                    # e.g. shepherd-build vaadin-boot-example-gradle
+#   shepherd-build PROJECT_ID
 #
-# The CWD must be the checkout of the project being built - it is the docker build
-# context. PROJECT_ID must be a DNS label (<=54 chars, lowercase alphanumeric and '-',
-# alphanumeric at both ends); it is validated below.
+# PROJECT_ID is a DNS label: at most 54 characters, lowercase alphanumerics and '-', alphanumeric at
+# both ends.
 #
-# ENV OVERRIDES (with defaults)
-#   BUILD_MEMORY=2048m    memory the *build* container gets (docker build -m)
-#   CPU_QUOTA=200000      CPU quota for the *build*, against a 100000 period; 200000 = 2 cores
-#   DOCKERFILE=Dockerfile alternative Dockerfile name, relative to the CWD
-#   BUILD_ARGS=           extra flags spliced into the build command, word-split on purpose,
-#                         e.g. export BUILD_ARGS='--build-arg offlinekey="foo"'
-#
-# Runtime (as opposed to build) memory and CPU quotas are NOT set here: the container
-# is started by shepherd-java, which takes them from /etc/shepherd/java/config.json.
+# ENVIRONMENT — the Jenkins job exports these (SimpleJenkinsClient.getJobXml)
+#   BUILD_MEMORY      the build's memory cap, as `docker run --memory` takes it. Default 3072m.
+#   BUILD_CPUS        the build's CPU cap, as `docker run --cpus` takes it. Default 2.
+#   BUILD_ENV_<NAME>  a build-time config var NAME, such as BUILD_ENV_VAADIN_OFFLINE_KEY: it reaches
+#                     the buildpack through herokuish's env dir, and no image.
 #
 # PREREQUISITES
-# -------------
-# - A docker network named PROJECT_ID.shepherd, created and connected to Traefik
-#   (`docker network create` / `docker network connect`; see
-#   shepherd-traefik-connect-networks for why the connection matters).
-# - A running `int_shepherd` container - step 2 execs shepherd-cli inside it.
-# - /var/cache/shepherd/docker writable, and the docker containerd snapshotter
-#   enabled, which `install` does. Without the snapshotter the local cache export fails.
+#   - The image shepherd-runtime, which `install` builds from runtime/Dockerfile.
+#   - A running int_shepherd: its shepherd-cli restarts the project.
+#   - The docker CLI with the daemon's socket, and tar.
 #
-# The build cache directory is per project and must stay that way; the isolation is
-# enforced by the --cache-to/--cache-from flags below rather than by anything inside
-# the project's Dockerfile. See `D_buildpack` in design/decisions.md for why.
+# The repo builds with a buildpack, never with a Dockerfile, and names no cache of its own: the
+# platform names it, cache-PROJECT_ID. Why, and why the app runs on shepherd-runtime rather than on
+# the image that built it: D_buildpack in design/decisions.md.
+set -euo pipefail
 
-PROJECT_ID="$1"
+readonly JAVA_BUILDPACK='https://github.com/heroku/heroku-buildpack-java#v84'
+readonly GRADLE_BUILDPACK='https://github.com/heroku/heroku-buildpack-gradle#v51'
+readonly RUNTIME_IMAGE='shepherd-runtime'
 
-if [[ -z "${PROJECT_ID}" ]]; then
-  echo "project_id missing; should be e.g. vaadin-boot-example-gradle"
-  echo
-  echo "Use: $0 project_id"
-  exit 1
+die() { printf 'shepherd-build: %s\n' "$*" >&2; exit 1; }
+
+id="${1:-}"
+[[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,52}[a-z0-9]$ ]] ||
+  die "'$id' is not a project id: at most 54 lowercase alphanumerics and '-', alphanumeric at both ends"
+mem="${BUILD_MEMORY:-3072m}"
+cpus="${BUILD_CPUS:-2}"
+build="build-$id"
+slug="slug-$id"
+
+# /start in the runtime image must be the build's own herokuish, so the build reads its image off it.
+herokuish="$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' "$RUNTIME_IMAGE" 2>/dev/null)" ||
+  die "no image $RUNTIME_IMAGE; install builds it from runtime/Dockerfile"
+[[ -n "$herokuish" ]] || die "$RUNTIME_IMAGE has no label shepherd.herokuish; rebuild it from runtime/Dockerfile"
+
+# The buildpack: the repo's own, else one picked by its build file. Passed with -e only when the repo
+# names none, since a BUILDPACK_URL in herokuish's environment makes it ignore a .buildpacks.
+bp=()
+if [[ -f .buildpacks ]] || grep -qE '^[[:space:]]*(export[[:space:]]+)?BUILDPACK_URL=' .env 2>/dev/null; then
+  echo "Buildpack: the one the repo names"
+elif [[ -f pom.xml ]]; then
+  bp=(-e "BUILDPACK_URL=$JAVA_BUILDPACK")
+  echo "Buildpack: $JAVA_BUILDPACK, for pom.xml"
+elif [[ -f build.gradle || -f build.gradle.kts ]]; then
+  bp=(-e "BUILDPACK_URL=$GRADLE_BUILDPACK")
+  echo "Buildpack: $GRADLE_BUILDPACK, for build.gradle"
+else
+  die "no pom.xml, build.gradle or build.gradle.kts, and no buildpack named in .env or .buildpacks"
 fi
-# the Project ID must:
-#
-# * contain at most 54 characters
-# * contain only lowercase alphanumeric characters or '-'
-# * start with an alphanumeric character
-# * end with an alphanumeric character
-#
-if ! [[ $PROJECT_ID =~ ^[a-z0-9][a-z0-9\-]{0,52}[a-z0-9]$ ]]; then
-  echo "$PROJECT_ID is not a valid project ID"
-  exit 1
+
+envdir="$(mktemp -d)"
+cleanup() {
+  docker rm -f "$build" "$slug" >/dev/null 2>&1 || true
+  rm -rf "$envdir"
+}
+trap cleanup EXIT
+# A build Jenkins aborted may have left its containers behind.
+docker rm -f "$build" "$slug" >/dev/null 2>&1 || true
+
+# Build-time config vars: one file per variable in herokuish's env dir.
+while IFS= read -r var; do
+  name="${var#BUILD_ENV_}"
+  [[ -n "$name" ]] && printf '%s' "${!var}" > "$envdir/$name"
+done < <(compgen -e | grep '^BUILD_ENV_' || true)
+
+docker volume create "cache-$id" >/dev/null
+# USER: herokuish builds as $USER when it is set, else as a random user per build, whom
+# shepherd-runtime would not know. The checkout and the env dir arrive as two tar streams on stdin,
+# so the build needs no bind mount, and Jenkins' own paths don't matter.
+docker create -i --name "$build" --memory "$mem" --memory-swap "$mem" --cpus "$cpus" \
+  -e USER=herokuishuser -v "cache-$id:/tmp/cache" "${bp[@]}" "$herokuish" \
+  bash -c 'tar -xi -C /tmp && /build' >/dev/null
+
+echo "Building $id on $herokuish, capped at $mem and $cpus CPUs"
+set +e
+{ tar --exclude=.git --transform 's,^\.,app,' -c .
+  tar -C "$envdir" --transform 's,^\.,env,' -c .; } | docker start -ai "$build"
+rc=$?
+set -e
+if (( rc != 0 )); then
+  if [[ "$(docker inspect -f '{{.State.OOMKilled}}' "$build" 2>/dev/null)" == true ]]; then
+    echo "shepherd-build: the build ran out of its $mem of memory" >&2
+  fi
+  die "the build of $id failed (exit $rc); shepherd/$id is unchanged"
 fi
 
-BUILD_MEMORY="${BUILD_MEMORY:-2048m}"
-CPU_QUOTA="${CPU_QUOTA:-200000}"
-IMAGE="shepherd/${PROJECT_ID}"
-DOCKERFILE="${DOCKERFILE:-Dockerfile}"
+# The built /app moves onto the runtime image through tar run as root, which keeps its owner,
+# herokuishuser; `docker cp -a` into the container would make every file root's, and /start then
+# exits 8.
+echo "Moving the app onto $RUNTIME_IMAGE"
+docker cp "$build:/app" - | docker run -i --name "$slug" --user root "$RUNTIME_IMAGE" tar -x -C /
+docker commit --change 'CMD ["/start","web"]' "$slug" "shepherd/$id:latest" >/dev/null
+echo "Built shepherd/$id"
 
-# 1. build new docker image.
-# The receiving end of BUILD_ARGS is the project's own `Dockerfile`: for
-# BUILD_ARGS='--build-arg offlinekey="foo"' it needs `ARG offlinekey` plus
-# `ENV VAADIN_OFFLINE_KEY=$offlinekey`.
-# $BUILD_ARGS is deliberately unquoted so it word-splits into separate flags.
-echo "Building image $IMAGE"
-docker build --cache-from "type=local,src=/var/cache/shepherd/docker/$PROJECT_ID" \
-  --cache-to "type=local,dest=/var/cache/shepherd/docker/$PROJECT_ID" \
-  -f "$DOCKERFILE" \
-  -t "$IMAGE:latest" \
-  -m "$BUILD_MEMORY" --cpu-period 100000 --cpu-quota "$CPU_QUOTA" \
-  $BUILD_ARGS .
-
-# 2. restart the docker container
-# We'll use shepherd-cli available in the int_shepherd container to restart the project containers.
-echo "Restarting $PROJECT_ID"
-docker exec -w /opt/shepherd-cli/bin int_shepherd ./shepherd-cli restart -p "$PROJECT_ID"
-
+echo "Restarting $id"
+docker exec -w /opt/shepherd-cli/bin int_shepherd ./shepherd-cli restart -p "$id"

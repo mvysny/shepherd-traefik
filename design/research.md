@@ -159,6 +159,9 @@ for consistency; a marker already says where a claim came from, so the prose doe
   binary with `/start` linked to it, `setuidgid` from Ubuntu's `daemontools` package, the build's
   user with the same uid, and `USER` naming that user. That image is 10 MB over the run image.
   **[verified 2026-12-01, herokuish v0.11.28]**
+- The herokuish image's own `setuidgid`, daemontools 1:0.76-10 from Ubuntu 24.04, links against
+  libc alone, and copied onto `heroku/heroku:24` it runs `/start`, so that image needs nothing from
+  apt. **[verified 2026-12-01, herokuish v0.11.28]**
 - `testbed/hello-maven`, karibu-helloworld-application (Gradle, Vaadin) and vaadin-boot-example-maven
   (Maven, Vaadin), each built by herokuish and moved onto that image, answered on `$PORT`; the two
   Vaadin apps took about 160 MiB each. **[verified 2026-12-01, herokuish v0.11.28]**
@@ -211,6 +214,10 @@ for consistency; a marker already says where a claim came from, so the prose doe
   Node toolchain downloaded under `GRADLE_USER_HOME` is never cached. **[src]**
 - It refuses to take `GRADLE_USER_HOME`, `JAVA_OPTS` and `JAVA_TOOL_OPTIONS` from the ENV_DIR, so
   setting any of them as a config var has no effect on the build. **[src]**
+- Every other variable in the ENV_DIR it exports into the build's environment, and so does
+  heroku-buildpack-java v84, all but `JAVA_OPTS` and `JAVA_TOOL_OPTIONS`; Maven and Gradle inherit
+  them ([`bin/compile` at v51](https://github.com/heroku/heroku-buildpack-gradle/blob/v51/bin/compile),
+  [at v84](https://github.com/heroku/heroku-buildpack-java/blob/v84/bin/compile)). **[src]**
 - It runs `./gradlew $GRADLE_TASK`; unset, the task is `stage` if `./gradlew tasks --all` lists one,
   else the task of a framework read from a dependency report (`spring-boot-webapp-runner`,
   `spring-boot`, `micronaut`, `quarkus`, `ratpack`;

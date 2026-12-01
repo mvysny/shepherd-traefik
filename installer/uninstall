@@ -23,32 +23,30 @@ set -e -o pipefail
 # -------------
 # /etc/shepherd is kept on purpose, so that a reinstall lands on the existing
 # shepherd-java config instead of the scaffolded default. Everything else goes:
-# /etc/docker/daemon.json (so the enlarged address pools and the containerd
-# snapshotter revert), /var/cache/shepherd, /var/opt/shepherd (Jenkins home AND
-# the Traefik TLS certificates - a reinstall re-issues them from Let's Encrypt),
-# and the weekly cache-purge cron symlink.
+# /etc/docker/daemon.json (so the enlarged address pools revert), the projects'
+# cache-<id> volumes, every image (shepherd-runtime included), /var/opt/shepherd
+# (Jenkins home AND the Traefik TLS certificates - a reinstall re-issues them from
+# Let's Encrypt), and the weekly cache-purge cron symlink.
 
-read -p "Warning: this will stop and kill all running Docker containers, including non-Shepherd ones. Press ENTER to proceed."
+read -r -p "Warning: this will stop and kill all running Docker containers, including non-Shepherd ones. Press ENTER to proceed."
 
 # stop and kill all docker containers
 if [[ -n "$(docker ps -a -q)" ]]; then
-  docker stop $(docker ps -a -q)
-  docker rm $(docker ps -a -q)
+  docker ps -a -q | xargs docker stop
+  docker ps -a -q | xargs docker rm
 fi
 
-# nuke everything docker-related
+# nuke everything docker-related; prune leaves named volumes, so the build caches go by name
 docker system prune -a -f
+docker volume ls -q | { grep '^cache-' || true; } | xargs -r docker volume rm
 docker system df
 
 # Remove the custom Docker configuration
 rm -rf /etc/docker/daemon.json
 
-read -p "Docker daemon will be restarted. Press ENTER to continue."
+read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 # Restart the docker daemon, in order for the settings to take effect:
 systemctl restart docker.service
-
-# Remove the shepherd docker cache
-rm -rf /var/cache/shepherd
 
 # Remove the folder where Jenkins will store everything: projects being built, its configuration,
 # its plugins...

@@ -3,9 +3,10 @@ set -e -o pipefail
 
 # shepherd-clearcache
 # ===================
-# Purges dangling docker images and every per-project build cache. Takes no
-# arguments and reads no env variables. Safe to run repeatedly; a build after a
-# purge is simply a cold build.
+# Purges dangling docker images and every project's build cache, its cache-<id>
+# volume. Takes no arguments and reads no env variables. Safe to run repeatedly; a
+# build after a purge is simply a cold build. A volume a build is using right now
+# stays until the next run.
 #
 # USAGE
 # -----
@@ -27,4 +28,6 @@ set -e -o pipefail
 docker system prune -f
 
 # delete all build caches
-rm -rf /var/cache/shepherd/docker/*
+docker volume ls -q | { grep '^cache-' || true; } | while read -r volume; do
+  docker volume rm "$volume" >/dev/null 2>&1 || echo "kept $volume: in use"
+done

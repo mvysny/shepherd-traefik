@@ -50,7 +50,7 @@ public interface ShepherdClient : Closeable {
      * Fails if the project json config file doesn't exist yet.
      *
      * Restarts the project automatically:
-     * * either starts a new build in Jenkins if there were any changes in [BuildSpec.buildArgs] or [BuildSpec.dockerFile].
+     * * either starts a new build in Jenkins if there were any changes in [BuildSpec.buildEnv].
      * * otherwise only restarts the project's container (if its runtime settings changed).
      *
      * Note that some properties can not be changed (an exception is thrown by this function if such a change is detected):

@@ -54,7 +54,7 @@ password into `config.json`.
 
 ## 2. the herokuish build step
 
-Once `shepherd-build` runs herokuish in `nx-build`'s shape (`v-herd-next.md`). The trial's two apps,
+`shepherd-build` runs herokuish now (`testing.md` → *build-step*). The trial's two apps,
 `karibu-helloworld-application` (Gradle) and `vaadin-boot-example-maven` (Maven), with the repo files
 the trial used, now through Jenkins rather than by hand.
 

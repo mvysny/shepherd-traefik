@@ -86,24 +86,35 @@ public data class Resources(
         @JvmStatic
         public val defaultRuntimeResources: Resources = Resources(memoryMb = 256, cpu = 1f)
         @JvmStatic
-        public val defaultBuildResources: Resources = Resources(memoryMb = 2048, cpu = 2f)
+        public val defaultBuildResources: Resources = Resources(memoryMb = 3072, cpu = 2f)
     }
 
     override fun toString(): String = "Memory: $memoryMb MB; CPU: $cpu cores"
 }
 
 /**
- * How to build the project.
- * @property resources how many resources to allocate for the build. Passed via `BUILD_MEMORY` and `CPU_QUOTA` env variables to `shepherd-build`.
- * @property buildArgs optional build args, passed as `--build-arg name="value"` to `docker build` via the `BUILD_ARGS` env variable passed to `shepherd-build`.
- * @property dockerFile if not null, we build off this dockerfile instead of the default `Dockerfile`. Passed via `DOCKERFILE` env variable to `shepherd-build`.
+ * How the project builds: `installer/shepherd-build` runs a buildpack over its checkout
+ * (`D_buildpack` in `design/decisions.md`).
+ * @property resources the build container's caps, exported to `shepherd-build` as `BUILD_MEMORY` and
+ * `BUILD_CPUS`.
+ * @property buildEnv build-time config vars for what a repo must not commit, such as
+ * `VAADIN_OFFLINE_KEY`; what it can commit goes in its own `.env`. Each reaches the buildpack as
+ * `BUILD_ENV_<name>` in the Jenkins job, then a file in herokuish's env dir, and lands in no image.
+ * @throws IllegalArgumentException if a [buildEnv] name isn't a shell variable name.
  */
 @Serializable
 public data class BuildSpec @JvmOverloads constructor(
     val resources: Resources,
-    val buildArgs: Map<String, String> = mapOf(),
-    val dockerFile: String? = null
-)
+    val buildEnv: Map<String, String> = mapOf()
+) {
+    init {
+        buildEnv.keys.forEach { name ->
+            require(envVarName.matches(name)) { "build env var '$name': letters, digits and '_' only, not starting with a digit" }
+        }
+    }
+}
+
+private val envVarName = "[A-Za-z_][A-Za-z0-9_]*".toRegex()
 
 /**
  * A git repository.

@@ -43,8 +43,7 @@ import java.math.BigDecimal
  * @property runtimeMemoryMb how much memory the project needs for running, in MB. Please try to keep the memory requirements as low as possible, so that we can host as many projects as possible. 256MB is a good default.
  * @property runtimeCpu max CPU cores to use. 1 means 1 CPU core to be used.
  * @property envVars runtime environment variables, e.g. `SPRING_DATASOURCE_URL` to `jdbc:postgresql://liukuri-postgres:5432/postgres`
- * @property buildArgs optional build args, passed as `--build-arg name="value"` to `docker build`. You can e.g. pass Vaadin Offline Key here.
- * @property buildDockerFile if not null, we build off this dockerfile instead of the default `Dockerfile`.
+ * @property buildEnv build-time config vars the repo must not commit, such as the Vaadin licence key `VAADIN_OFFLINE_KEY`; see [BuildSpec.buildEnv].
  * @property publishOnMainDomain if true (the default), the project will be published on the main domain as well.
  * Say the main domain is `v-herd.app`, then the project will be accessible at `PROJECT_ID.v-herd.app`.
  * @property publishAdditionalDomainsHttps only affects additional domains; if the project is published on the main domain then it always uses https.
@@ -108,9 +107,7 @@ data class MutableProject(
     @field:DecimalMin("0.1")
     var buildResourcesCpu: BigDecimal,
     @field:NotNull
-    var buildArgs: Set<NamedVar>,
-    @field:Length(max = 255)
-    var buildDockerFile: String?,
+    var buildEnv: Set<NamedVar>,
 
     var publishOnMainDomain: Boolean,
     var publishAdditionalDomainsHttps: Boolean,
@@ -136,8 +133,7 @@ data class MutableProject(
             envVars = setOf(),
             buildResourcesMemoryMb = Resources.defaultBuildResources.memoryMb,
             buildResourcesCpu = Resources.defaultBuildResources.cpu.toBigDecimal(),
-            buildArgs = setOf(),
-            buildDockerFile = null,
+            buildEnv = setOf(),
             publishOnMainDomain = true,
             publishAdditionalDomainsHttps = true,
             publishAdditionalDomains = mutableSetOf(),
@@ -181,8 +177,7 @@ data class MutableProject(
                 ), envVars = envVars.associate { it.name to it.value }),
             build = BuildSpec(
                 Resources(buildResourcesMemoryMb, buildResourcesCpu.toFloat()),
-                buildArgs.associate { it.name to it.value },
-                dockerFile = buildDockerFile
+                buildEnv.associate { it.name to it.value }
             ),
             publication = Publication(
                 publishOnMainDomain = publishOnMainDomain,
@@ -223,8 +218,7 @@ fun Project.toMutable(): MutableProject = MutableProject(
     envVars = runtime.envVars.map { NamedVar(it.key, it.value) } .toSet(),
     buildResourcesMemoryMb = build.resources.memoryMb,
     buildResourcesCpu = build.resources.cpu.toBigDecimal(),
-    buildArgs = build.buildArgs.map { NamedVar(it.key, it.value) } .toSet(),
-    buildDockerFile = build.dockerFile,
+    buildEnv = build.buildEnv.map { NamedVar(it.key, it.value) } .toSet(),
     publishOnMainDomain = publication.publishOnMainDomain,
     publishAdditionalDomainsHttps = publication.https,
     publishAdditionalDomains = publication.additionalDomains.toMutableSet(),

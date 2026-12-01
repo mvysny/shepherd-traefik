@@ -69,16 +69,10 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
         val emailNotificationSendTo = project.emailNotificationSendTo.joinToString(" ")
         val envVars = mutableListOf(
             "export BUILD_MEMORY=${project.build.resources.memoryMb}m",
-            "export CPU_QUOTA=${(project.build.resources.cpu.toDouble() * 100000).toInt()}"
+            "export BUILD_CPUS=${project.build.resources.cpu}"
         )
-        if (project.build.buildArgs.isNotEmpty()) {
-            // don't wrap $v in "" - --build-arg can't handle that and e.g. Vaadin Key won't be accepted.
-            val buildArgs: String =
-                project.build.buildArgs.entries.joinToString(" ") { (k, v) -> """--build-arg $k=$v""" }
-            envVars.add("export BUILD_ARGS='$buildArgs'")
-        }
-        if (project.build.dockerFile != null) {
-            envVars.add("export DOCKERFILE=${project.build.dockerFile}")
+        project.build.buildEnv.forEach { (name, value) ->
+            envVars.add("export BUILD_ENV_$name=${value.shellQuoted()}")
         }
         val credentials = if (project.gitRepo.credentialsID == null) {
             ""
@@ -323,12 +317,14 @@ ${shepherdHome}/shepherd-build ${project.id.id.escapeXml()}</command>
             .replace(">", "&gt;")
             .replace("'", "&apos;")
 
+        /** One shell word, whatever the value holds: `it's` → `'it'\''s'`. */
+        private fun String.shellQuoted(): String = "'" + replace("'", "'\\''") + "'"
+
         /**
          * Checks whether a full Jenkins project rebuild is necessary after changes in the project config file.
          */
         fun needsProjectRebuild(newProject: Project, oldProject: Project): Boolean =
-            newProject.build.buildArgs != oldProject.build.buildArgs ||
-                    newProject.build.dockerFile != oldProject.build.dockerFile ||
+            newProject.build.buildEnv != oldProject.build.buildEnv ||
                     // also this: if e.g. build memory increases from 1024 to 2048, we want a full rebuild: the old project might have failed to build because there was not enough memory
                     newProject.build.resources.memoryMb != oldProject.build.resources.memoryMb ||
                     newProject.gitRepo != oldProject.gitRepo ||

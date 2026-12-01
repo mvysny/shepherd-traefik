@@ -54,8 +54,8 @@ class SimpleJenkinsClientTest {
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.Shell>
-      <command>export BUILD_MEMORY=2048m
-export CPU_QUOTA=200000
+      <command>export BUILD_MEMORY=3072m
+export BUILD_CPUS=2.0
 /opt/shepherd-traefik/installer/shepherd-build vaadin-boot-example-gradle</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>
@@ -129,10 +129,10 @@ export CPU_QUOTA=200000
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.Shell>
-      <command>export BUILD_MEMORY=2048m
-export CPU_QUOTA=200000
-export BUILD_ARGS=&apos;--build-arg offlinekey=q3984askdjalkd9823&apos;
-export DOCKERFILE=vherd.Dockerfile
+      <command>export BUILD_MEMORY=3072m
+export BUILD_CPUS=2.0
+export BUILD_ENV_VAADIN_OFFLINE_KEY=&apos;q3984askdjalkd9823&apos;
+export BUILD_ENV_GREETING=&apos;it&apos;\&apos;&apos;s ok&apos;
 /opt/shepherd-traefik/installer/shepherd-build jdbi-orm-vaadin-crud-demo</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>

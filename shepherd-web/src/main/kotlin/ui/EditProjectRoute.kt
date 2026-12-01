@@ -156,7 +156,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         h3("Build") {
             colspan = 2
         }
-        integerField("How much memory the project needs for running, in MB. 2048MB is a good default. If you see OutOfMemoryErrors in the build log, increase this value.") {
+        integerField("How much memory the build needs, in MB. 3072MB is a good default: a Vaadin build runs Node. If the build log says the build ran out of memory, increase this value.") {
             setId("buildResourcesMemoryMb")
             bind(binder)
                 .withValidator(SerializablePredicate { it == null || it <= config.maxProjectBuildResources.memoryMb }, "Can not be larger than ${config.maxProjectBuildResources.memoryMb}")
@@ -169,16 +169,9 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
                 .withValidator(SerializablePredicate { it == null || it <= config.maxProjectBuildResources.cpu.toBigDecimal() }, "Can not be larger than ${config.maxProjectBuildResources.cpu}")
                 .bind(MutableProject::buildResourcesCpu)
         }
-        namedVarSetField("Optional build args, passed as `--build-arg name=\"value\"` to `docker build`. You can e.g. pass Vaadin Offline Key here.") {
-            setId("buildArgs")
-            bind(binder).bind(MutableProject::buildArgs)
-        }
-        textField("If not null, we build off this dockerfile instead of the default `Dockerfile`") {
-            setId("buildDockerFile")
-            bind(binder)
-                .trimmingConverter()
-                .validateNoWhitespaces()
-                .bind(MutableProject::buildDockerFile)
+        namedVarSetField("Optional build-time environment variables, for what the repo must not commit, such as the Vaadin licence key VAADIN_OFFLINE_KEY. The buildpack sees them during the build; the app's image never holds them. Settings the repo can commit belong in its own .env file.") {
+            setId("buildEnv")
+            bind(binder).bind(MutableProject::buildEnv)
         }
         h3("Runtime") {
             colspan = 2
@@ -186,7 +179,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         integerField("How much memory the project needs for running, in MB. Please try to keep the memory requirements as low as possible, " +
                 "so that we can host as many projects as possible. 256MB is a good default, but Spring Boot project may require 350MB or more. " +
                 "WARNING: This is a HARD limit for the app. If JVM asks for more, it will be hard-killed by the Linux OOM-killer, " +
-                "without any warning or any log message (only host OS dmesg will log this). Make sure to have your Dockerfile run Java with the -Xmx???m VM argument; that way the app will crash with OutOfMemoryException which should be visible in the logs. " +
+                "without any warning or any log message (only host OS dmesg will log this). Make sure your Procfile runs Java with the -Xmx???m VM argument; that way the app will crash with OutOfMemoryException which should be visible in the logs. " +
                 "The -Xmx value should be a bit lower value than the hard limit, to give a bit of room for JVM itself.") {
             setId("runtimeMemoryMb")
             bind(binder)

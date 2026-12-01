@@ -95,7 +95,8 @@ phase detector --user "$uid:$gid" "${vols[@]}" "$builder" \
 phase restorer --user root "${cache[@]}" "${vols[@]}" "$builder" \
   /cnb/lifecycle/restorer -cache-dir /cache -layers /layers -uid "$uid" -gid "$gid"
 
-# The build: capped, no socket, no cache volume. Peak memory as nx-build samples it.
+# The build: capped, no socket, no cache volume. Peak memory: memory.peak is a running maximum,
+# so the last read before the container exits is it.
 docker create --name "$b-build" "${api[@]}" --user "$uid:$gid" --memory "$mem" --memory-swap "$mem" \
   --cpus 2 "${vols[@]}" "$builder" \
   /cnb/lifecycle/builder -app /workspace -layers /layers -platform /platform >/dev/null

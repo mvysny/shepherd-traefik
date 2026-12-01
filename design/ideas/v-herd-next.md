@@ -27,14 +27,9 @@ once its projects have moved; nothing migrates from its install.
   decides), `configuration-as-code`. Everything else the wizard suggests (Pipeline, Folders, LDAP,
   Matrix Auth and the rest) is never installed; Jenkins' own user database and the CSRF crumb the
   admin uses are core.
-- **The build step** (prototype: `v-herd-next/nx-build`, *The trial*): the checkout and the
-  project's build-time config vars go into a `gliderlabs/herokuish` container as one tar stream;
-  the cache is the volume `cache-<id>`, named on our command line; memory and CPU are capped on
-  the container; the buildpack is the repo's own, or picked from its `pom.xml` or `build.gradle`
-  (`D_buildpack`); the built `/app` moves onto `shepherd-runtime` and is committed as
-  `shepherd/<id>` with `/start web` as its command (`D_buildpack`; prototype: `nx-build` with
-  `NX_RUNTIME`, the image `v-herd-next/nx-runtime.Dockerfile`). It replaces
-  `installer/shepherd-build`'s `docker build`.
+- **The build step is written**, `installer/shepherd-build` with `installer/runtime/Dockerfile`
+  (`D_buildpack`, `architecture.md`), and has run on the testbed outside Jenkins (`testing.md` →
+  *build-step*). What it still waits for is Jenkins: a run under the job the admin writes.
 - **The admin** as in v2: the descriptor in `/etc/shepherd/java/projects/<id>.json`, the container
   on its own `<id>.shepherd` network, Traefik labels; it starts the app with `PORT=8080`. **Check
   before believing it**: that the admin passes no command of its own to `docker run`, so the
@@ -67,8 +62,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
   and hidden, the fixed values written into `config.json`, an http mode for the testbed;
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
-- **the build step**, herokuish under `docker run`, picking the buildpack (*The design still to
-  build*);
+- **the build step**, herokuish under `docker run`, picking the buildpack: written, to be run
+  under Jenkins;
 - **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with them;
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
@@ -82,18 +77,10 @@ clones; `private-repo-credentials.md`); Postgres as a container on the project's
 (`postgres-support.md`); https on custom domains (an HTTP-01 resolver beside the DNS-01 one);
 build-failure mail (`build-failure-notifications.md`).
 
-What becomes dead weight in v2, from `herokuish-builds.md`: `--cache-from`/`--cache-to type=local`,
-the installer's step enabling the containerd snapshotter, which a fresh `docker.io` already runs
-on (`R_install`), `shepherd-clearcache`'s wipe of
-`/var/cache/shepherd/docker`, and Jenkins' mounts of `docker-buildx` and that cache folder: the build
-step needs only `docker run` and `docker commit`. Traefik on the host's network
-(`D_network_per_project`) adds to the list `shepherd-traefik-connect-networks`, the admin's
-`networkConnect` and `networkDisconnect` of Traefik, and Traefik's `admin.int` and published ports.
-The host keeps the `docker-buildx` package if the admin's image build on the box needs it
-**[unverified]**. Housekeeping becomes pruning the `cache-<id>` volumes, per project, and nothing
-garbage-collects a volume, so the weekly purge changes shape rather than going away.
-Build args become config vars in the env dir. The model's `BuildSpec.dockerFile` and `buildArgs`
-go.
+What becomes dead weight in v2 with Traefik on the host's network (`D_network_per_project`):
+`shepherd-traefik-connect-networks`, the admin's `networkConnect` and `networkDisconnect` of
+Traefik, and Traefik's `admin.int` and published ports. The build's own v2 weight went with the
+build step: the buildx cache folder, its Jenkins mounts and the snapshotter step.
 
 What carries over from shepherd2-dokku (archived, readable on GitHub): the herokuish research (its
 `R_herokuish`, `R_cache_volume`, ported here where they still hold), the repo contract and its
@@ -105,7 +92,7 @@ Ubuntu 26.04, the testbed.
 On the testbed VM (4 vCPU, 4 GB), two of the owner's apps: `karibu-helloworld-application`
 (Gradle, Kotlin, Vaadin 25.2.8; its `Procfile`, `system.properties` and `.env` from the 2026-09-11
 rehearsal) and `vaadin-boot-example-maven` (Maven, Vaadin 25.3.0; repo files written for the trial).
-The build step is the sidecar `v-herd-next/nx-build`. What the stack did is research:
+The build step was the sidecar `nx-build`, since become `installer/shepherd-build`. What the stack did is research:
 `R_herokuish`, `R_buildkit_flags`, `R_memory_cap`, `R_vaadin_builds`. What it means here:
 
 - **The design holds.** Each project's cache warms and stays its own, no config var reaches the
@@ -115,7 +102,7 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
 - **2 GB is too little for a cold Vaadin Gradle build**, and karibu's build runs Vaadin's frontend
   tooling (`R_vaadin_builds`, `R_memory_cap`): a build gets 3 GB (`D_buildpack`).
 - **v2's build caps never applied** (`R_buildkit_flags`), so v2 building karibu said nothing about
-  2 GB. Capping a build takes `docker run`, as `nx-build` does.
+  2 GB. Capping a build takes `docker run`, as `shepherd-build` does.
 - **A Maven Vaadin Boot app needs a recipe** (`R_vaadin_builds`). What worked, for the migration
   guide: `MAVEN_CUSTOM_GOALS=clean package dependency:copy-dependencies`, `MAVEN_CUSTOM_OPTS=-DskipTests
   -DincludeScope=runtime -DexcludeArtifactIds=vaadin-dev,vaadin-dev-server,vaadin-dev-bundle,flow-devloop-daemon,copilot`,

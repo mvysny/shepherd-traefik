@@ -256,7 +256,7 @@ $ docker exec -ti -w /opt/shepherd-cli/bin int_shepherd ./shepherd-cli stats
   },
   "build": {
     "resources": {
-      "memoryMb": 2048,
+      "memoryMb": 3072,
       "cpu": 2.0
     }
   }
@@ -291,13 +291,12 @@ A more complex example:
   },
   "build": {
     "resources": {
-      "memoryMb": 2048,
+      "memoryMb": 3072,
       "cpu": 2.0
     },
-    "buildArgs": {
-      "offlinekey": "q3984askdjalkd9823"
-    },
-    "dockerFile": "vherd.Dockerfile"
+    "buildEnv": {
+      "VAADIN_OFFLINE_KEY": "q3984askdjalkd9823"
+    }
   },
   "publication": {
     "publishOnMainDomain": false,
@@ -360,28 +359,16 @@ the **build time**; adding `VAADIN_OFFLINE_KEY` to runtime environment variables
 The license can be obtained at [My Licenses](https://vaadin.com/myaccount/licenses). You'll need the "Server license key",
 NOT the "Offline development license key" since the Machine ID changes unpredictably in CI/CD Docker environment.
 
-Once you have the key, edit the project in the admin and add the build argument
-`offlinekey` with the value of the license key itself.
-
-> Note: the name of the build argument can be anything, but you need to correctly refer to it in your `Dockerfile.`
-
-Then, in your `Dockerfile`, you'll fetch the license key from the build argument into an environment variable:
-```dockerfile
-ARG offlinekey
-ENV VAADIN_OFFLINE_KEY=$offlinekey
-```
-To test, build your app via
-```bash
-$ docker build -t test/xyz:latest --build-arg offlinekey=the_license_key .
-```
-
-Find the working `Dockerfile` example in the [vaadinplus](https://github.com/anezthes/vaadinplus) project.
+Once you have the key, edit the project in the admin and add the build-time environment variable
+`VAADIN_OFFLINE_KEY`, with the license key as its value. The build sees it as an environment variable, as
+Vaadin's license check expects, and it lands in no image. Never put it in the repo's own `.env`: anyone who
+can read the repo could read the key.
 
 ## Memory limit
 
 Pay attention to the runtime memory: it is the hard limit on how much memory the container may use. If the JVM
 asks for more, it will be hard-killed by the Linux OOM-killer, without any warning or any log message (only host
-OS dmesg will log this). Make sure to have your Dockerfile run Java with the `-Xmx???m` VM argument; that way the
+OS dmesg will log this). Make sure your `Procfile` runs Java with the `-Xmx???m` VM argument; that way the
 app will crash with OutOfMemoryException which should be visible in the logs. The `-Xmx` value should be a bit
 lower value than the hard limit, to give a bit of room for JVM itself.
 
