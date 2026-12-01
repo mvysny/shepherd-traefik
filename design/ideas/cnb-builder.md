@@ -25,11 +25,11 @@ were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the o
 - **`pack` from outside Ubuntu's archive: gone** with it.
 - **The cache's name: ours.** `cache-<id>` holds both the build cache and the launch cache, which
   the exporter needs on Docker 29 (`R_cnb_lifecycle`).
-- **The repo files: not a translation, a rewrite for Gradle.** Heroku's CNB JVM buildpacks read a
-  short list of variables by name and nothing else (`R_cnb_lifecycle`). Maven's `.env` settings
-  carry over. `GRADLE_TASK` is one task, default `stage`, so a Vaadin Gradle app's production mode
-  has to come from its own build file, a change in every such repo. herokuish's classic buildpacks
-  hand the build every variable but a few.
+- **The repo files: Maven carries over, Gradle wants a `stage` task.** Heroku's CNB JVM buildpacks
+  read a short list of variables by name and nothing else (`R_cnb_lifecycle`). Maven's `.env`
+  settings carry over. `GRADLE_TASK` is one task, so a Vaadin Gradle app keys `productionMode` on
+  a grouped `stage` task in its build file instead; that builds for production under herokuish
+  too, with no `.env` (`R_vaadin_builds`), so a repo written so is ready for either builder.
 - **Build-time secrets: no route yet.** The admin's build-time variables exist for the Vaadin
   licence key (`D_buildpack`), and no variable outside a buildpack's list reaches Maven or Gradle.
   For Maven, `MAVEN_CUSTOM_OPTS` could carry `-Dvaadin.proKey` **[unverified]**; for both, a file
@@ -44,12 +44,10 @@ were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the o
 
 ## Open
 
-- `Q_cnb_gradle`: what does a Vaadin Gradle repo add for production mode under `heroku/gradle`: a
-  `stage` task, and `productionMode` keyed on it **[unverified]**?
 - `Q_cnb_secret`: how does the licence key reach a CNB build: the mounted `~/.vaadin/proKey`, tried
   on a project with a Pro component?
-- `Q_cnb_when`: is the shared JDK worth the Gradle rewrite now, or does CNB wait for a trigger:
-  herokuish unmaintained, Heroku retiring its classic buildpacks, or the disk?
+- `Q_cnb_when`: what would trigger the move: herokuish unmaintained, Heroku retiring its classic
+  buildpacks, or the disk?
 
 ## Where this graduates to
 

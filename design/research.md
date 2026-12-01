@@ -281,6 +281,19 @@ for consistency; a marker already says where a claim came from, so the prose doe
   **[verified 2026-11-19, Vaadin 25.3.0]**
 - Under a 256 MB limit with `-Xmx200m`, both apps idled at about 140 MiB. **[verified 2026-11-19,
   Vaadin 25.2.8 and 25.3.0]**
+- The Vaadin Gradle plugin takes `productionMode` from the build file's `vaadin {}` block, and
+  turns it on by itself for `bootJar` and `bootBuildImage`. **[docs — Vaadin 25.3, Gradle
+  configuration]**
+- With `vaadin { productionMode = gradle.startParameter.taskNames.contains("stage") }` and a
+  `stage` task depending on `installDist`, a dry run of `stage` lists `vaadinBuildFrontend` and one
+  of `installDist` does not, so a developer's own build stays a development build. **[verified
+  2026-12-01, Vaadin 25.2.8, Gradle 9.7.1]**
+- So set up, karibu-helloworld-application built for production with no `.env` at all under both
+  builders: herokuish's Gradle buildpack ran `./gradlew stage`, `heroku/gradle` ran
+  `./gradlew stage -x check`, and each app logged "Vaadin production mode is on", at 183 and
+  168 MiB. **[verified 2026-12-01, Vaadin 25.2.8, gradle v51, heroku/gradle 7.0.19]**
+- Those production builds peaked at 3011 MB under herokuish and 2846 MB under CNB, on warm caches
+  and a 3 GB cap. **[verified 2026-12-01, Vaadin 25.2.8]**
 
 ## R_memory_cap — A build under `docker run --memory`
 
@@ -403,6 +416,14 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - `heroku/gradle` reads `GRADLE_TASK` from the env dir but hands it to `./gradlew` as one argument:
   `clean installDist -Pvaadin.productionMode` failed as "Task … not found". **[verified 2026-12-01,
   heroku/gradle 7.0.19]**
+- `heroku/gradle` runs `GRADLE_TASK` if set; else `stage` if `./gradlew --quiet tasks` lists one;
+  else `build`, `installDist` or `shadowJar` for Spring Boot, Quarkus, Ratpack or Micronaut, read
+  off the dependency report; else it fails
+  ([`main.rs`](https://github.com/heroku/buildpacks-jvm/blob/main/buildpacks/gradle/src/main.rs)).
+  **[src]**
+- `gradlew tasks` without `--all` lists only tasks with a group, so a `stage` task without one
+  failed the build: "your project does not contain a 'stage' task". With `group = "build"` it ran.
+  **[verified 2026-12-01, heroku/gradle 7.0.19]**
 - `GRADLE_TASK` is the one variable `heroku/gradle` documents, its default task `stage`; `heroku/maven`
   documents `MAVEN_SETTINGS_PATH`, `MAVEN_SETTINGS_URL`, `MAVEN_CUSTOM_OPTS`, `MAVEN_CUSTOM_GOALS`
   and `MAVEN_JAVA_OPTS`. **[docs — the buildpacks' READMEs in heroku/buildpacks-jvm, 2026-12-01]**

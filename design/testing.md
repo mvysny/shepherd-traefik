@@ -110,3 +110,7 @@ recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_ru
   karibu's production-mode flag did not, so karibu built in development mode.
 - **It does not prove**: a run under Jenkins, the cache volume's purge, a build-time secret under
   CNB, or anything about arm64.
+- **2026-12-01, the `stage` recipe**: karibu-helloworld-application with a grouped `stage` task
+  and `productionMode` keyed on it, its `.env` deleted, built for production under herokuish with
+  the slug and under CNB (`R_vaadin_builds`). It needed `group = "build"` for `heroku/gradle`
+  (`R_cnb_lifecycle`); herokuish took it without.
