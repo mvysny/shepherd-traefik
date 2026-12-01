@@ -104,7 +104,7 @@ services:
       - /etc/shepherd:/etc/shepherd
       # So that Shepherd can issue docker commands
       - /var/run/docker.sock:/var/run/docker.sock
-      # so that Jenkins can run the `docker` binary and build docker images using the docker-buildx extension.
+      # The host's own docker CLI, so that the admin's always matches the daemon (D_java_admin).
       # see https://mvysny.github.io/docker-in-docker/
       - /usr/bin/docker:/usr/bin/docker
     networks:

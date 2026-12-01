@@ -292,6 +292,13 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
   code. The testbed is the one box that gets other values (`D_admin_login`, `D_wildcard_cert`). Not
   yet so: the installer writes `hostDNS` as `mydomain.me` and neither Google field, `Config`
   defaults `hostDNS` to `v-herd.app`, and the admin's address is a literal in `UserRegistry`.
+- **It runs in a container, `int_shepherd` on `admin.int`, from an image the box builds** (the
+  owner, 2026-12-01). No image is published: the dev box builds `shepherd-web` and `shepherd-cli`
+  in production mode, they are copied to the box, and the box builds the image on a freshly pulled
+  JRE base and recreates `int_shepherd`, so a redeploy is also how the admin's JDK gets patched. It
+  drives Docker with the host's own `docker` binary, mounted in, so its CLI always matches the
+  daemon. Not yet so: the `Dockerfile` runs Gradle inside the build, and `docker-compose.yaml` runs
+  `mvysny/shepherd-java:latest` from Docker Hub.
 
 **It already exists, and it is the only road that meets the requirement whole**: every road below
 either writes a browser UI with sign-in and ownership from scratch or goes without one. **It is a
@@ -303,6 +310,13 @@ admin creates runs `shepherd-build` from `shepherdHome`, and `shepherd-build` en
 library stops being published** for the same reason: its scope is one box, and reuse by anybody
 else is doubtful. **One deployment needs no configuration surface**: a knob nobody turns is a code
 path nobody drills, so a value becomes configurable only when someone else wants to run the box.
+
+**In a container, the admin is wired like the rest of the box**: Traefik routes it by its labels,
+as it routes every app, and serves it https under the same wildcard; it reaches Jenkins as
+`jenkins:8080` on `admin.int`, with no port published; the build step calls it back with
+`docker exec int_shepherd shepherd-cli restart`; and the host carries nothing but Docker, so
+`install` and `uninstall` stay as they are. Isolation plays no part: the admin is trusted, and the
+Docker socket makes it root on the box wherever it runs.
 
 Why not CLI only, over SSH, which shepherd2-dokku chose until 2026-11-18 when the requirement had
 been relaxed so that the JVM could go: a Vaadiner has nothing to log in to, and every user needs a
@@ -324,10 +338,24 @@ of its own, consumed from Maven Central: two repos describing one box, a release
 change and its first use, and the naming contract mirrored across a repo boundary. Why not ask for
 the deployment's values at install: the answer would be the same every time, and the testbed
 installs unattended. Why not literals in the code: the testbed runs the same build with other
-values, and the box's own `config.json` is where the operator looks for them.
+values, and the box's own `config.json` is where the operator looks for them. Why not run it on the
+host, as a systemd unit on Ubuntu's JRE, as shepherd2-dokku decided (its `design/decisions.md` →
+*Why does the admin run on the host rather than as a Dokku app?*): unattended-upgrades would patch
+the JRE and `shepherd-cli` would be on the operator's PATH, but the web admin is the control
+surface and the redeploy pulls a patched JRE anyway, while the host costs a second way for Traefik
+to route (a file-provider route to the host gateway), Jenkins published on a host port, a new road
+for the build step's call back, and a unit, a user, a JRE and a folder more for `install` and
+`uninstall` to keep symmetric. Why not keep publishing the image to Docker Hub: the library's
+reason again, one deployment and a release between every change and its first use. Why not a
+Docker client of the admin's own, docker-java over the socket or a CLI inside the image: a library
+can fall below the daemon's minimum API version after an apt upgrade of `docker.io`, as Traefik's
+built-in client did (`docker-compose.yaml` needs Traefik 3.6+), while the mounted binary moves with
+the daemon; Ubuntu packages no CLI apart from the daemon; and Jenkins mounts the same binary for
+`shepherd-build` regardless. The mounted binary runs in any current base image: Ubuntu 26.04's,
+from docker.io 29.1.3, needs glibc 2.34 at most (read on the dev box, 2026-12-01).
 
-The cost. **A JVM runs on the box**, the admin's, beside Jenkins'; whether it runs in a container,
-as today, or on the host is open. **The admin holds root over every app**: it drives Docker through
+The cost. **A JVM runs on the box**, the admin's, beside Jenkins'. **Its JDK is as fresh as the
+last redeploy**: nothing else pulls the base image. **The admin holds root over every app**: it drives Docker through
 its socket, so its sign-in is the box's real security perimeter (`D_single_operator`,
 `D_admin_login`). **The Vaadin app is ours to keep up**: Vaadin, Kotlin and every other dependency
 move, and nobody else upgrades them. **A fix v1 also needs is made twice** until v-herd.eu retires,

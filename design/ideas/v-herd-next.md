@@ -23,6 +23,14 @@ once its projects have moved; nothing migrates from its install.
   on its own `<id>.shepherd` network, Traefik labels; it starts the app with `PORT=8080`. **Check
   before believing it**: that the admin passes no command of its own to `docker run`, so the
   image's `/start web` runs, and that `PORT` is all the port contract needs.
+- **The admin's redeploy**, a script in this repo run on the dev box (`D_java_admin`): it builds
+  `shepherd-web` and `shepherd-cli` with `-Pvaadin.productionMode`, stamped with `git describe` for
+  the admin's footer, copies them to the box, and there runs `docker compose build --pull shepherd
+  && docker compose up -d shepherd`, which recreates `int_shepherd` alone; compose's `build:`
+  replaces `image: mvysny/shepherd-java:latest`. With no new build it rebuilds from what is already
+  on the box, so a JDK-only refresh is the same command, and the weekly cron could run it. The
+  `Dockerfile` keeps only its runtime stage, on a JRE base. Open: the image's local name, and
+  whether `install` expects the build on the box or ends by calling the redeploy.
 - **Traefik** routes `https://<id>.v-herd.app` and issues the wildcard itself over Cloudflare
   DNS-01 (`D_wildcard_cert`).
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and has an
@@ -36,6 +44,7 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 
 - **the installer, with no hand steps**: Jenkins configured as code and hidden, the fixed values
   written into `config.json`, an http mode for the testbed;
+- **the admin built on the box** by its redeploy script, since no image of it is published any more;
 - **the build step**, herokuish under `docker run` (*The design still to build*), with the buildpack
   field in the admin;
 - **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with them;
@@ -53,8 +62,10 @@ clones; `private-repo-credentials.md`); Postgres as a container on the project's
 build-failure mail (`build-failure-notifications.md`).
 
 What becomes dead weight in v2, from `herokuish-builds.md`: `--cache-from`/`--cache-to type=local`,
-the containerd snapshotter the installer enables for it, and `shepherd-clearcache`'s wipe of
-`/var/cache/shepherd/docker`. Housekeeping becomes pruning the `cache-<id>` volumes, per project,
+the containerd snapshotter the installer enables for it, `shepherd-clearcache`'s wipe of
+`/var/cache/shepherd/docker`, and Jenkins' mounts of `docker-buildx` and that cache folder: the build
+step needs only `docker run` and `docker commit`. The host keeps the `docker-buildx` package if the
+admin's image build on the box needs it **[unverified]**. Housekeeping becomes pruning the `cache-<id>` volumes, per project,
 and nothing garbage-collects a volume, so the weekly purge changes shape rather than going away.
 Build args become config vars in the env dir. The model's `BuildSpec.dockerFile` and `buildArgs`
 go.
@@ -124,9 +135,6 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
 - `Q_descriptor`: the descriptor stays (`D_docker_traefik`). shepherd2-dokku blamed a descriptor plus
   converger for drift that "killed both predecessors"; with shepherd-java as the only edit path, how
   real was that drift on v1 and v2? Worth a look before the admin grows fields.
-- `Q_admin_where`: the admin in a container, as v2 runs it, or on the host, as shepherd2-dokku
-  decided (its `design/decisions.md` → *Why does the admin run on the host rather than as a Dokku
-  app?*)? The container needs the Docker socket mounted; the host needs a JRE and a unit file.
 - `Q_traefik_reattach`: v2's 502s after a compose recreate of Traefik. Never recreate it, or run it
   on the host network **[unverified]**?
 - `Q_jenkins_updates`: Jenkins and its plugins ask for updates almost weekly, which is tedious by

@@ -46,7 +46,7 @@ v-herd-next there is more to upgrade than apt reaches.
   them, or turn it off and make the script the only path?
 - **`Q_needrestart`**: Ubuntu's `needrestart` restarts services whose libraries changed. Does it
   restart `docker.service` or `containerd`, which its default configuration may exclude
-  **[unverified]**? If the admin runs on the host (`Q_admin_where`), its unit is in reach too.
+  **[unverified]**?
 - **`Q_live_restore`**: turn on `live-restore` in the installer's `daemon.json`, so a daemon upgrade
   leaves the apps running (`R_processes`: verified on a daemon restart)? Whether a build container,
   attached to Jenkins' shell through `docker start -a`, survives it too is unknown.

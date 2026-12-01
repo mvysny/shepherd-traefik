@@ -104,7 +104,7 @@ all is the thing to check before writing a middleware for it; if it doesn't, hal
 |---|---|---|---|---|
 | `F_app_logs` | Per-app runtime logs | the web admin and `shepherd-cli logs`, from `docker logs` | unchanged | ✅ |
 | `F_app_stats` | Per-app CPU and memory | the web admin and `shepherd-cli metrics` / `stats`, from `docker stats` | unchanged | ✅ |
-| `F_admin_iface` | Create, build, restart, inspect | the web admin and `shepherd-cli`, over `ShepherdClient` | unchanged; where the admin runs is `Q_admin_where` | ✅ |
+| `F_admin_iface` | Create, build, restart, inspect | the web admin and `shepherd-cli`, over `ShepherdClient` | unchanged; still the `int_shepherd` container, its image now built on the box (`D_java_admin`) | ✅ |
 | `F_web_admin` | A browser UI | `shepherd-web` at `admin.<domain>` | unchanged | ✅ |
 | `F_multi_user` ⁿᵉʷ | Each user sees and edits only their own projects; an admin sees all | `UserRoles.USER` / `ADMIN`; the list filters on `canEdit` | unchanged | ✅ |
 | `F_user_login` ⁿᵉʷ | Google sign-in held to one domain, and passwords | `googleSSOClientId`, `ssoOnlyAllowEmailsEndingWith`; `webadmin-users.json`; **an empty registry seeds `mavi@vaadin.com` with the password `admin`, production included** | the seeded admin gets a random password in a root-only file (`D_admin_login`) | 🔧 |
@@ -140,12 +140,14 @@ Say so if any of these is wrong:
   cache export only (`v-herd-next.md`).
 - **`shepherd-java-api` on Maven Central and the Kubernetes backend**: decided when the admin moved
   in (`AGENTS.md`).
+- **`mvysny/shepherd-java` on Docker Hub**: decided, the box builds the admin's image
+  (`D_java_admin`).
 
 ## Open questions
 
 The build ones are `v-herd-next.md`'s (`Q_builder`, `Q_build_memory`, `Q_buildpack_select`,
-`Q_build_settings`, `Q_purge_cache`, `Q_dockerfile_escape`), and so are `Q_admin_where` and
-`Q_traefik_reattach`. Added here:
+`Q_build_settings`, `Q_purge_cache`, `Q_dockerfile_escape`), and so is `Q_traefik_reattach`.
+Added here:
 
 - **`Q_custom_https`**: is https on custom domains needed at go-live? `v-herd-next.md` lists it as
   something v-herd-next must add; on v-herd.eu two projects use custom domains, and the cutover plan

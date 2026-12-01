@@ -30,7 +30,9 @@ which was written for Dokku and its Ruby CLI; only the order and the kinds of ch
   `docker-compose.yaml` runs `mvysny/shepherd-java:latest` from Docker Hub, which is not this
   working tree. Build the image on the dev box and `docker save | testbed ssh 'sudo docker load'`,
   as a `push` option, or let the VM build it from a pushed tree? Whichever, the admin under test is
-  the working tree's.
+  the working tree's. Once the admin's redeploy exists (`v-herd-next.md`), it is the answer: aimed
+  at the VM, it copies the working tree's build in and the VM builds the image, as the real box
+  does (`D_java_admin`).
 
 ## 1. v2 end to end, as it stands (next)
 

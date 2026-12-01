@@ -20,8 +20,9 @@ One Ubuntu 26.04 machine (`D_host_os`) running Docker, with Shepherd's scripts i
 - **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`); one executor, so one
   build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
   no Traefik route.
-- **`int_shepherd`**: the admin, serving the web admin on 8080 behind Traefik at
-  `admin.v-herd.app`, with the CLI inside (`D_java_admin`). It holds the Docker socket.
+- **`int_shepherd`**: the admin, from an image the box builds itself, serving the web admin on 8080
+  behind Traefik at `admin.v-herd.app`, with the CLI inside (`D_java_admin`). It holds the Docker
+  socket.
 - **`admin.int`**: the network of the three admin containers; no app ever joins it
   (`D_network_per_project`).
 - Per project `<id>`: the descriptor `/etc/shepherd/java/projects/<id>.json`, the source of truth;
