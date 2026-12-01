@@ -623,6 +623,41 @@ a plain-http entrypoint, and an HTTP/1.1 client and backend in stdlib Python.
 - Only `--preserve-env=LIST` passes anything through sudo-rs: its `sudo --help` lists
   `--preserve-env=list` and no other form. **[docs — `sudo --help` on sudo-rs 0.2.13]**
 
+## R_jenkins_image — The official Jenkins image and its plugin list
+
+- `jenkins/jenkins:lts` and `:latest` are the newest LTS and weekly releases; `lts-jdk21` runs the
+  LTS on JDK 21. **[docs — jenkinsci/docker README, 2026-12-01]**
+- The image carries `jenkins-plugin-cli`, the plugin installation manager. Its documented use is a
+  Dockerfile on the image that copies a `plugins.txt` to `/usr/share/jenkins/ref/plugins.txt` and
+  runs `jenkins-plugin-cli -f` on it. **[docs — jenkinsci/docker README, 2026-12-01]**
+- `plugins.txt` holds one plugin per line, `<artifactId>` or `<artifactId>:<version>`, the version
+  also `latest`; a line from `#` on is a comment. A YAML form exists too. **[docs —
+  plugin-installation-manager-tool README, 2026-12-01]**
+- With no version the tool takes the latest, from the update center specific to the core in the
+  image's war when one exists, else from `updates.jenkins.io`. **[docs —
+  plugin-installation-manager-tool README, 2026-12-01]**
+- Whether that skips a plugin version needing a newer core than the image's, or fails the build,
+  the README doesn't say. **[unverified]**
+- It resolves each plugin's dependencies itself, at their latest versions unless `--latest=false`.
+  **[docs — plugin-installation-manager-tool README, 2026-12-01]**
+- It downloads into `/usr/share/jenkins/ref/plugins`, which it deletes and recreates on every run.
+  **[docs — plugin-installation-manager-tool README, 2026-12-01]**
+- At start the container copies what `/usr/share/jenkins/ref` holds into `JENKINS_HOME`, overwriting
+  no file already there unless the reference file is named `<name>.override`. **[docs —
+  jenkinsci/docker README, 2026-12-01]**
+- A plugin is the exception: the image's replaces the one in `JENKINS_HOME` when it is newer and
+  nobody upgraded that plugin from Jenkins' UI, which a marker file records; `PLUGINS_FORCE_UPGRADE=true`
+  replaces it even then. **[docs — jenkinsci/docker README, 2026-12-01]**
+- A plugin left in `JENKINS_HOME` after it leaves the image stays there, loaded and never upgraded
+  again: neither README mentions removing one. **[unverified]**
+- The image's README recommends Jenkins Configuration as Code for configuring Jenkins, and names no
+  way to skip the setup wizard; `-Djenkins.install.runSetupWizard=false` is the usual one.
+  **[unverified]**
+- Neither README says whether an image is published only with a Jenkins release, or also when its
+  Debian base or its JDK moves. **[unverified]**
+- The git plugin clones with the command-line `git` unless told to use JGit, so the TLS client that
+  fetches a registered repo is git's libcurl, not Jenkins' JDK. **[unverified]**
+
 ## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
 
 - Checked against Dokku v0.38.27, released 2026-08-12 and the current release on 2026-09-09, with

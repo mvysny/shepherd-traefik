@@ -2,11 +2,11 @@
 
 Opened 2026-11-19 in the owner's v-herd repo, moved here on 2026-12-01 together with
 `herokuish-builds.md`, its older twin from 2026-09-11. **What is decided has graduated**: the
-platform's shape (`D_docker_traefik`), buildpack builds under herokuish alone, 3 GB each, with
-their settings in the repo's `.env` (`D_buildpack`; CNB is `cnb-builder.md`), the admin and its fixed
-deployment (`D_java_admin` and the entries after it). This note keeps the design still to be built,
-the trial, and what is open. The box is a new Hetzner VM for v-herd.app: x86-64, 16 vCPU, 30 GB
-RAM, Ubuntu 26.04.1, the testbed's release and architecture (read 2026-12-01). v2's box is deleted
+platform's shape and how Jenkins stays current (`D_docker_traefik`), buildpack builds under
+herokuish alone, 3 GB each, with their settings in the repo's `.env` (`D_buildpack`; CNB is
+`cnb-builder.md`), the admin and its fixed deployment (`D_java_admin` and the entries after it).
+This note keeps the design still to be built, the trial, and what is open. The box is a new
+Hetzner VM for v-herd.app: x86-64, 16 vCPU, 30 GB RAM, Ubuntu 26.04.1, the testbed's release and architecture (read 2026-12-01). v2's box is deleted
 once its projects have moved; nothing migrates from its install.
 
 ## The design still to build
@@ -15,6 +15,17 @@ once its projects have moved; nothing migrates from its install.
   change; one executor is the box's one-build-at-a-time, its console log and history (with the git
   SHA) are the build log, its credentials are the private-repo story. Set up by the installer,
   not by a first-run wizard in a browser.
+- **Jenkins' image, built on the box** like the admin's (`D_docker_traefik`, `R_jenkins_image`):
+  `installer/jenkins/Dockerfile` on upstream's `jenkins/jenkins:lts-jdk21`, its plugins installed
+  by the image's own `jenkins-plugin-cli` from `installer/jenkins/plugins.txt`, configured as code
+  (JCasC), no setup wizard. `plugins.txt` names plugins without versions, so every rebuild takes the
+  newest of each, with their dependencies; the weekly upgrade rebuilds it (`safe-box-upgrade.md`).
+  **The plugin set** is what `SimpleJenkinsClient.getJobXml` names, plus JCasC, one line each with a
+  comment saying who needs it: `git` (the job's SCM and its poll), `timestamper` and `build-timeout`
+  (the job's wrappers), `mailer` (the job's publisher, until `build-failure-notifications.md`
+  decides), `configuration-as-code`. Everything else the wizard suggests (Pipeline, Folders, LDAP,
+  Matrix Auth and the rest) is never installed; Jenkins' own user database and the CSRF crumb the
+  admin uses are core.
 - **The build step** (prototype: `v-herd-next/nx-build`, *The trial*): the checkout and the
   project's build-time config vars go into a `gliderlabs/herokuish` container as one tar stream;
   the cache is the volume `cache-<id>`, named on our command line; memory and CPU are capped on
@@ -30,9 +41,11 @@ once its projects have moved; nothing migrates from its install.
   the admin's footer, copies them to the box, and there runs `docker compose build --pull shepherd
   && docker compose up -d shepherd`, which recreates `int_shepherd` alone; compose's `build:`
   replaces `image: mvysny/shepherd-java:latest`. With no new build it rebuilds from what is already
-  on the box, so a JDK-only refresh is the same command, and the weekly cron could run it. The
+  on the box, so a JDK-only refresh is the same command, and the weekly upgrade runs it. The
   `Dockerfile` keeps only its runtime stage, on a JRE base. Open: the image's local name, and
-  whether `install` expects the build on the box or ends by calling the redeploy.
+  Jenkins' with it, neither under `shepherd/`, where a project called `jenkins` would collide with
+  the naming contract; and whether `install` expects the build on the box or ends by calling the
+  redeploy.
 - **Traefik** routes `https://<id>.v-herd.app` from the host's network, joining no app's
   (`D_network_per_project`), with no API (`D_hosting_firewall`), and issues the wildcard itself over
   Cloudflare DNS-01 (`D_wildcard_cert`).
@@ -48,8 +61,8 @@ What the owner's nine apps on v2's 5678912.xyz need, and so what v-herd-next mus
 install on the v-herd.app box (the migration strategy of 2026-12-01, in the owner's v-herd repo). They
 use buildpack builds and `https://<id>.<domain>`, nothing else:
 
-- **the installer, with no hand steps**: Jenkins configured as code and hidden, the fixed values
-  written into `config.json`, an http mode for the testbed;
+- **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
+  and hidden, the fixed values written into `config.json`, an http mode for the testbed;
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
 - **the build step**, herokuish under `docker run`, picking the buildpack (*The design still to
   build*);
@@ -123,9 +136,3 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
 - `Q_descriptor`: the descriptor stays (`D_docker_traefik`). shepherd2-dokku blamed a descriptor plus
   converger for drift that "killed both predecessors"; with shepherd-java as the only edit path, how
   real was that drift on v1 and v2? Worth a look before the admin grows fields.
-- `Q_jenkins_updates`: Jenkins and its plugins ask for updates almost weekly, which is tedious by
-  hand (the owner, 2026-12-01). Hidden, it can stay un-updated, as on v2; or design an automatic
-  update. Later. One part doesn't wait for that: hidden covers inbound only, Jenkins clones whatever
-  URL a user registers, and Java4Shell (CVE-2026-114938, fixed in the JDK on 2026-11-17) is reachable
-  from a TLS client talking to an attacker's server, so the JDK under Jenkins gets patched even if
-  Jenkins itself stays put.

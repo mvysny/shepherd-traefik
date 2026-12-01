@@ -40,7 +40,11 @@ Six of v-herd.eu's projects build from private repos, on a company GitLab and on
      reference a credential its own owner registered: today any UUID is accepted.
 - **`Q_credential_kind`**: an SSH deploy key per repo (read-only, one repo each on GitHub, which is the
   scoping we want), a machine user's SSH key (one key, many repos), or an https token as a
-  username-password credential. Jenkins takes all three; the form should offer one.
+  username-password credential. Jenkins takes all three; the form should offer one. **A hole in
+  Jenkins takes every credential with it**, since it is root on the box and patched only as fast as
+  upstream publishes (`D_docker_traefik`): a deploy key leaks read access to one repo, a machine
+  user's key to all of its repos, and a token whatever its owner reaches. So never a colleague's
+  personal token, and the deploy key where the forge has one.
 - **SSH host keys**: Jenkins' git client checks the host key on an SSH clone, and its default
   strategy wants a `known_hosts` the container may not have **[unverified]**. The first private
   clone on the testbed will say.

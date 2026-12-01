@@ -8,12 +8,20 @@ more to upgrade than apt reaches.
 
 ## Agreed, 2026-12-01
 
-- **One script, the operator's, `shepherd-upgrade`** (the name is not settled):
+- **One script, `shepherd-upgrade`** (the name is not settled), **run by the weekly cron** and by
+  the operator at will, so that Jenkins and its plugins stay current with nobody at the keyboard
+  (the owner, 2026-12-01; `D_docker_traefik`):
   1. Jenkins' quiet-down, then a wait until no build runs.
   2. `apt full-upgrade`, without prompts; `docker.io` moves with it.
-  3. The admin plane's images, Traefik's and Jenkins' pinned tags, pulled; the admin redeployed on a
-     freshly pulled JRE (`D_java_admin`); `docker compose up -d`, which recreates what changed.
-     Traefik on the host's network loses nothing in a recreate (`D_network_per_project`).
+  3. The admin plane's images: Traefik's pinned tag pulled; `docker compose build --pull` rebuilds
+     Jenkins' image on upstream's `lts-jdk21` with the newest of each plugin in `plugins.txt`
+     (`v-herd-next.md`), and the admin's on a freshly pulled JRE (`D_java_admin`). A failed build
+     stops the script with nothing recreated. Then Jenkins is stopped and `jenkins_home/plugins`
+     emptied, so that its start copies in the image's plugins and only those; a plugin dropped from
+     the list would otherwise stay, never upgraded again (`R_jenkins_image`). Emptying it under a
+     running Jenkins would pull its loaded plugins from under it. Last, `docker compose up -d`, which
+     starts Jenkins and recreates what changed. Traefik on the host's network loses nothing in a
+     recreate (`D_network_per_project`).
   4. A reboot if `/var/run/reboot-required` exists (`Q_reboot`); without one, the quiet-down is
      cancelled.
   5. The doctor.
@@ -58,12 +66,17 @@ more to upgrade than apt reaches.
 ## Open
 
 - **`Q_reboot`**: reboot by itself when `/var/run/reboot-required` exists, or report it and leave the
-  reboot to the operator?
+  reboot to the operator? Under the weekly cron there is nobody to leave it to.
+- **`Q_upgrade_report`**: who hears of a cron run whose doctor fails, a plugin update that broke
+  Jenkins among them? Today nobody; mail is `build-failure-notifications.md`'s.
 - **`Q_rebuild_all`**: does the script offer to rebuild every app after a JDK fix, or is that a
   separate verb, or nothing?
 
 ## Testbed check, when it lands
 
 A box with two apps and a build running: the script waits for the build, upgrades, recreates
-Traefik and Jenkins, reboots if asked; every app answers again and the doctor passes. The doctor
+Traefik and Jenkins, reboots if asked; every app answers again and the doctor passes. Jenkins comes
+back with the plugins `plugins.txt` names and their dependencies, and none other: a plugin dropped
+from the list is gone. A plugin whose newest version needs a newer core than the image's shows
+whether `jenkins-plugin-cli` fails the build or picks an older version (`R_jenkins_image`). The doctor
 fails, naming the app, when one app's container is stopped by hand.

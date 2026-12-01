@@ -32,8 +32,8 @@ load-bearing. Everything runs on one machine by choice; there is no story for a 
 would do — scheduling, isolation, routing, staying up — come from Docker itself: none, a bridge
 network per app, labels read by Traefik, and the restart policy. **Jenkins does what the polled
 farm needs and nothing else does whole**: its one executor is one build at a time on the box, its
-job history is each build's log with the git SHA, its credentials reach private repos, and it has
-been reliable at no cost, hidden, running unpatched. **The per-project build cache, the one
+job history is each build's log with the git SHA, its credentials reach private repos, and on v2
+it has been reliable at no cost, hidden, running unpatched. **The per-project build cache, the one
 requirement no product met off the shelf, comes from herokuish**, which runs as well under plain
 Docker as inside a PaaS (`R_herokuish`). **Traefik needs no proxy file and no reload per app**,
 and its ACME client issues the wildcard certificate with nothing else installed.
@@ -67,9 +67,16 @@ The cost. **Everything between the tools is ours**: the installer, the build ste
 its backend, and their tests. **A redeploy stops the old container before it starts the new one**: accepted, not mitigated, since
 Shepherd hosts demos and an app down for up to an hour is fine (the owner, 2026-12-01). **The
 naming contract and the descriptor are ours to keep consistent with Docker.** **Jenkins and its
-plugins ask for updates almost weekly**; hidden, Jenkins can stay un-updated, and an automatic
-update is for later, but hidden covers inbound only: Jenkins clones whatever URL is registered.
-**Postgres is ours to run**, a container on the project's network that the admin starts, where a
+plugins move almost weekly, and the box follows them unattended** (the owner, 2026-12-01): Jenkins'
+image is built on the box from upstream's `lts-jdk21` and a list of plugin names with no versions,
+and the weekly upgrade rebuilds it on the newest of each (`R_jenkins_image`). A fix to the git,
+curl or JDK inside reaches the box when upstream publishes an image with it, and nothing patches
+them in between. Hidden covers inbound only: Jenkins fetches whatever repo is registered and holds
+the Docker socket, so a hole in it is root on the box and every secret there. Accepted for a box of
+demos. Why not take the socket from Jenkins, the build step asking the admin to run the build: the
+one isolation that makes a hole in Jenkins less than root, at the price of redesigning the build
+step. Not yet so: the installer runs `jenkins/jenkins:lts`, its plugins come from the first-run
+wizard, and there is no weekly upgrade. **Postgres is ours to run**, a container on the project's network that the admin starts, where a
 PaaS makes it a click.
 
 ## D_buildpack — Why are apps built by a buildpack from a `Procfile`, never from their own `Dockerfile`?
@@ -439,8 +446,8 @@ Tuile, reached over SSH: the cheapest to build, and the same key per user. Why n
 the third-party UI already on the box: Jenkins knows jobs, not projects, so it knows neither the
 descriptor, the container nor the runtime limits; its per-job permissions are a plugin the
 installer turns off;
-and it would have to face the internet, where it stays hidden so that its almost weekly updates can
-wait. Why not oauth2-proxy held to vaadin.com in front of something small, a read-only status page
+and it would have to face the internet, though a hole in it is root on the box (`D_docker_traefik`).
+Why not oauth2-proxy held to vaadin.com in front of something small, a read-only status page
 or a small web UI over the CLI: a gate without ownership, through which everyone could destroy
 every app; the status page answers "is everything up", not "let me register my project"; and the
 small web UI is a web UI written from scratch when one exists. Why not a PaaS's own UI, Dokploy's,
