@@ -9,7 +9,7 @@ set -e -o pipefail
 #
 # USAGE
 # -----
-#   cd /opt/shepherd-traefik && sudo ./install
+#   cd /opt/shepherd-traefik/installer && sudo ./install
 #
 # The CWD matters: the cron symlink and config.json's "shepherdHome" are both
 # derived from $(pwd), so run it from the checkout, not from elsewhere.
@@ -123,8 +123,7 @@ cat <<EOT >/etc/shepherd/java/config.json
     "password": "admin"
   },
   "hostDNS": "mydomain.me",
-  "shepherdHome": "$(pwd)",
-  "containerSystem": "traefik-docker"
+  "shepherdHome": "$(pwd)"
 }
 EOT
 # concurrentJenkinsBuilders is 1 on purpose: two parallel builders introduce Gradle

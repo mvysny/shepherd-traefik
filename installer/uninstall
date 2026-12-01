@@ -8,7 +8,7 @@ set -e -o pipefail
 #
 # USAGE
 # -----
-#   sudo /opt/shepherd-traefik/uninstall
+#   sudo /opt/shepherd-traefik/installer/uninstall
 #
 # Prompts twice for ENTER: once before killing containers, once before restarting
 # the docker daemon.

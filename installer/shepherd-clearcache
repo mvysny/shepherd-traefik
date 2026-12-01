@@ -9,11 +9,11 @@ set -e -o pipefail
 #
 # USAGE
 # -----
-#   /opt/shepherd-traefik/shepherd-clearcache      # manual purge, as root
+#   /opt/shepherd-traefik/installer/shepherd-clearcache      # manual purge, as root
 #
 # `install` registers it as a weekly cron job:
 #
-#   ln -s /opt/shepherd-traefik/shepherd-clearcache /etc/cron.weekly/
+#   ln -s /opt/shepherd-traefik/installer/shepherd-clearcache /etc/cron.weekly/
 #
 # KEEP IT WEEKLY
 # --------------

@@ -1,1 +1,16 @@
+# Gradle and Kotlin
+build
+.gradle
+.kotlin
+
+# Vaadin's generated frontend
+**/frontend/generated
+shepherd-web/vite.generated.ts
+**/node_modules
+
+# IDE metadata: IntelliJ IDEA, and Eclipse's files, which jdtls writes too
 .idea
+.project
+.classpath
+.settings/
+bin/

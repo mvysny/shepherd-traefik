@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# testbed — throwaway Shepherd boxes on the dev box: one libvirt VM, reset to a fresh Ubuntu 26.04 from
+# a snapshot in seconds, with the working tree's installer pushed in and run against it. Test boxes live
+# here and nowhere else.
+#
+# The VM, its pool and its domain keep the names shepherd2-dokku gave them: this reuses that archived
+# repo's VM, and libvirt cannot rename a domain that has snapshots.
+#
+# USAGE
+#   testbed/testbed image            fetch the Ubuntu 26.04 cloud image, verify it against Ubuntu's
+#                                    signed SHA256SUMS, and store it in the libvirt pool `shepherd2`
+#   testbed/testbed create           build the VM on that image and snapshot it as `fresh`
+#   testbed/testbed reset            revert the VM to `fresh` and boot it
+#   testbed/testbed push             copy the working tree's installer/ to /opt/shepherd-traefik in the VM
+#   testbed/testbed install          run the pushed installer, answering its prompts with ENTER
+#   testbed/testbed ssh [CMD...]     a shell, or one command, in the VM as `ubuntu` (sudo for root)
+#   testbed/testbed ip               print the VM's address
+#   testbed/testbed destroy          remove the VM, its snapshot and its disk; the image stays
+#
+# The usual run is `reset`, `push`, `install`, then checks over `ssh`. An app's vhost is reached with
+# `curl --resolve APP.shepherd2.test:80:$(testbed/testbed ip) http://APP.shepherd2.test/` — never an
+# /etc/hosts line, and never a `.app` name, which browsers force to https.
+#
+# ENVIRONMENT
+#   TESTBED_NAME       the VM's libvirt name. Default shepherd2-tb.
+#   TESTBED_CPUS       vCPUs. Default 4: a build is capped at 2, and apps run beside it.
+#   TESTBED_MEMORY_MB  RAM. Default 4096: one build's 2 GB, Jenkins, Traefik, the admin, and a
+#                      handful of 256 MB apps.
+#   TESTBED_DISK_GB    the disk's virtual size. Default 40; it is a qcow2 overlay on the image, so the
+#                      host pays only for what the VM writes.
+#   TESTBED_SSH_KEY    the public key the VM's `ubuntu` user accepts. Default ~/.ssh/id_ed25519.pub.
+#   TESTBED_DOMAIN     the http box's domain. Default shepherd2.test, a reserved TLD.
+#
+# PREREQUISITES
+#   libvirt, QEMU and virt-install from apt; the caller in group `libvirt`. A shell started before the
+#   group was granted lacks it, so the script re-runs itself under `sg libvirt` when it has to. The
+#   VM sits on libvirt's `default` NAT network and needs outbound access for apt and Docker Hub.
+#   `image` additionally needs curl, gpgv and Ubuntu's cloud-image keyring (the ubuntu-keyring
+#   package).
+set -euo pipefail
+
+readonly NAME="${TESTBED_NAME:-shepherd2-tb}"
+readonly CPUS="${TESTBED_CPUS:-4}"
+readonly MEMORY_MB="${TESTBED_MEMORY_MB:-4096}"
+readonly DISK_GB="${TESTBED_DISK_GB:-40}"
+readonly SSH_KEY="${TESTBED_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}"
+readonly DOMAIN="${TESTBED_DOMAIN:-shepherd2.test}"
+
+readonly POOL='shepherd2'
+readonly POOL_DIR="/var/lib/libvirt/images/$POOL"
+readonly IMAGE_VOL='ubuntu-26.04-cloudimg-amd64.img'
+readonly IMAGE_URL='https://cloud-images.ubuntu.com/releases/26.04/release'
+readonly IMAGE_FILE='ubuntu-26.04-server-cloudimg-amd64.img'
+readonly KEYRING='/usr/share/keyrings/ubuntu-cloudimage-keyring.gpg'
+readonly DISK_VOL="$NAME.qcow2"
+readonly SNAPSHOT='fresh'
+readonly REMOTE_DIR='/opt/shepherd-traefik'
+
+REPO_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+readonly REPO_DIR
+
+log() { printf '==> %s\n' "$*" >&2; }
+die() { printf 'testbed: %s\n' "$*" >&2; exit 1; }
+usage() { sed -n '2,/^# ENVIRONMENT$/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'; }
+
+virsh_() { virsh -q -c qemu:///system "$@"; }
+
+# A shell that predates the caller's `libvirt` membership cannot reach the daemon's socket. `sg` picks
+# the membership up from /etc/group without a new login; it runs its command through the login shell,
+# which may not be bash, hence the explicit `bash`.
+ensure_libvirt() {
+  virsh -c qemu:///system uri >/dev/null 2>&1 && return 0
+  if [[ -z "${TESTBED_UNDER_SG:-}" ]] &&
+     getent group libvirt | cut -d: -f4 | tr ',' '\n' | grep -qx "$(id -un)"; then
+    export TESTBED_UNDER_SG=1
+    exec sg libvirt -c "$(printf '%q ' bash "${BASH_SOURCE[0]}" "$@")"
+  fi
+  die "cannot reach libvirt at qemu:///system: is $(id -un) in group libvirt?"
+}
+
+vm_exists() { virsh_ dominfo "$NAME" >/dev/null 2>&1; }
+vm_running() { [[ "$(virsh_ domstate "$NAME" 2>/dev/null)" == 'running' ]]; }
+
+# The VM's address, from libvirt's DHCP leases for its MAC. A revert can bring a new lease, so the
+# newest one wins.
+vm_ip() {
+  local mac
+  mac="$(virsh_ domiflist "$NAME" | awk 'NR > 0 && $5 ~ /:/ { print $5; exit }')"
+  [[ -n "$mac" ]] || die "$NAME has no network interface"
+  virsh_ net-dhcp-leases default --mac "$mac" | sort -k1,2 | awk 'END { sub(/\/.*/, "", $5); print $5 }'
+}
+
+ssh_opts=(-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR
+          -o ConnectTimeout=5 -o BatchMode=yes)
+
+# The locale is pinned because ssh forwards the caller's LANG and LC_*, and the cloud image has only
+# C.UTF-8: anything else makes every perl run, apt's included, warn that setting the locale failed.
+# shellcheck disable=SC2029  # the caller's command line is meant for the VM's shell
+vm_ssh() {
+  local ip
+  ip="$(vm_ip)" || exit 1
+  [[ -n "$ip" ]] || die "$NAME has no DHCP lease yet; is it still booting?"
+  LANG=C.UTF-8 LC_ALL=C.UTF-8 ssh "${ssh_opts[@]}" "ubuntu@$ip" "$@"
+}
+
+# Waits until the VM answers ssh and cloud-init has finished, so nothing races its first-boot work.
+wait_for_ssh() {
+  local tries=0 ip=''
+  log "waiting for $NAME to answer ssh"
+  until ip="$(vm_ip 2>/dev/null)" && [[ -n "$ip" ]] &&
+        ssh "${ssh_opts[@]}" "ubuntu@$ip" true 2>/dev/null; do
+    (( ++tries <= 90 )) || die "$NAME did not answer ssh within 3 minutes"
+    sleep 2
+  done
+  ssh "${ssh_opts[@]}" "ubuntu@$ip" 'cloud-init status --wait >/dev/null' || true
+  log "$NAME is up at $ip"
+}
+
+cmd_image() {
+  local tmp sha
+  if ! virsh_ pool-info "$POOL" >/dev/null 2>&1; then
+    log "defining the libvirt pool $POOL at $POOL_DIR"
+    virsh_ pool-define-as "$POOL" dir --target "$POOL_DIR"
+    virsh_ pool-build "$POOL"
+    virsh_ pool-start "$POOL"
+    virsh_ pool-autostart "$POOL"
+  fi
+  if virsh_ vol-info --pool "$POOL" "$IMAGE_VOL" >/dev/null 2>&1; then
+    log "$POOL/$IMAGE_VOL is already there; delete it with virsh vol-delete to fetch it again"
+    return 0
+  fi
+  [[ -r "$KEYRING" ]] || die "missing $KEYRING (package ubuntu-keyring)"
+  tmp="$(mktemp -d)"
+  # A RETURN trap outlives its function and would fire again on the caller's return, so it clears
+  # itself.
+  trap 'rm -rf "$tmp"; trap - RETURN' RETURN
+  log "fetching $IMAGE_FILE and its signed checksums"
+  curl -fsSL -o "$tmp/SHA256SUMS" "$IMAGE_URL/SHA256SUMS"
+  curl -fsSL -o "$tmp/SHA256SUMS.gpg" "$IMAGE_URL/SHA256SUMS.gpg"
+  gpgv --keyring "$KEYRING" "$tmp/SHA256SUMS.gpg" "$tmp/SHA256SUMS" ||
+    die 'SHA256SUMS is not signed by the Ubuntu cloud-image key'
+  sha="$(awk -v f="*$IMAGE_FILE" '$2 == f { print $1 }' "$tmp/SHA256SUMS")"
+  [[ -n "$sha" ]] || die "$IMAGE_FILE is not listed in SHA256SUMS"
+  curl -fsSL -o "$tmp/$IMAGE_FILE" "$IMAGE_URL/$IMAGE_FILE"
+  echo "$sha  $tmp/$IMAGE_FILE" | sha256sum -c --quiet - || die "$IMAGE_FILE does not match SHA256SUMS"
+  log "storing it as $POOL/$IMAGE_VOL"
+  virsh_ vol-create-as "$POOL" "$IMAGE_VOL" "$(stat -c %s "$tmp/$IMAGE_FILE")" --format raw
+  virsh_ vol-upload --pool "$POOL" "$IMAGE_VOL" "$tmp/$IMAGE_FILE"
+  virsh_ pool-refresh "$POOL"
+  # Read it back through libvirt: the volume, not the download, is what every VM boots from.
+  [[ "$(virsh_ vol-download --pool "$POOL" "$IMAGE_VOL" /dev/stdout | sha256sum | cut -d' ' -f1)" == "$sha" ]] ||
+    die "$POOL/$IMAGE_VOL does not match SHA256SUMS after the upload"
+  log "verified"
+}
+
+cmd_create() {
+  local tmp
+  vm_exists && die "$NAME already exists; run destroy first, or reset"
+  virsh_ vol-info --pool "$POOL" "$IMAGE_VOL" >/dev/null 2>&1 || die "no $POOL/$IMAGE_VOL; run image first"
+  [[ -r "$SSH_KEY" ]] || die "cannot read $SSH_KEY (TESTBED_SSH_KEY)"
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"; trap - RETURN' RETURN
+  # Our own meta-data, because virt-install 5.1 writes an empty one, which cloud-init 26.2 rejects
+  # ("device /dev/sr0 with label=cidata not a valid seed") and then boots with no user-data at all.
+  cat > "$tmp/meta-data" <<EOF
+instance-id: $NAME-$(date +%s)
+local-hostname: $NAME
+EOF
+  # A resolvable `hostname -f`, hence the fqdn and the managed /etc/hosts.
+  cat > "$tmp/user-data" <<EOF
+#cloud-config
+hostname: $NAME
+fqdn: $NAME.$DOMAIN
+manage_etc_hosts: true
+ssh_authorized_keys:
+  - $(cat "$SSH_KEY")
+EOF
+  log "creating $POOL/$DISK_VOL, a ${DISK_GB} GB overlay on $IMAGE_VOL"
+  virsh_ vol-create-as "$POOL" "$DISK_VOL" "${DISK_GB}G" --format qcow2 \
+    --backing-vol "$IMAGE_VOL" --backing-vol-format qcow2
+  log "creating $NAME: $CPUS vCPU, $MEMORY_MB MB"
+  virt-install --connect qemu:///system --name "$NAME" --memory "$MEMORY_MB" --vcpus "$CPUS" \
+    --osinfo ubuntu-lts-latest --import --disk "vol=$POOL/$DISK_VOL,bus=virtio" \
+    --network network=default,model=virtio --graphics none --noautoconsole \
+    --cloud-init "user-data=$tmp/user-data,meta-data=$tmp/meta-data" >/dev/null
+  wait_for_ssh
+  log "shutting $NAME down for the $SNAPSHOT snapshot"
+  virsh_ shutdown "$NAME" >/dev/null
+  local tries=0
+  while vm_running; do
+    (( ++tries <= 60 )) || die "$NAME did not shut down within 2 minutes"
+    sleep 2
+  done
+  virsh_ snapshot-create-as "$NAME" "$SNAPSHOT" --description 'Ubuntu 26.04, cloud-init done' >/dev/null
+  log "snapshot $SNAPSHOT taken; run reset to boot it"
+}
+
+cmd_reset() {
+  vm_exists || die "$NAME does not exist; run create first"
+  if vm_running; then virsh_ destroy "$NAME" >/dev/null; fi
+  log "reverting $NAME to $SNAPSHOT"
+  virsh_ snapshot-revert "$NAME" "$SNAPSHOT"
+  virsh_ start "$NAME" >/dev/null
+  wait_for_ssh
+}
+
+cmd_push() {
+  log "pushing the working tree's installer/ to $REMOTE_DIR"
+  (cd "$REPO_DIR" && { git ls-files -z -- installer; git ls-files -z --others --exclude-standard -- installer; } |
+     tar --null -T - -czf -) |
+    vm_ssh "sudo rm -rf $REMOTE_DIR && sudo mkdir -p $REMOTE_DIR && sudo tar -xzf - -C $REMOTE_DIR"
+}
+
+# The installer asks for ENTER before each Docker restart, and apt asks to continue: `yes ''` answers
+# both. It derives its paths from the directory it runs in, hence the cd.
+cmd_install() {
+  log "running $REMOTE_DIR/installer/install"
+  vm_ssh "cd $REMOTE_DIR/installer && yes '' | sudo DEBIAN_FRONTEND=noninteractive ./install"
+}
+
+cmd_ssh() { vm_ssh "$@"; }
+
+cmd_ip() { vm_ip; }
+
+cmd_destroy() {
+  if vm_exists; then
+    if vm_running; then virsh_ destroy "$NAME" >/dev/null; fi
+    virsh_ undefine "$NAME" --snapshots-metadata >/dev/null
+    log "undefined $NAME"
+  fi
+  if virsh_ vol-info --pool "$POOL" "$DISK_VOL" >/dev/null 2>&1; then
+    virsh_ vol-delete --pool "$POOL" "$DISK_VOL" >/dev/null
+    log "deleted $POOL/$DISK_VOL"
+  fi
+}
+
+main() {
+  local cmd="${1:-}"
+  [[ -n "$cmd" ]] || { usage; exit 2; }
+  shift
+  case "$cmd" in
+    -h|--help) usage ;;
+    image|create|reset|push|install|ssh|ip|destroy)
+      ensure_libvirt "$cmd" "$@"
+      "cmd_$cmd" "$@" ;;
+    *) usage; exit 2 ;;
+  esac
+}
+
+main "$@"
