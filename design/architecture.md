@@ -61,7 +61,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
    env vars and calls `shepherd-build <id>` in the checkout.
 2. `shepherd-build` streams the checkout and the env vars into a build container from the pinned
    herokuish image, with `cache-<id>` mounted and the project's build memory and CPU as its limits;
-   the buildpack named for the project compiles it (`D_buildpack`).
+   the buildpack the repo names, or else the one the build step picks for its `pom.xml` or
+   `build.gradle`, compiles it; a repo with neither is refused (`D_buildpack`).
 3. The finished container is committed as `shepherd/<id>` with `/start web` as its command, and
    removed.
 4. `shepherd-build` asks the admin to restart the project; the admin stops and removes

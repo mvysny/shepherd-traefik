@@ -59,9 +59,10 @@ Once `shepherd-build` runs herokuish in `nx-build`'s shape (`v-herd-next.md`). T
 the trial used, now through Jenkins rather than by hand.
 
 - **Checks**: `cache-<id>` created on the first build, warm on the second; the build container's
-  `memory.max` and `cpu.max` as the project asks; the buildpack named, so a root `package.json`
-  doesn't build Node (`R_herokuish`); a canary build-time variable in neither the image's
-  configuration nor its files; `shepherd/<id>` running `/start web` on `PORT=8080`, reached through
+  `memory.max` and `cpu.max` as the project asks; the buildpack picked from `pom.xml` or
+  `build.gradle`, so a root `package.json` doesn't build Node, a repo's `.env` or `.buildpacks`
+  overriding the pick, and a repo with neither build file refused (`D_buildpack`); a canary
+  build-time variable in neither the image's configuration nor its files; `shepherd/<id>` running `/start web` on `PORT=8080`, reached through
   Traefik (`features-to-preserve.md` → `F_port_contract`); a runtime env var reaching the app
   (`F_runtime_env`).
 - **The timeout**: a build killed by Jenkins' 15-minute timeout leaves no `build-<id>` container
@@ -73,7 +74,7 @@ the trial used, now through Jenkins rather than by hand.
 
 Create, save and delete through `shepherd-cli`, then the same through the web admin. A save that
 changes only a runtime setting restarts the container and builds nothing; one that changes a
-build-time variable or the buildpack starts a build (`updateProject`). After delete: no container,
+build-time variable starts a build (`updateProject`). After delete: no container,
 no network, no Jenkins job, no `cache-<id>` volume. `deleteProject` today removes
 `/var/cache/shepherd/docker/<id>` instead, so this check fails until it learns the volume.
 

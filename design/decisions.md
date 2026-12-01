@@ -78,7 +78,10 @@ Every app is built by a buildpack (the owner, 2026-11-19), run by herokuish and 
 (the owner, 2026-12-01), in a container the build step starts and gives 3 GB of memory. The repo
 supplies its source, a `Procfile`, usually a `system.properties`, and in a `.env` whatever settings
 its buildpack reads, such as `GRADLE_TASK` or `MAVEN_CUSTOM_GOALS`; the admin has no field for
-them. The build's cache is a Docker volume the platform names for the project, `cache-<id>`, and
+them. **The build step chooses the buildpack** (the owner, 2026-12-01): the one the repo names, as
+`BUILDPACK_URL` in its `.env` or in a `.buildpacks`, and otherwise the Java buildpack for a
+`pom.xml` or the Gradle one for a `build.gradle` or `build.gradle.kts`, each pinned to a release
+tag in the build step itself. A repo with none of these is refused, never guessed. The build's cache is a Docker volume the platform names for the project, `cache-<id>`, and
 nothing in the repo can name another. A `Dockerfile` in the repo is never read, for any project.
 
 **A scheduled rebuild must not download the dependency tree again, and that cache must be the
@@ -131,7 +134,24 @@ later, not refused. Why not build settings as fields in the admin, named at regi
 contract would stay `Procfile` and `system.properties`, so another builder could take over without
 touching a repo, but every setting would be a field in the model, the form and the rebuild check,
 where `.env` costs the admin nothing. The admin keeps build-time variables for what a repo must not
-commit, the Vaadin licence key. Why not tune Node, the Gradle daemon and Kotlin's compiler daemon
+commit, the Vaadin licence key.
+
+**The buildpack is picked from the build file because herokuish's own detection builds Vaadin apps
+as Node**: it tries Node before Java and Gradle, Vaadin repos commit a root `package.json`, and
+the Node buildpack exits 0 without running Maven or Gradle (`R_herokuish`). Picking by `pom.xml` or
+`build.gradle` is that detection without Node, a few lines of the build step. It costs the typical
+repo no line, the admin no field, and keeps the versions in one place, so a bump of the Java or
+Gradle buildpack is one commit here, reaching each project at its next build. The build step
+passes its pick with `-e` only when the repo names nothing, since a `BUILDPACK_URL` in the
+environment makes herokuish ignore a `.buildpacks` (`R_herokuish`). A buildpack the repo names
+costs no privilege, since no buildpack can name the cache; what it adds is supply chain, so it is
+pinned with `#<ref>`, a third-party one to a commit SHA (`R_herokuish`). Why not a buildpack field in
+the admin, required at registration: a field in the model, the form and the rebuild check, filled
+in at every registration with what the build file already says. Why not `BUILDPACK_URL` in every
+repo's `.env`: a `.env` even in a repo with no settings, and every repo frozen on the version it
+named, with a bump a commit in each; an old buildpack may not know a JDK that `system.properties`
+asks for. Why not fall back to herokuish's detection when nothing matches: the guess is what
+builds nothing, green. Why not tune Node, the Gradle daemon and Kotlin's compiler daemon
 down to fit 2 GB: a measurement per kind of app and a knob in every recipe, to save 1 GB that a
 box running one build at a time reserves once (`D_quota`).
 
@@ -140,9 +160,9 @@ The cost. **Every hosted repo needs files it doesn't have**, colleagues' repos i
 (`R_vaadin_builds` has a Maven Vaadin Boot one). **Those files are herokuish's**: another builder
 reads others (Cloud Native Buildpacks a `project.toml`), so a move touches every repo or translates
 them. **Building from a `Dockerfile` is a dropped feature**, and build args go with it: a
-buildpack sees the project's config vars at build time instead. **The buildpack has to be named**:
-detection picks Node.js for a Vaadin repo with a root `package.json`, and builds nothing, green
-(`R_herokuish`). **A build takes 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
+buildpack sees the project's config vars at build time instead. **The build step carries a
+detection of its own**: two build files and two pinned versions are ours to keep current, and a
+repo that builds with neither Maven nor Gradle has to name its buildpack. **A build takes 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
 passed at 3 GB (`R_vaadin_builds`, `R_memory_cap`), and the box reserves it once, for its one
 build (`D_quota`). Not yet so: `Resources.defaultBuildResources` is 2048 MB and the installer's
 `maxProjectBuildResources` 2500. **Images are bigger**: each app carries its own JDK, 211 MB under

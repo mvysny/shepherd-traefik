@@ -18,7 +18,8 @@ once its projects have moved; nothing migrates from its install.
 - **The build step** (prototype: `v-herd-next/nx-build`, *The trial*): the checkout and the
   project's build-time config vars go into a `gliderlabs/herokuish` container as one tar stream;
   the cache is the volume `cache-<id>`, named on our command line; memory and CPU are capped on
-  the container; the result is `docker commit`ed as `shepherd/<id>` with `/start web` as its
+  the container; the buildpack is the repo's own, or picked from its `pom.xml` or `build.gradle`
+  (`D_buildpack`); the result is `docker commit`ed as `shepherd/<id>` with `/start web` as its
   command. It replaces `installer/shepherd-build`'s `docker build`.
 - **The admin** as in v2: the descriptor in `/etc/shepherd/java/projects/<id>.json`, the container
   on its own `<id>.shepherd` network, Traefik labels; it starts the app with `PORT=8080`. **Check
@@ -50,8 +51,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the installer, with no hand steps**: Jenkins configured as code and hidden, the fixed values
   written into `config.json`, an http mode for the testbed;
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
-- **the build step**, herokuish under `docker run` (*The design still to build*), with the
-  buildpack named as `Q_buildpack_select` settles;
+- **the build step**, herokuish under `docker run`, picking the buildpack (*The design still to
+  build*);
 - **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with them;
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
@@ -63,16 +64,18 @@ v-herd.eu's projects move.
 What it must add to v2: private repos (v2's `ClientFeatures` says unsupported, although Jenkins
 clones; `private-repo-credentials.md`); Postgres as a container on the project's network
 (`postgres-support.md`); https on custom domains (an HTTP-01 resolver beside the DNS-01 one);
-`ingressConfig`'s body size and timeouts as Traefik middlewares; build-failure mail (`build-failure-notifications.md`).
+`ingressConfig`'s body size and timeouts as Traefik middlewares; build-failure mail
+(`build-failure-notifications.md`).
 
 What becomes dead weight in v2, from `herokuish-builds.md`: `--cache-from`/`--cache-to type=local`,
 the containerd snapshotter the installer enables for it, `shepherd-clearcache`'s wipe of
 `/var/cache/shepherd/docker`, and Jenkins' mounts of `docker-buildx` and that cache folder: the build
 step needs only `docker run` and `docker commit`. Traefik on the host's network
 (`D_network_per_project`) adds to the list `shepherd-traefik-connect-networks`, the admin's
-`networkConnect` and `networkDisconnect` of Traefik, and Traefik's `admin.int` and published ports. The host keeps the `docker-buildx` package if the
-admin's image build on the box needs it **[unverified]**. Housekeeping becomes pruning the `cache-<id>` volumes, per project,
-and nothing garbage-collects a volume, so the weekly purge changes shape rather than going away.
+`networkConnect` and `networkDisconnect` of Traefik, and Traefik's `admin.int` and published ports.
+The host keeps the `docker-buildx` package if the admin's image build on the box needs it
+**[unverified]**. Housekeeping becomes pruning the `cache-<id>` volumes, per project, and nothing
+garbage-collects a volume, so the weekly purge changes shape rather than going away.
 Build args become config vars in the env dir. The model's `BuildSpec.dockerFile` and `buildArgs`
 go.
 
@@ -106,21 +109,13 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
   Vaadin's guidance commits, makes detection build a Node app that exits 0 without running Gradle: a
   green build of nothing. `BUILDPACK_URL` passed with `-e` wins over detection, as does a repo's
   `.buildpacks`; the env dir is never read for it, which is why the first round showed no fetch.
-  The repo keeps the last word through its `.env`. `Q_buildpack_select`.
+  The repo keeps the last word through its `.env`. Hence the build step's own pick (`D_buildpack`).
 - **Every app carries its own 211 MB JDK**, about 10 GB across 46 apps (`R_herokuish`): CNB's case
   (`cnb-builder.md`). v2's images are about 780 MB each, on `eclipse-temurin` layers they share.
 - `latest-24` moves with each release (`R_herokuish`): pin the image by digest.
 
 ## Open
 
-- `Q_buildpack_select`: the lean after the testbed was a buildpack field in the admin, required at
-  registration and passed with `-e`, pinned by tag (`…heroku-buildpack-java.git#v84`). **Reopened
-  2026-12-01**: with build settings in the repo's `.env` (`D_buildpack`), the buildpack can sit there
-  too, as `BUILDPACK_URL=…#v84`, or in `.buildpacks`; `.env` already wins over `-e`
-  (`R_herokuish`), and the admin loses its last build field. Then the build step refuses a build
-  where neither file names one, rather than fall back to detection and build Node, green. Proposed,
-  not decided. Either way a third-party buildpack is pinned by SHA: it costs no privilege, since it
-  cannot name the cache, and the delta is supply chain.
 - `Q_commit_or_slug`: `docker commit` of the build container, or `herokuish slug-export` plus an
   import step? Commit is one command and keeps the image name; a slug lets the runtime image be
   chosen, at the cost of more moving parts.

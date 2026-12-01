@@ -22,10 +22,11 @@ refused (`D_buildpack`). **For later.** Nothing here is decided.
   socket **[unverified]**, and the socket in the build container is the privilege `D_buildpack` took
   away. A registry on the box is a component more.
 - **`pack` is a binary from GitHub**, outside Ubuntu's archive. The `creator` route needs none.
-- **The repo files are herokuish's.** Build settings live in the repo's `.env`, the buildpack maybe
-  too (`Q_buildpack_select` in `v-herd-next.md`); CNB reads `project.toml` and its own variables. A
-  move touches every repo, or translates: `pack build` takes `--env-file` and `-b` (`R_pack`), so the
-  build step could pass the `.env` as build env and its `BUILDPACK_URL` as `-b` **[inferred]**. That
+- **The repo files are herokuish's.** Build settings live in the repo's `.env`, and a repo may name
+  its buildpack there or in `.buildpacks` (`D_buildpack`); CNB reads `project.toml` and its own
+  variables. A move touches every repo, or translates: `pack build` takes `--env-file` and `-b`
+  (`R_pack`), so the build step could pass the `.env` as build env and its `BUILDPACK_URL`, or its
+  own pick from `pom.xml` or `build.gradle`, as `-b` **[inferred]**. That
   works only if Heroku's CNB buildpacks read `GRADLE_TASK`, `MAVEN_CUSTOM_GOALS` and
   `MAVEN_CUSTOM_OPTS` as the classic ones do, which nobody has checked.
 - **The cache's name.** `pack` names its cache volume itself unless `--cache` says otherwise

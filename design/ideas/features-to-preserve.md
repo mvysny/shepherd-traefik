@@ -28,7 +28,7 @@ things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
 |---|---|---|---|---|
 | `F_poll_rebuild` | Rebuild on a schedule, not on push: we host repos we don't own | a Jenkins job per project, git trigger `H/5 * * * *` (`SimpleJenkinsClient.getJobXml`) | unchanged (`D_poll_scm`) | ✅ |
 | `F_build_dockerfile` | Build from the `Dockerfile` at the repo root | `shepherd-build` → `docker build` | never read (`D_buildpack`) | ✂️ decided |
-| `F_build_buildpack` ⁿᵉʷ | Build with a named buildpack from a `Procfile` and `system.properties` | — | the build step: herokuish under `docker run`, committed as `shepherd/<id>` (prototype `v-herd-next/nx-build`); build settings in the repo's `.env` (`D_buildpack`); the buildpack named per `Q_buildpack_select` | 🔧 |
+| `F_build_buildpack` ⁿᵉʷ | Build with a named buildpack from a `Procfile` and `system.properties` | — | the build step: herokuish under `docker run`, committed as `shepherd/<id>` (prototype `v-herd-next/nx-build`); build settings in the repo's `.env`; the buildpack the repo's own or picked from its `pom.xml` or `build.gradle` (`D_buildpack`) | 🔧 |
 | `F_build_mem_limit` | Cap build memory | `-m` on `docker build`, **which BuildKit ignores** (`R_buildkit_flags`): never applied | `docker run --memory --memory-swap` on the build container, 3 GB (`D_buildpack`) | 🔧 |
 | `F_build_cpu_limit` | Cap build CPU | `--cpu-quota` on `docker build`, ignored the same way | `docker run --cpus` | 🔧 |
 | `F_build_args` | Per-project build-time values: the Vaadin licence key must exist at build time | `build.buildArgs` → `--build-arg`, received by the repo's own `ARG`/`ENV` | build-time config vars, a file each in herokuish's env dir; the key arrives as `VAADIN_OFFLINE_KEY`, with no `Dockerfile` plumbing | 🔧 |
@@ -93,7 +93,7 @@ all is the thing to check before writing a middleware for it; if it doesn't, hal
 | `F_` | Feature | v2 today | v-herd-next | |
 |---|---|---|---|---|
 | `F_project_descriptor` ⁿᵉʷ | One JSON file per project is the source of truth | `/etc/shepherd/java/projects/<id>.json`; `shepherd-cli create` / `update` / `delete` | stays (`D_docker_traefik`, `Q_descriptor`) | ✅ |
-| `F_smart_update` ⁿᵉʷ | A save rebuilds only when a build input changed | `needsProjectRebuild` (build args, `Dockerfile`, build memory, repo, owner), else a restart when the run command changed, else nothing | the field list follows the model: `dockerFile` goes, the buildpack and build-time vars come | ✅ |
+| `F_smart_update` ⁿᵉʷ | A save rebuilds only when a build input changed | `needsProjectRebuild` (build args, `Dockerfile`, build memory, repo, owner), else a restart when the run command changed, else nothing | the field list follows the model: `dockerFile` goes, build-time vars come; no buildpack field (`D_buildpack`) | ✅ |
 | `F_memory_quota` ⁿᵉʷ | Refuse a project whose memory overflows the box | `memoryQuotaMb`: every project's runtime plus the largest builds, `concurrentJenkinsBuilders` of them (`validate()`, `D_quota`) | a Postgres container's memory joins the sum; the build figure is 3 GB (`D_buildpack`) | ✅ |
 | `F_reserved_ids` ⁿᵉʷ | Refuse ids that collide with the admin plane | `admin` and `*-admin` (`D_admin_namespace`) | unchanged | ✅ |
 | `F_project_owner` ⁿᵉʷ | Who owns a project | `owner` plus `additionalAdmins`, both may edit (`canEdit`) | unchanged | ✅ |
@@ -144,7 +144,7 @@ Say so if any of these is wrong:
 
 ## Open questions
 
-The build ones are `v-herd-next.md`'s (`Q_buildpack_select`, `Q_purge_cache`). Added here:
+The build one is `v-herd-next.md`'s `Q_purge_cache`. Added here:
 
 - **`Q_custom_https`**: is https on custom domains needed at go-live? `v-herd-next.md` lists it as
   something v-herd-next must add; on v-herd.eu two projects use custom domains, and the cutover plan
