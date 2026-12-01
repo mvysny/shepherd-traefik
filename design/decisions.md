@@ -490,7 +490,8 @@ every link to the app. Reserving costs one expression, paid once. **The wildcard
 covers the name** (`D_wildcard_cert`), so an admin surface needs no certificate work, only a name
 that is still free. **A prefix leaves room** for whatever admin surface comes next, where a list of
 names needs extending each time one is wanted, by which time it may be taken. **The suffix is a name
-v2 actually chose**, `jenkins-admin`.
+v2 actually chose**, `jenkins-admin`. **Neither form costs a rename**: no project on the two old boxes, 47
+on v-herd.eu and 9 on 5678912.xyz, has such an id (read 2026-12-01).
 
 Why not reserve nothing: a free namespace is a property of today, and the rule cannot be added later,
 once someone owns the name. Why not keep only the prefix, as the Dokku variant did on the grounds
