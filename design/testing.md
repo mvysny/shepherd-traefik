@@ -88,3 +88,25 @@ operator.
 - **It does not prove** anything about apps, Traefik's routing or the admin; the build step, which
   still runs `docker build` rather than a buildpack (`D_buildpack`); https (level 3, above); a
   second run on the installed box; or `uninstall`.
+
+### builder-spikes — the slug on a run image, and CNB's phases without `pack`
+
+**Run 2026-12-01**, on the fresh 8 GB VM with only `docker.io` installed, no installer: the two
+alternatives to committing herokuish's build container (`ideas/v-herd-next.md`,
+`ideas/cnb-builder.md`). The scripts are `ideas/v-herd-next/nx-build` with `NX_RUNTIME`,
+`nx-runtime.Dockerfile` and `nx-build-cnb`; the apps `testbed/hello-maven`,
+karibu-helloworld-application (Gradle) and vaadin-boot-example-maven (Maven, its repo files
+recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_run_image`,
+`R_cnb_lifecycle`, and new bullets in `R_herokuish` and `R_install`.
+
+- **The slug runs on Heroku's run image**: all three apps, built by herokuish and moved onto
+  `heroku/heroku:24` plus herokuish's `/start`, answered, with no compiler in the image. It took a
+  fixed build user and a root `tar` for the move.
+- **CNB's phases run under our own `docker run`s**: the cap on the builder phase alone, no socket
+  in it, the cache in `cache-<id>`, the image written into Docker on the containerd store. It took
+  a launch cache and an explicit run image.
+- **CNB shares the JDK**: two apps' `openjdk` layers had one digest.
+- **CNB passes a build only the variables its buildpack names**: `.env`'s Maven settings arrived,
+  karibu's production-mode flag did not, so karibu built in development mode.
+- **It does not prove**: a run under Jenkins, the cache volume's purge, a build-time secret under
+  CNB, or anything about arm64.

@@ -80,7 +80,8 @@ clones; `private-repo-credentials.md`); Postgres as a container on the project's
 build-failure mail (`build-failure-notifications.md`).
 
 What becomes dead weight in v2, from `herokuish-builds.md`: `--cache-from`/`--cache-to type=local`,
-the containerd snapshotter the installer enables for it, `shepherd-clearcache`'s wipe of
+the installer's step enabling the containerd snapshotter, which a fresh `docker.io` already runs
+on (`R_install`), `shepherd-clearcache`'s wipe of
 `/var/cache/shepherd/docker`, and Jenkins' mounts of `docker-buildx` and that cache folder: the build
 step needs only `docker run` and `docker commit`. Traefik on the host's network
 (`D_network_per_project`) adds to the list `shepherd-traefik-connect-networks`, the admin's
@@ -128,9 +129,12 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
 
 ## Open
 
-- `Q_commit_or_slug`: `docker commit` of the build container, or `herokuish slug-export` plus an
-  import step? Commit is one command and keeps the image name; a slug lets the runtime image be
-  chosen, at the cost of more moving parts.
+- `Q_commit_or_slug`: `docker commit` of the build container, or its `/app` moved onto a run
+  image? The move works (`R_run_image`, testing's *builder-spikes*): `heroku/heroku:24` plus
+  herokuish's `/start`, `v-herd-next/nx-runtime.Dockerfile`, and `nx-build` with `NX_RUNTIME`, a
+  dozen lines over the commit. It drops the build stack's compilers and the build's leftovers in
+  `/tmp`, at the cost of a runtime image built on the box whose herokuish matches the build's. It
+  is also the choice against CNB, which keeps every repo's `.env` as it is (`cnb-builder.md`).
 - `Q_purge_cache`: does `shepherd-clearcache` gain a per-project mode (a volume `rm`), and does the
   admin need a button for it?
 - `Q_descriptor`: the descriptor stays (`D_docker_traefik`). shepherd2-dokku blamed a descriptor plus

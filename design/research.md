@@ -18,6 +18,8 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - `gliderlabs/herokuish:latest-24` was herokuish v0.11.27 on 2026-11-19, bundling twelve
   buildpacks, among them heroku-buildpack-java v84 and heroku-buildpack-gradle v50. The tag moves
   with each release. **[verified 2026-11-19, herokuish v0.11.27]**
+- On 2026-12-01 the tag was v0.11.28, `sha256:a2de8c47c5ac…`, with heroku-buildpack-java still v84
+  and heroku-buildpack-gradle v51. **[verified 2026-12-01, herokuish v0.11.28]**
 - The image has no entrypoint, and `/bin/bash` as its command. **[verified 2026-11-19, herokuish
   v0.11.27]**
 - `/build` takes the app from `/tmp/app` and config vars from `/tmp/env`, one file per variable
@@ -59,16 +61,28 @@ for consistency; a marker already says where a claim came from, so the prose doe
   `-XX:MaxMetaspaceSize=384m`. **[verified 2026-11-19, gradle v50]**
 - The JDK stays in the app, at `/app/.jdk`: 211 MB for Zulu 21. **[verified 2026-11-19, java v84,
   gradle v50]**
-- A build container committed with `docker commit` adds only `/app` to the base image: 367 MB for
+- A build container committed with `docker commit` adds `/app` to the base image: 367 MB for
   a Vaadin Boot Maven app, of which the JDK is 211 MB, `target/` 147 MB and the sources 9 MB. The
   base itself is 1.1 GB, shared by every app's image. **[verified 2026-11-19, herokuish v0.11.27]**
+- The commit also keeps what the build left outside `/app`: for `testbed/hello-maven`,
+  `/tmp/buildpacks` (12 MB, every file chowned to the build's user), a 10 MB temp file in `/tmp`,
+  and the build's user in `/etc/passwd`. **[verified 2026-12-01, herokuish v0.11.28]**
 - `docker commit` stores the container's configuration, its environment included, in the image,
   and leaves mounted volumes out. **[docs]**
 - A config var written to `/tmp/env` and deleted before the commit leaves no trace: a canary was in
   neither the image's configuration nor any of its files. **[verified 2026-11-19, herokuish
   v0.11.27]**
-- `/start web` runs the `Procfile`'s `web` line as the container's PID 1, and `docker stop` ended
-  it in 263 ms. **[verified 2026-11-19, herokuish v0.11.27]**
+- `/start web` runs the `Procfile`'s `web` line, and `docker stop` ended it in 263 ms. **[verified
+  2026-11-19, herokuish v0.11.27]**
+- The container's PID 1 stays `/start` itself, as root; the `web` line runs as its child, as the
+  unprivileged user. **[verified 2026-12-01, herokuish v0.11.28]**
+- `/start` runs the app as `$USER` when it is set, else as whoever owns `/app`, by name; it first
+  sets that user's home to `/app` with `usermod` and chowns whatever under `/app` the user does not
+  own ([`include/procfile.bash` at v0.11.28](https://github.com/gliderlabs/herokuish/blob/v0.11.28/include/procfile.bash)).
+  **[src]**
+- With `/app` owned by root and no `$USER`, `/start` exits 8 and prints nothing; 8 is `usermod`'s
+  "user currently logged in", and root is running PID 1. **[verified 2026-12-01, herokuish
+  v0.11.28]**
 - herokuish v0.11.27 runs a `Procfile` line as `exec setuidgid <user> $(eval echo <line>)`, with
   no shell of its own. **[src]**
 - So shell operators act on that hidden `echo`, not on the command: `web: echo a && echo b` printed
@@ -109,11 +123,14 @@ for consistency; a marker already says where a claim came from, so the prose doe
   `jvm-common`. **[verified 2026-09-11, `gliderlabs/herokuish:latest-24`]**
 - The JDK is kept in the cache, so a rebuild asking for the same version does not download it again.
   **[unverified]**
-- herokuish chowns the app, build, cache, env and buildpack paths to an unprivileged user, by default
-  `herokuishuser`, and runs `bin/compile` through `unprivileged`, so the build runs unprivileged and
-  the cache is writable to it
-  ([`include/herokuish.bash` at v0.11.17](https://github.com/gliderlabs/herokuish/blob/v0.11.17/include/herokuish.bash)).
+- herokuish chowns the app, build, cache, env and buildpack paths to an unprivileged user and runs
+  `bin/compile` through `unprivileged`, so the build runs unprivileged and the cache is writable to
+  it. The user is `$USER` when set; else v0.11.28 creates one per build, `u<RANDOM+1000>` with that
+  uid and gid and `/app` as home, although the image also has `herokuishuser`, uid 32767
+  ([`include/herokuish.bash` at v0.11.28](https://github.com/gliderlabs/herokuish/blob/v0.11.28/include/herokuish.bash)).
   **[src]**
+- So without `$USER` the built `/app` belongs to a user only that build's container knows:
+  `u32130` in one image of `testbed/hello-maven`. **[verified 2026-12-01, herokuish v0.11.28]**
 - `_move-build-to-app` empties `/app` and moves everything out of `/tmp/build` into it, dotfiles
   included, so the image holds the checkout as the build left it plus what the buildpack wrote there:
   `.jdk`, `.profile.d/*.sh`, `.heroku` and `.release`. **[src, observed against
@@ -129,6 +146,28 @@ for consistency; a marker already says where a claim came from, so the prose doe
   with `setuidgid: fatal: unable to run FOO=bar: file does not exist`; a process that needs a
   variable is prefixed with `env`. **[src, reproduced locally against
   `gliderlabs/herokuish:latest-24`]**
+
+## R_run_image — A herokuish-built `/app` on Heroku's run image
+
+- `heroku/heroku:24` is the heroku-24 stack's run image, on Ubuntu 24.04.5: 365 packages against
+  the herokuish image's 559, with no `gcc`, `make` or `git`. **[verified 2026-12-01]**
+- Unpacked it is 518 MB of layers, 170 MB as pulled, where the herokuish image is 363 MB as
+  pulled. **[verified 2026-12-01, herokuish v0.11.28]**
+- Its default user is `heroku`, uid 1000. It has `useradd` and `usermod`, but not daemontools'
+  `setuidgid`, which herokuish's `/start` execs. **[verified 2026-12-01]**
+- herokuish's `/start` runs a built `/app` on it once the image adds four things: herokuish's
+  binary with `/start` linked to it, `setuidgid` from Ubuntu's `daemontools` package, the build's
+  user with the same uid, and `USER` naming that user. That image is 10 MB over the run image.
+  **[verified 2026-12-01, herokuish v0.11.28]**
+- `testbed/hello-maven`, karibu-helloworld-application (Gradle, Vaadin) and vaadin-boot-example-maven
+  (Maven, Vaadin), each built by herokuish and moved onto that image, answered on `$PORT`; the two
+  Vaadin apps took about 160 MiB each. **[verified 2026-12-01, herokuish v0.11.28]**
+- The app's layer is its `/app`, the same bytes as under a commit: 212 MB for hello-maven, 239 MB
+  for karibu, 292 MB for vaadin-boot-example-maven. **[verified 2026-12-01, herokuish v0.11.28]**
+- `docker cp CONTAINER:/app -` writes a tar that keeps each file's uid and gid, but
+  `docker cp -a - CONTAINER:/` writes every file from that tar as 0:0. Piped into `tar -x` run
+  as root in a container from the run image, the owners stay. **[verified 2026-12-01, Docker
+  29.1.3, containerd image store]**
 
 ## R_cache_volume — The herokuish cache, and what the Heroku buildpacks keep in it
 
@@ -337,6 +376,74 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - Paketo's Java buildpack does not cache Maven dependencies between builds and documents
   bind-mounting `$HOME/.m2` instead, so a Maven cache is a property of Heroku's buildpack, not of
   CNB. **[docs]**
+
+## R_cnb_lifecycle — The CNB lifecycle's phases, run without `pack`
+
+- `heroku/builder:24` was `sha256:94ae7a754284…` on 2026-12-01: lifecycle 0.21.30, 402 MB as
+  pulled, its user `heroku` with `CNB_USER_ID` and `CNB_GROUP_ID` 1000, and its run image
+  `docker.io/heroku/heroku:24`, named in `/cnb/run.toml`. **[verified 2026-12-01]**
+- Its order puts the group with `heroku/java` 7.0.19 ahead of the Node.js-only group; `heroku/java`
+  is `heroku/jvm` with `heroku/maven`, or with `heroku/gradle`. **[verified 2026-12-01,
+  `/cnb/order.toml`]**
+- Each phase is its own binary in `/cnb/lifecycle`. The analyzer, the restorer and the exporter
+  take `-daemon`, to read and write images through the Docker socket, or `-layout` with
+  `-layout-dir`, an OCI layout on disk instead. **[verified 2026-12-01, `-help` of lifecycle
+  0.21.30]**
+- Run as five `docker run`s from the builder image with `CNB_PLATFORM_API=0.14`, sharing
+  `/layers`, `/workspace` and `/platform` as volumes, the phases built `testbed/hello-maven` into
+  Docker: the analyzer and the exporter as root with the socket and `-daemon`, the detector and the
+  builder as uid 1000 without it, the restorer as root with the cache directory. **[verified
+  2026-12-01, lifecycle 0.21.30, Docker 29.1.3 on the containerd image store]**
+- The builder phase alone runs the buildpacks' build, and with it Maven or Gradle, so a
+  `--memory` on its container caps the build: 470 MB peak for hello-maven, 984 MB for
+  vaadin-boot-example-maven. **[verified 2026-12-01, lifecycle 0.21.30]**
+- `heroku/maven` reads `MAVEN_CUSTOM_GOALS` and `MAVEN_CUSTOM_OPTS` from the platform's env dir: it
+  ran `mvn -DskipTests '-Dtestbed.marker=dotenv' clean package`. **[verified 2026-12-01,
+  heroku/maven 7.0.19]**
+- `heroku/gradle` reads `GRADLE_TASK` from the env dir but hands it to `./gradlew` as one argument:
+  `clean installDist -Pvaadin.productionMode` failed as "Task … not found". **[verified 2026-12-01,
+  heroku/gradle 7.0.19]**
+- `GRADLE_TASK` is the one variable `heroku/gradle` documents, its default task `stage`; `heroku/maven`
+  documents `MAVEN_SETTINGS_PATH`, `MAVEN_SETTINGS_URL`, `MAVEN_CUSTOM_OPTS`, `MAVEN_CUSTOM_GOALS`
+  and `MAVEN_JAVA_OPTS`. **[docs — the buildpacks' READMEs in heroku/buildpacks-jvm, 2026-12-01]**
+- Both declare `clear-env = true` in their `buildpack.toml`, so the lifecycle copies nothing from
+  the env dir into their environment; they read the variables they document themselves.
+  **[verified 2026-12-01, heroku/builder:24]**
+- The lifecycle passes a buildpack nothing of its own environment but `CNB_STACK_ID`, `HOSTNAME`,
+  `HOME` and the proxy variables
+  ([`env/build.go` at v0.21.30](https://github.com/buildpacks/lifecycle/blob/v0.21.30/env/build.go)).
+  **[src]**
+- So a variable reaches Maven or Gradle only if its buildpack reads it by name:
+  `ORG_GRADLE_PROJECT_vaadin.productionMode=true`, in the env dir or as `--env-file` on the builder
+  phase's container, left karibu-helloworld-application a development-mode build that ran at
+  280 MiB. **[verified 2026-12-01, heroku/gradle 7.0.19]**
+- The image is the run image, a layer per buildpack layer marked for launch, the launcher and the
+  app: for hello-maven `openjdk` 222 MB, `runtime` 2.8 MB, `maven` 12 MB (no wrapper, so Maven
+  ships), the launcher 3.5 MB and the app 131 kB. Its entrypoint is `/cnb/process/web`, its user
+  `heroku`. **[verified 2026-12-01, heroku/jvm 7.0.19]**
+- Two apps on the same JDK share its layer: hello-maven's and vaadin-boot-example-maven's
+  `openjdk` layer had one digest, so Docker stores it once. vaadin-boot-example-maven's own layer
+  was 85 MB. **[verified 2026-12-01, heroku/jvm 7.0.19]**
+- The launcher execs the process: the app's `java` is the container's only process, as uid 1000,
+  and `docker stop` ended it in 673 ms. **[verified 2026-12-01, lifecycle 0.21.30]**
+- The exporter keeps `heroku/jvm:openjdk`, `heroku/maven:maven` and `heroku/maven:repository` in
+  the cache directory. **[verified 2026-12-01, heroku/jvm 7.0.19]**
+- A rebuild whose every layer is reused, exported with `-daemon` and no launch cache, fails: the
+  exporter reads the previous image back through `/images/get`, and Docker answers "singleton
+  connection already in use". **[verified 2026-12-01, lifecycle 0.21.30, Docker 29.1.3 on the
+  containerd image store]**
+- With a launch cache, `-launch-cache` on the analyzer and the exporter, the same rebuild exports.
+  **[verified 2026-12-01, lifecycle 0.21.30, Docker 29.1.3 on the containerd image store]**
+- Left to pick the run image from `/cnb/run.toml`, which lists a mirror on `public.ecr.aws`, the
+  analyzer spent 16.7 s in "Parsing inputs" and 8 ms analysing; given `-run-image`, it finished in
+  1 s. **[verified 2026-12-01, lifecycle 0.21.30]**
+- The exporter's daemon write takes about 17 s for hello-maven's image, unchanged or not: the
+  exporter took 20 s, of which "Saving" was 17. **[verified 2026-12-01, lifecycle 0.21.30, Docker
+  29.1.3 on the containerd image store]**
+- Wall-clock times on the testbed (4 vCPU, the builder phase at 2 CPUs and 3 GB), cold then warm:
+  hello-maven 89 s, then 32 s with the build phase 8 s; vaadin-boot-example-maven 110 s cold, its
+  build phase 65 s; karibu-helloworld-application, in development mode, 187 s, then 67 s.
+  **[verified 2026-12-01, lifecycle 0.21.30, heroku/jvm 7.0.19]**
 
 ## R_nixpacks_railpack — nixpacks and railpack
 
@@ -617,11 +724,22 @@ a plain-http entrypoint, and an HTTP/1.1 client and backend in stdlib Python.
   archive, checked 2026-11-18]**
 - Ubuntu's `docker.io` creates no `/etc/docker` directory, so a fresh install has no `daemon.json`.
   **[verified 2026-09-11]**
+- Even so, a fresh `docker.io` 29.1.3 on 26.04 runs on the containerd image store: `docker info`
+  reports the driver type `io.containerd.snapshotter.v1`. **[verified 2026-12-01]**
+- `docker.io` does not pull in `docker-buildx`; without it `docker build` warns that the legacy
+  builder is deprecated, and still builds a multi-stage `Dockerfile`. **[verified 2026-12-01, Docker
+  29.1.3]**
+- On the containerd store, `docker image inspect`'s `Size` is the image's content as stored, which
+  for a pulled image is its compressed layers, and `docker image ls` adds the unpacked layers to it:
+  688 MB for `heroku/heroku:24`, 170 MB as pulled plus 518 MB unpacked. **[verified 2026-12-01,
+  Docker 29.1.3]**
 - sudo-rs, 26.04's `sudo`, ignores `-E` — "preserving the entire environment is not supported, '-E'
   is ignored" — and the bare long `--preserve-env` likewise
   ([dokku#9044](https://github.com/dokku/dokku/issues/9044)). **[docs — issue]**
 - Only `--preserve-env=LIST` passes anything through sudo-rs: its `sudo --help` lists
   `--preserve-env=list` and no other form. **[docs — `sudo --help` on sudo-rs 0.2.13]**
+- A `VAR=value` on sudo-rs's command line, before the command, does reach it, `-E` or not.
+  **[verified 2026-12-01, Ubuntu 26.04]**
 
 ## R_jenkins_image — The official Jenkins image and its plugin list
 

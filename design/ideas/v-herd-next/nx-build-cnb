@@ -1,0 +1,123 @@
+#!/bin/bash
+# nx-build-cnb — spike: v-herd-next's build step on Cloud Native Buildpacks without `pack`. The
+# lifecycle's phases run one `docker run` each, from the pinned builder image, as CNB's platform
+# spec lays them out.
+#
+#   nx-build-cnb PROJECT_ID SRC_DIR
+#
+# Builds SRC_DIR into the image shepherd/PROJECT_ID, on the run image the builder names.
+#
+# - Only the analyzer and the exporter, the lifecycle's own code, get the Docker socket: to read
+#   the previous image and to write the new one. The detector and the builder run the buildpacks,
+#   and with them the repo's build, as the builder's user, without it.
+# - The builder phase alone is capped, at BUILD_MEMORY and 2 CPUs: it is the build.
+# - The cache is the volume cache-PROJECT_ID, which only the lifecycle's own phases mount; the
+#   build sees the cached layers the restorer copied into /layers, never the volume. It holds two
+#   caches: `build`, the buildpacks' cached layers, and `launch`, the image's layers, which spares
+#   the exporter reading the previous image back out of Docker; without it, a rebuild whose every
+#   layer was reused failed there with "singleton connection already in use" (Docker 29.1.3).
+# - The repo's .env becomes the platform's env dir, a file per variable: CNB never reads .env, and
+#   the env dir is how a platform hands a build its variables (cnb-builder.md, Q_cnb_env). A name
+#   may hold dots, for Gradle's ORG_GRADLE_PROJECT_<property>.
+# - Only the variables a buildpack reads from the env dir itself reach the build: heroku/maven and
+#   heroku/gradle declare clear-env, and the lifecycle passes none of its own environment on but
+#   proxies, HOME and HOSTNAME (R_cnb_lifecycle). So no --env-file on the builder phase: it was
+#   tried, and Gradle never saw it.
+# - /layers, /workspace and /platform are volumes of this build alone, removed at the end.
+#
+# ENVIRONMENT
+#   BUILDER       the builder image. Default heroku/builder:24; pin it by digest.
+#   BUILD_MEMORY  the builder phase's memory cap. Default 3g.
+#   RUN_IMAGE     the run image, as the builder's /cnb/run.toml names it. Default heroku/heroku:24.
+#                 Named explicitly because, read from run.toml, the analyzer spent 16 s choosing
+#                 between its mirrors before it started; told, it takes 1 s.
+#   NX_DEBUG      set: the analyzer and the exporter log at debug level, each line timed.
+#
+# Prints each phase's time and the builder phase's peak memory (cgroup v2 memory.peak).
+set -euo pipefail
+
+id="$1"; src="$2"
+builder="${BUILDER:-heroku/builder:24}"
+mem="${BUILD_MEMORY:-3g}"
+b="nxb-$id"
+api=(-e CNB_PLATFORM_API=0.14)
+sock=(-v /var/run/docker.sock:/var/run/docker.sock)
+vols=(-v "$b-layers:/layers" -v "$b-workspace:/workspace" -v "$b-platform:/platform")
+cache=(--mount "type=volume,src=cache-$id,dst=/cache,volume-subpath=build")
+launch=(--mount "type=volume,src=cache-$id,dst=/launch-cache,volume-subpath=launch")
+
+cleanup() {
+  docker rm -f "$b-build" >/dev/null 2>&1 || true
+  docker volume rm -f "$b-layers" "$b-workspace" "$b-platform" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+cleanup
+docker volume create "cache-$id" >/dev/null
+# shellcheck disable=SC2016  # expanded by the builder image's shell, from its own env
+ids="$(docker run --rm "$builder" sh -c 'echo "$CNB_USER_ID $CNB_GROUP_ID"')"
+read -r uid gid <<<"$ids"
+
+debug=()
+[[ -n "${NX_DEBUG:-}" ]] && debug=(-log-level debug)
+
+phase() {
+  local name="$1" start
+  shift
+  start=$(date +%s)
+  if [[ -n "${NX_DEBUG:-}" ]]; then
+    docker run --rm "${api[@]}" "$@" 2>&1 | awk -v s="$start" '{ print systime() - s "s " $0; fflush() }'
+  else
+    docker run --rm "${api[@]}" "$@"
+  fi
+  echo "NX: $name $(( $(date +%s) - start ))s"
+}
+
+# The checkout into /workspace, .env into /platform/env, all of it the builder's user's.
+# shellcheck disable=SC2016  # the script runs in the container
+tar -C "$src" --exclude=.git -c . | phase prepare -i --user root "${vols[@]}" -v "cache-$id:/cachevol" "$builder" bash -c '
+  set -euo pipefail
+  mkdir -p /cachevol/build /cachevol/launch
+  tar -x -C /workspace
+  mkdir -p /platform/env
+  if [[ -f /workspace/.env ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+      [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_.]*= ]] || continue
+      printf "%s" "${line#*=}" > "/platform/env/${line%%=*}"
+    done < /workspace/.env
+  fi
+  chown -R "$CNB_USER_ID:$CNB_GROUP_ID" /workspace /layers /platform'
+
+phase analyzer --user root "${sock[@]}" "${launch[@]}" "${vols[@]}" "$builder" \
+  /cnb/lifecycle/analyzer -daemon -run-image "${RUN_IMAGE:-heroku/heroku:24}" -launch-cache /launch-cache \
+  -layers /layers -uid "$uid" -gid "$gid" "${debug[@]}" "shepherd/$id"
+phase detector --user "$uid:$gid" "${vols[@]}" "$builder" \
+  /cnb/lifecycle/detector -app /workspace -layers /layers -platform /platform
+phase restorer --user root "${cache[@]}" "${vols[@]}" "$builder" \
+  /cnb/lifecycle/restorer -cache-dir /cache -layers /layers -uid "$uid" -gid "$gid"
+
+# The build: capped, no socket, no cache volume. Peak memory as nx-build samples it.
+docker create --name "$b-build" "${api[@]}" --user "$uid:$gid" --memory "$mem" --memory-swap "$mem" \
+  --cpus 2 "${vols[@]}" "$builder" \
+  /cnb/lifecycle/builder -app /workspace -layers /layers -platform /platform >/dev/null
+peakfile="$(mktemp)"
+(
+  while [[ "$(docker inspect -f '{{.State.Status}}' "$b-build" 2>/dev/null)" != running ]]; do sleep 0.2; done
+  cg="/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$b-build").scope/memory.peak"
+  while [[ -r "$cg" ]]; do cat "$cg" > "$peakfile" 2>/dev/null || true; sleep 1; done
+) &
+sampler=$!
+start=$(date +%s)
+set +e
+docker start -a "$b-build"
+rc=$?
+set -e
+wait "$sampler" 2>/dev/null || true
+peak_mb=$(( $(cat "$peakfile" 2>/dev/null || echo 0) / 1024 / 1024 ))
+rm -f "$peakfile"
+echo "NX: builder $(( $(date +%s) - start ))s, peak ${peak_mb} MB"
+(( rc == 0 )) || { echo "NX: build of $id FAILED (exit $rc)"; exit "$rc"; }
+
+phase exporter --user root "${sock[@]}" "${cache[@]}" "${launch[@]}" "${vols[@]}" "$builder" \
+  /cnb/lifecycle/exporter -daemon -app /workspace -layers /layers -cache-dir /cache \
+  -launch-cache /launch-cache -uid "$uid" -gid "$gid" "${debug[@]}" "shepherd/$id"
+echo "NX: built shepherd/$id"

@@ -1,50 +1,57 @@
 # Cloud Native Buildpacks in place of herokuish
 
 Opened 2026-12-01, when herokuish became v-herd-next's one builder and CNB was left for later, not
-refused (`D_buildpack`). **For later.** Nothing here is decided.
+refused (`D_buildpack`). Reopened the same day: taking the build tools out of the app images
+means a run image either way, and the slug route looked like half of CNB rebuilt by hand. Both
+were spiked on the testbed (`design/testing.md` → *builder-spikes*). **Nothing here is decided.**
 
-## What CNB would buy
+## What CNB buys, measured
 
-- **Smaller app images.** CNB exports onto a separate run image, where herokuish commits the build
-  container onto its 1.1 GB build base (`R_herokuish`).
-- **One JDK on disk, maybe.** herokuish puts a 211 MB JDK into every app's image, about 10 GB across
-  46 apps (`R_herokuish`); under CNB the JDK is a layer, which apps on the same JDK build might share
-  **[unverified]**.
+- **One JDK on disk.** Two apps on the same JDK share its 222 MB layer (`R_cnb_lifecycle`), where
+  herokuish puts it in every app's `/app`, about 10 GB across 46 apps (`R_herokuish`). An app's own
+  layer: 85 MB for vaadin-boot-example-maven, against its 292 MB `/app` (`R_run_image`).
+- **A run image without build tools**, with the app as the container's only process.
 - **Where Heroku went**: its own platform builds with CNB on `heroku/builder:24`. herokuish rides
   Heroku's classic buildpacks, so its future is theirs.
+- **Rebase**: an OS patch to the run image without a rebuild, which the spike did not try.
 
-## What stands in the way
+## What stood in the way, and what the spike found
 
-- **The 3 GB cap.** `pack build` runs the build in a container of its own and, as far as anyone
-  checked, takes no memory or CPU limit for it **[unverified]** (`R_pack`). The way around is to skip
-  `pack` and run the builder image's `/cnb/lifecycle/creator` under our own `docker run --memory`,
-  as CNB platforms do. But `creator` exports to a registry, or with `-daemon` to Docker through its
-  socket **[unverified]**, and the socket in the build container is the privilege `D_buildpack` took
-  away. A registry on the box is a component more.
-- **`pack` is a binary from GitHub**, outside Ubuntu's archive. The `creator` route needs none.
-- **The repo files are herokuish's.** Build settings live in the repo's `.env`, and a repo may name
-  its buildpack there or in `.buildpacks` (`D_buildpack`); CNB reads `project.toml` and its own
-  variables. A move touches every repo, or translates: `pack build` takes `--env-file` and `-b`
-  (`R_pack`), so the build step could pass the `.env` as build env and its `BUILDPACK_URL`, or its
-  own pick from `pom.xml` or `build.gradle`, as `-b` **[inferred]**. That
-  works only if Heroku's CNB buildpacks read `GRADLE_TASK`, `MAVEN_CUSTOM_GOALS` and
-  `MAVEN_CUSTOM_OPTS` as the classic ones do, which nobody has checked.
-- **The cache's name.** `pack` names its cache volume itself unless `--cache` says otherwise
-  (`R_pack`), so the build step passes `cache-<id>`; `creator` takes a cache directory, our volume
-  mounted. Heroku's CNB Maven buildpack keeps the repository in a cached layer, Paketo's doesn't
-  (`R_pack`), so it is Heroku's builder or no warm Maven build.
+- **The 3 GB cap: solved.** The lifecycle's phases run as five `docker run`s from the pinned
+  builder, no `pack`; the builder phase alone runs the build, and it is capped and has no socket.
+  The analyzer and the exporter, the lifecycle's own code, get the socket (`R_cnb_lifecycle`). That
+  is `v-herd-next/nx-build-cnb`, about twice `nx-build`'s glue.
+- **`pack` from outside Ubuntu's archive: gone** with it.
+- **The cache's name: ours.** `cache-<id>` holds both the build cache and the launch cache, which
+  the exporter needs on Docker 29 (`R_cnb_lifecycle`).
+- **The repo files: not a translation, a rewrite for Gradle.** Heroku's CNB JVM buildpacks read a
+  short list of variables by name and nothing else (`R_cnb_lifecycle`). Maven's `.env` settings
+  carry over. `GRADLE_TASK` is one task, default `stage`, so a Vaadin Gradle app's production mode
+  has to come from its own build file, a change in every such repo. herokuish's classic buildpacks
+  hand the build every variable but a few.
+- **Build-time secrets: no route yet.** The admin's build-time variables exist for the Vaadin
+  licence key (`D_buildpack`), and no variable outside a buildpack's list reaches Maven or Gradle.
+  For Maven, `MAVEN_CUSTOM_OPTS` could carry `-Dvaadin.proKey` **[unverified]**; for both, a file
+  at the build user's `~/.vaadin/proKey`, mounted into the builder phase only **[unverified that
+  the licence checker reads it there]**.
+- **Per-build overhead: about 25 s**, most of it the exporter writing the image into Docker
+  (`R_cnb_lifecycle`). A warm hello-maven takes 32 s against herokuish's 17 s; for a Vaadin app
+  the build dominates either way.
+- **Two Docker 29 snags found in an afternoon**, both worked around: the exporter's read-back
+  without a launch cache, and the analyzer's 16 s mirror lookup. More surface for an upgrade to
+  break.
 
 ## Open
 
-- `Q_cnb_cap`: can a CNB build be capped without the Docker socket in the build container?
-- `Q_cnb_env`: do Heroku's CNB JVM buildpacks read the settings herokuish repos carry in `.env`?
-- `Q_cnb_size`: measured, not inferred: one app's image under each builder, and whether two apps on
-  the same JDK share its layer on disk.
-- `Q_cnb_when`: what would trigger the move: herokuish unmaintained, Heroku retiring its classic
-  buildpacks, or the disk?
+- `Q_cnb_gradle`: what does a Vaadin Gradle repo add for production mode under `heroku/gradle`: a
+  `stage` task, and `productionMode` keyed on it **[unverified]**?
+- `Q_cnb_secret`: how does the licence key reach a CNB build: the mounted `~/.vaadin/proKey`, tried
+  on a project with a Pro component?
+- `Q_cnb_when`: is the shared JDK worth the Gradle rewrite now, or does CNB wait for a trigger:
+  herokuish unmaintained, Heroku retiring its classic buildpacks, or the disk?
 
 ## Where this graduates to
 
 Adopted: `D_buildpack` rewritten for CNB, the build step's comment header, `README.md`'s migration
-guide, and what the testbed shows into `R_pack`. Rejected: `D_buildpack` already carries the why-not;
-add the reason that decided it.
+guide, `R_cnb_lifecycle` as it stands. Rejected: `D_buildpack`'s why-not-CNB paragraph rewritten
+with what the spike found, the cap no longer among the reasons.
