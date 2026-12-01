@@ -116,6 +116,13 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
   URL a user registers, and Java4Shell (CVE-2026-114938, fixed in the JDK on 2026-11-17) is reachable
   from a TLS client talking to an attacker's server, so the JDK under Jenkins gets patched even if
   Jenkins itself stays put.
+- `Q_arm64`: the v-herd.app box is to be 5678912.xyz's VM, which is aarch64 (4 vCPU, 7.6 GB, read
+  2026-12-01), while the dev box and the testbed are x86-64. Every image the box runs is published
+  for arm64 (herokuish `latest-24`, `heroku/heroku:24`, Jenkins, Traefik; Docker Hub, read
+  2026-12-01), but no buildpack build has run on arm64: the Java and Gradle buildpacks' JDK download,
+  Vaadin's Node step, and the admin's own image (`eclipse-temurin:21` is multi-arch, the build
+  `--platform=$BUILDPLATFORM`) all want a trial on ARM. Or the box goes x86 after all; v-herd decides
+  the box.
 - `Q_dockerfile_escape`: a project whose build genuinely needs a `Dockerfile` has nowhere to go.
   Keeping a `Dockerfile` path as an escape hatch reopens the cache hole for exactly the projects
   that take it (`D_buildpack`). Refuse, or allow it per project for the owner's own repos only?
