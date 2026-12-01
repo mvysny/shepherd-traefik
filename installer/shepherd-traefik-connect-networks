@@ -16,7 +16,7 @@
 # Run this after any Traefik recreate to restore the attachments.
 #
 # Why apps get a network each in the first place (and why this fragility is worth
-# it) is `D_network_per_project` in DECISIONS.md.
+# it) is `D_network_per_project` in design/decisions.md.
 #
 # USAGE
 # -----

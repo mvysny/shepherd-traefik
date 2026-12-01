@@ -1,0 +1,519 @@
+# Decisions
+
+Why Shepherd is the way it is and not otherwise — FAQ-shaped: each entry is a question and its
+current answer. Rewrite the answer when it changes; delete the entry when nobody asks any more. An
+entry is earned by what it would cost to reverse — reverse it and the README's first paragraph
+changes — or by research the next person would otherwise redo (cited as its `R_`). Not an entry:
+windows → panels "because that's the trend", this red over that red, `get_foo` over `is_foo?`, the
+testing library, the CI host, a version bump — a comment at the site of the choice, or nothing;
+nothing about `design/` itself. Cite by slug, `D_<slug>`, never by position; `grep '^## D_'
+design/decisions.md` is the index. An entry is as long as its question needs: every road not taken
+keeps all of its losing reasons. When you have written an entry, re-read it against the one above
+for consistency, and open the doc comments it touches and delete what they already say. The
+archived variants decided things for themselves in their own repos, cited here by repo, file and
+question, never by slug: a `D_` slug here is always this repo's.
+
+---
+
+## D_docker_traefik — Why plain Docker, Traefik and Jenkins on one box, rather than Kubernetes, Dokku or a PaaS product?
+
+Shepherd runs on one Linux box with Docker, and every part of it is an off-the-shelf tool glued by a
+little code of ours. **Jenkins**, hidden from the internet, polls each project's repo and runs the
+build step on a change (`D_poll_scm`); the build step runs a buildpack in a container
+(`D_buildpack`). **The admin**, shepherd-java (`D_java_admin`), holds each project's descriptor in
+`/etc/shepherd/java/projects/<id>.json` and converges Docker onto it: it starts each app as a
+container on a network of its own (`D_network_per_project`), and Docker's restart policy keeps it
+up. **Traefik** routes `https://<id>.v-herd.app` to it through Docker labels, under one wildcard
+certificate it issues itself (`D_wildcard_cert`). There is no scheduler and no registry: a
+container is found again by its name, which is why the naming contract (`AGENTS.md`) is
+load-bearing. Everything runs on one machine by choice; there is no story for a second node.
+
+**Each of these is the smallest off-the-shelf answer to one job**, and the four jobs a cluster
+would do — scheduling, isolation, routing, staying up — come from Docker itself: none, a bridge
+network per app, labels read by Traefik, and the restart policy. **Jenkins does what the polled
+farm needs and nothing else does whole**: its one executor is one build at a time on the box, its
+job history is each build's log with the git SHA, its credentials reach private repos, and it has
+been reliable at no cost, hidden, running unpatched. **The per-project build cache, the one
+requirement no product met off the shelf, comes from herokuish**, which runs as well under plain
+Docker as inside a PaaS (`R_herokuish`). **Traefik needs no proxy file and no reload per app**,
+and its ACME client issues the wildcard certificate with nothing else installed.
+
+Why not Kubernetes, in any distribution: it was the first implementation, the
+[shepherd](https://github.com/mvysny/shepherd) repo that still runs v-herd.eu, and was thrown away
+because the cluster's own upkeep dominated running a box of demos: it spends a substantial share
+of a small box's CPU on itself and makes the system far more complicated than one host needs. The
+rejection is of the model, not of one distribution's weight. Why not Dokku: tried as
+[shepherd2-dokku](https://github.com/mvysny/shepherd2-dokku), archived on 2026-12-01 before it
+hosted a project. It won on deleting Jenkins for one cron line while a CLI was an acceptable
+admin; once the Vaadin web admin came back, Dokku no longer subtracted anything. The box became
+Dokku plus the same JVM admin, plus a Dokku backend for it, plus workarounds against a
+push-to-deploy tool: a `flock` around every build, since Dokku has no box-wide build limit; a
+filter to read past the build records the poll fills; per-app metadata only in config vars that
+leak into the app's environment; certbot and a plugin for the wildcard certificate
+(`R_dokku`). Why not a Dokku-less v2 without Jenkins, a cron line polling under `flock`: that is
+the same hand-made build lock, heartbeat and log filter, with nothing under them. Why not Dokploy:
+tried on paper as [shepherd2-dokploy](https://github.com/mvysny/shepherd2-dokploy); a
+`Dockerfile` build there takes no per-app cache flag, so its cache mounts are shared box-wide
+unless each app's own `Dockerfile` names them apart, and nothing surveyed shows a per-app cache for
+its buildpack builds; it also runs on Docker Swarm, takes about 1 GB for its control plane, is pre-1.0, keeps a
+proprietary subdirectory and has no Google login (`R_dokploy`). Why not Coolify: the same
+`Dockerfile` builds with no per-app cache flag, four mandatory containers idling at about 1 GB
+before the first app, and a release that broke the build cache with per-build args
+(`R_coolify`). Why not CapRover: a wildcard certificate and
+resource limits both need hand-written overrides, and it keeps the last 50 lines of a build's log
+in memory (`R_caprover`).
+
+The cost. **Everything between the tools is ours**: the installer, the build step, the admin and
+its backend, and their tests. **Traefik must share every app's network**, and recreating Traefik
+with compose drops those attachments, leaving routes that answer 502 until
+`installer/shepherd-traefik-connect-networks` repairs them (`D_network_per_project`). **A
+redeploy stops the old container before it starts the new one**: accepted, not mitigated, since
+Shepherd hosts demos and an app down for up to an hour is fine (the owner, 2026-12-01). **The
+naming contract and the descriptor are ours to keep consistent with Docker.** **Jenkins and its
+plugins ask for updates almost weekly**; hidden, Jenkins can stay un-updated, and an automatic
+update is for later, but hidden covers inbound only: Jenkins clones whatever URL is registered.
+**Postgres is ours to run**, a container on the project's network that the admin starts, where a
+PaaS makes it a click.
+
+## D_buildpack — Why are apps built by a buildpack from a `Procfile`, never from their own `Dockerfile`?
+
+Every app is built by a buildpack (the owner, 2026-11-19), in a container the build step starts:
+the repo supplies its source, a `Procfile` and usually a `system.properties`. The build's cache is
+a Docker volume the platform names for the project, `cache-<id>`, and nothing in the repo can name
+another. A `Dockerfile` in the repo is never read. This holds for either buildpack builder,
+herokuish or Cloud Native Buildpacks.
+
+**A scheduled rebuild must not download the dependency tree again, and that cache must be the
+project's own.** A shared cache has two hazards. Concurrent writers corrupt it: Maven has no
+locking on its local repository, and Gradle times out on its lock files. And one project's
+artifacts reach another's build: the farm is full of forks of one starter, so two projects
+legitimately share a `1.0-SNAPSHOT` coordinate, and over a shared cache the second resolves the
+first one's jar in a green build, since Maven never re-verifies what is already in its local
+repository (`R_maven_gradle_cache`). Shepherd hosts repos it does not own, so the second hazard is
+also lateral movement: a hostile build owns itself anyway, but a shared cache hands it every other
+project's artifacts. **Whoever writes the build recipe names the cache.** A `Dockerfile` names its
+own cache mounts, and no flag on `docker build` can remap them, so in a repo we don't own,
+isolation is that repo's cooperation (`R_dockerfile_cache`). A buildpack never sees a cache name:
+the platform mounts the volume, and the buildpack keeps Maven's repository and Gradle's home
+inside it (`R_herokuish`). It warms: a Vaadin Boot Maven app built in 169 s cold and 29 s warm.
+**A buildpack build can be capped**: `docker run` takes memory and CPU limits, where BuildKit
+ignores them under `docker build` (`R_buildkit_flags`), so v2's build caps never applied. **The
+build runs unprivileged**, as herokuish's own user in a container with no Docker socket, where
+`docker build` ran the repo's build as root. And in the owner's words, a buildpack is "way better
+way to build apps than Dockerfile, and that solves per-project build cache which is a big thing".
+
+Why not keep the `Dockerfile`, with a per-project cache id as a convention: v2's state until 2026,
+isolation only while every repo gets it right, and the failure is a silent green build. Why not
+keep it with one shared cache mount and `sharing=locked`: that fixes corruption only. Why not keep
+it and rewrite each app's cache mounts before the build: a parser for someone else's `Dockerfile`,
+defeated by any syntax it misses. Why not keep it and prune the cache mounts between builds:
+enforced, but every build is cold. Why not one buildx builder per project: it does isolate the
+mounts, but every builder keeps its own layer cache, and the disk balloons. Why not render the
+`Dockerfile` ourselves from a build spec: that is writing a buildpack, base images and an escape
+hatch for native dependencies included (rejected on 2026-09-11). Why not a Maven repository proxy:
+a sharing answer to an isolation problem; every repo would have to point its build at it, and it
+cannot be forced on the network, since Central is https. Why not build in each repo's own CI and
+deploy the image: a different product, with no rebuild on the poll and a pipeline for every hosted
+project to keep. Why not no cache: a rebuild that downloads the internet is the problem.
+
+The cost. **Every hosted repo needs files it doesn't have**, colleagues' repos included: a
+`Procfile` and usually a `system.properties`, and for some apps a recipe (`R_vaadin_builds` has a
+Maven Vaadin Boot one). **Building from a `Dockerfile` is a dropped feature**, and build args go
+with it: a buildpack sees the project's config vars at build time instead. **The buildpack has to
+be named**: detection picks Node.js for a Vaadin repo with a root `package.json`, and builds
+nothing, green (`R_herokuish`). **A capped build needs more memory than the 2 GB first tried**:
+a cold Vaadin Gradle build runs Node, failed at 2 GB and passed at 3 GB (`R_vaadin_builds`,
+`R_memory_cap`). **Images are bigger**: each app carries its own JDK, 211 MB under herokuish
+(`R_herokuish`). **Isolation is paid in disk**: a cache volume per project, which nothing collects,
+so a weekly purge stays; its cadence is the cache's real lifetime, and a nightly one would defeat
+the cache.
+
+## D_poll_scm — Why does Jenkins poll each repo, rather than take a webhook or a push?
+
+Each project is a Jenkins job whose git trigger polls the repo every five minutes (`H/5`) and builds
+when the branch moved. Nothing is triggered by pushing, and nothing needs access to the repo beyond
+reading it. A rebuild without a change is the admin's *Build* button.
+
+**Shepherd hosts repos its operator does not own**: colleagues' demos, example projects and addons.
+A webhook needs admin rights on every hosted repo to install it, which a farm of other people's
+projects does not have. Push-to-deploy, the Heroku and Dokku model, makes this box each app's
+canonical remote, so hosting someone else's repo would mean a mirror and a push mechanism for it;
+that inverts who has to cooperate. A poll needs nothing from the repo's owner.
+
+Why not rebuild every project on every tick, changed or not: it would pick up moved dependency
+versions and new base images for free, but each tick would then rebuild the whole farm, which is
+the load the build cache exists to absorb. Why not Dokku's `git:sync` from a cron line: tried in
+shepherd2-dokku, where every tick left a build record behind and needed a filter to read past
+(`D_docker_traefik`).
+
+The cost. **Deploy latency is the poll interval**, five minutes, and that is accepted. **Jenkins is
+the heaviest component on the box**, and exists for this requirement and for one build at a time.
+
+## D_network_per_project — Why one Docker network per app, with enlarged address pools?
+
+Each app runs on a private bridge network of its own, `<id>.shepherd`, with nothing else on it but
+the app and Traefik. The admin containers get their own network, `admin.int`, which no hosted app
+ever joins. The installer writes enlarged `default-address-pools` into `/etc/docker/daemon.json`.
+
+**The apps are mutually untrusted**: other people's example projects and addons, each listening on
+8080, on one Docker daemon beside admin containers that hold the Docker socket and the Jenkins
+credentials. On a network of its own an app reaches neither another app nor the admin
+(`R_bridge`).
+
+Why not one shared network for all apps: the simplest, and it would delete the network-sharing
+gotcha below, but every app could reach every other app's 8080 and the admin containers. Why not
+Docker's default `bridge`: the same, and no DNS by container name.
+
+The cost. **Docker's default address pools cap the box at about 29 networks**, 28 projects once
+`admin.int` is taken, so the installer enlarges them; the setting takes effect when the daemon
+starts, so it must be in place before the 29th network is wanted (`R_address_pools`). **Traefik
+can route only to a container whose network it shares**, so it is attached to every `*.shepherd`
+network, and a compose recreate of Traefik drops those attachments: routes show in the dashboard
+while requests answer 502. `installer/shepherd-traefik-connect-networks` repairs it; restarting
+Traefik with `docker restart` instead of a recreate avoids it.
+
+## D_wildcard_cert — Why one wildcard certificate that Traefik issues over Cloudflare DNS-01, and why is http a testbed mode rather than a switch?
+
+**A new app is on https the moment Traefik sees its container, and nobody orders a certificate per
+app, ever.**
+
+- **One certificate for `*.v-herd.app`, with `v-herd.app` as its second name**, since a wildcard
+  does not cover the apex (`R_tls_wildcard`). Every router, the apps' and the admin's alike, asks
+  for the same pair in its `tls.domains` labels, so all of them share it.
+- **Traefik's own ACME client issues and renews it**, through the resolver `default_shepherd` with
+  the DNS-01 challenge against Cloudflare, and keeps it in `acme.json` under
+  `/var/opt/shepherd/tls-certificates`. Not yet built: `docker-compose.yaml` declares the resolver
+  with no challenge and a placeholder email.
+- **The zone is v-herd.app's, at Cloudflare, where the domain is registered**: `@` and `*` A records
+  pointing at the box, DNS only. Proxied, Cloudflare would terminate TLS in front of the box, which
+  is another design. The box holds one API token, scoped to DNS edits on that one zone.
+- **The testbed runs plain http, on `shepherd2.test`**: no resolver, no token, every router on the
+  http entrypoint, password sign-in (`D_admin_login`). Which of the two a box runs is fixed at
+  install by the domain the installer writes as `hostDNS` (`D_java_admin`), and never switched on a
+  live box. Not yet built: every router is https-only today, and the admin builds each app's URL as
+  `https://`.
+
+**A wildcard is DNS-01 by definition** (`R_tls_wildcard`), and DNS-01 issues before any app exists,
+without the box answering anything. **On `.app`, a certificate error is a dead end**: all of `.app`
+is on the browsers' HSTS preload list, so browsers use https from the first visit and give no way
+past a bad certificate; a certificate that exists before the first app does is the one shape in
+which no app is ever caught without one. **Traefik already terminates TLS and keeps the certificate
+it serves**, and its ACME client is lego, with Cloudflare among its providers (`R_dns_api`), so
+issuance and renewal are configuration, with no timer, hook or certificate file of ours.
+**Cloudflare over GoDaddy**, the provider v2 used: GoDaddy holds its DNS API to accounts with ten or
+more domains or a paid plan, and its key reaches every domain on the account, where a Cloudflare
+token is scoped to one zone (`R_dns_api`). **One provider**, because each provider is a code path
+nobody drills. **Rate limits stop mattering**: one certificate, renewed every sixty days or so, is
+far below every Let's Encrypt limit. **A mode is its domain, so it is never switched**: no browser
+loads v-herd.app over http, all of `.app` being preloaded, and `shepherd2.test`, a reserved name with
+no public zone, can never get a certificate over DNS-01. Switching a box is therefore a new
+`hostDNS`: every app's URL, the router labels baked into every running container at `docker run`,
+and the sign-in (`D_admin_login`) — a reinstall in all but name.
+
+The Dokku variant had a second reason the mode was one-way, nginx's default HSTS header pinning
+https into every visitor's browser for half a year (shepherd2-dokku's `design/decisions.md` → *Why
+one wildcard certificate from certbot over Cloudflare DNS, and why is `http` a mode rather than a
+fallback?*). For Traefik it is **[unverified]**: nothing in our router labels or
+`docker-compose.yaml` asks for HSTS, and whether Traefik sends it unasked was not checked. On
+v-herd.app the preload list does as much for every name regardless.
+
+Why not a certificate per app over HTTP-01 or TLS-ALPN-01, a resolver's usual setup: an ACME order
+per app at its first start, every one counted against Let's Encrypt's limits and all of them
+ordered again on a fresh box, and on `.app` an app whose order fails cannot be opened at all. Why
+not certbot beside Traefik, the Dokku variant's answer, chosen there because nginx has no ACME
+client: here it is a second ACME client on the host, with a deploy hook and a file-provider
+configuration of ours to hand Traefik each renewal, for what Traefik's resolver does in its own
+process; and Ubuntu's `certbot-dns-cloudflare` runs on a `cloudflare` library its upstream excludes
+(`R_dns_api`). Why not lego beside Traefik: the same client Traefik embeds, run a second time by us,
+with no timer of its own, and in Ubuntu's archive a major version behind, on 24.04 at least
+(`R_dns_api`). Why not another DNS provider: v-herd.app is registered at Cloudflare, so its zone is
+there with nothing to move; no provider besides GoDaddy was weighed against it.
+
+The cost. **A wildcard covers no custom domain**; how a project's own domain gets https is not
+decided here. **The zone is tied to Cloudflare**; moving it is a change to the resolver's
+configuration and a new token, not a flag. **A DNS API token lives on the box**, root-only; it can
+rewrite the zone, which makes it a bigger secret than any certificate, and one more reason
+`D_single_operator` holds. **The testbed exercises none of the https half**: the resolver, the token
+and Google sign-in first run on a box with a real zone.
+
+## D_host_os — Why Ubuntu 26.04 rather than 24.04?
+
+**Ubuntu 26.04 LTS, on the box and on the dev box**, deliberately the same, so a bug is never "the
+dev box runs another release". Docker and Compose come from Ubuntu's archive, so the release
+decides the Docker the box runs; everything else is an image — Traefik's, Jenkins', the buildpack
+builder's (`R_herokuish`) — or ours. On 2026-12-01 the testbed ran the installer on a fresh Ubuntu
+26.04.1 to the end: Docker 29.1.3 and Compose v2 2.40.3 from Ubuntu's archive, the containerd
+snapshotter active.
+The installer is to accept that one release by name; today its header asks for 24.04 or higher,
+and it checks nothing.
+
+**A box lives for years, and the riskiest thing a single box does is a release upgrade under its own
+apps**: `do-release-upgrade` moves Docker, containerd and Bash at once, with every app on the box
+and no second box to fail over to. A box started on 24.04 inherits that upgrade by 2029, when
+24.04's standard support ends; one started on 26.04 spends the same risk now, before anything
+depends on it, and pushes the next to 2031. v-herd.app is a new box, so the choice costs no upgrade.
+
+Why not 24.04: older and better trodden, and that is all; the reason it had in the Dokku variant,
+Dokku's CI exercising 24.04 alone, went with Dokku. Two 26.04 platform changes reached Dokku's users
+rather than its tests: Bash 5.3 turned a tolerated pattern into a hard error, and sudo-rs, 26.04's
+`sudo`, ignores `-E` (shepherd2-dokku's `design/decisions.md` → *Why Ubuntu 26.04 rather than
+24.04?*). Our installer and scripts are Bash run as root, so both classes reach us as well; the
+installer has met them once, on the testbed, and ran to the end. Why not 22.04: older, for no
+benefit. Why not another distribution: the dev box is Ubuntu, and one release on both is the point.
+
+The cost. **The Docker it ships turns away old API clients**: Traefik must be 3.6 or newer
+(`docker-compose.yaml`), and anything else that talks to the socket from its own image must keep up;
+Jenkins and the admin borrow the host's `docker` binary, which keeps them in step. **Anything passed
+through `sudo` is passed by name** — `--preserve-env=NAME`, never `sudo -E`. **The installer's one
+run on its own release is the testbed's**; the box it is for has not run it yet.
+
+## D_java_admin — Why is the admin our own Vaadin web admin and CLI, kept in this repo?
+
+**Anyone with a vaadin.com Google account registers and runs their own projects from the browser,
+and sees only their own.** That takes four things together: a browser UI, a Google sign-in held to
+one domain, a project list per owner, and registration from that browser. shepherd-java, the admin
+v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmailsEndingWith`, a
+`UserRegistry` with `USER` and `ADMIN`, and `Project.canEdit()` over the owner and
+`additionalAdmins`.
+
+- **Three Gradle modules at this repo's root**: `shepherd-java-api`, the library whose
+  `ShepherdClient` drives Jenkins and Docker; `shepherd-web`, the Vaadin web admin; and
+  `shepherd-cli`, the same library from a shell, which is the operator's tool and the call that
+  deploys at the end of every build. They were copied from shepherd-java-client at its `b92c65a`
+  on 2026-12-01, without its history, and lost the Kubernetes backend in the same pass.
+- **The descriptor is the source of truth**: `/etc/shepherd/java/projects/<id>.json`, written by
+  the admin, with Docker and Jenkins converged onto it.
+- **`shepherd-java-api` is no longer published to Maven Central**; the published versions stay.
+  The old repo is frozen as v1's admin until v-herd.eu retires.
+- **It assumes its one deployment** (the owner, 2026-12-01): deployed on v-herd.app,
+  `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com` addresses. These are values the
+  installer writes into `/etc/shepherd/java/config.json` (`hostDNS`, `googleSSOClientId`,
+  `ssoOnlyAllowEmailsEndingWith` and the rest), never a prompt and never a literal in the Kotlin
+  code. The testbed is the one box that gets other values (`D_admin_login`, `D_wildcard_cert`). Not
+  yet so: the installer writes `hostDNS` as `mydomain.me` and neither Google field, `Config`
+  defaults `hostDNS` to `v-herd.app`, and the admin's address is a literal in `UserRegistry`.
+
+**It already exists, and it is the only road that meets the requirement whole**: every road below
+either writes a browser UI with sign-in and ownership from scratch or goes without one. **It is a
+Vaadin app, which suits Vaadin the company** and the Vaadiners who use it. **One repo describes the
+box**: the naming contract (`shepherd_<id>`, `shepherd/<id>`, `<id>.shepherd`) is written twice, in
+the installer's Bash and in the admin's Kotlin, and the two call each other — every Jenkins job the
+admin creates runs `shepherd-build` from `shepherdHome`, and `shepherd-build` ends in
+`shepherd-cli restart` — so a change to either side lands in one commit (`D_docker_traefik`). **The
+library stops being published** for the same reason: its scope is one box, and reuse by anybody
+else is doubtful. **One deployment needs no configuration surface**: a knob nobody turns is a code
+path nobody drills, so a value becomes configurable only when someone else wants to run the box.
+
+Why not CLI only, over SSH, which shepherd2-dokku chose until 2026-11-18 when the requirement had
+been relaxed so that the JVM could go: a Vaadiner has nothing to log in to, and every user needs a
+key and a shell on a box where a shell reaches Docker (`D_single_operator`). Why not a TUI on
+Tuile, reached over SSH: the cheapest to build, and the same key per user. Why not Jenkins' own UI,
+the third-party UI already on the box: Jenkins knows jobs, not projects, so it knows neither the
+descriptor, the container nor the runtime limits; its per-job permissions are a plugin the
+installer turns off;
+and it would have to face the internet, where it stays hidden so that its almost weekly updates can
+wait. Why not oauth2-proxy held to vaadin.com in front of something small, a read-only status page
+or a small web UI over the CLI: a gate without ownership, through which everyone could destroy
+every app; the status page answers "is everything up", not "let me register my project"; and the
+small web UI is a web UI written from scratch when one exists. Why not a PaaS's own UI, Dokploy's,
+Coolify's or CapRover's: each comes with its platform, which `D_docker_traefik` turns down, and
+Dokploy's has no Google sign-in; Dokku has no web UI outside Dokku Pro, which is proprietary, paid
+and licence-checked against the public internet (shepherd2-dokku's `design/decisions.md` → *Why is
+the admin shepherd-java-client, driving Dokku directly?*). Why not keep shepherd-java-client a repo
+of its own, consumed from Maven Central: two repos describing one box, a release between every
+change and its first use, and the naming contract mirrored across a repo boundary. Why not ask for
+the deployment's values at install: the answer would be the same every time, and the testbed
+installs unattended. Why not literals in the code: the testbed runs the same build with other
+values, and the box's own `config.json` is where the operator looks for them.
+
+The cost. **A JVM runs on the box**, the admin's, beside Jenkins'; whether it runs in a container,
+as today, or on the host is open. **The admin holds root over every app**: it drives Docker through
+its socket, so its sign-in is the box's real security perimeter (`D_single_operator`,
+`D_admin_login`). **The Vaadin app is ours to keep up**: Vaadin, Kotlin and every other dependency
+move, and nobody else upgrades them. **A fix v1 also needs is made twice** until v-herd.eu retires,
+in the frozen repo and here. **Another deployment edits the installer**, since the values are
+written there and never asked for.
+
+## D_single_operator — Why is there exactly one SSH keyholder, with every other user in the admin?
+
+Shepherd has always had users, each seeing, creating, editing and deleting only their own projects,
+and nothing under the admin can carry that. **Docker has no users**: whoever reaches its socket
+starts any container, privileged ones included, and so holds every app and the host. **Jenkins'
+permissions per job are a plugin** the installer turns off, and Jenkins is meant to be hidden from
+the internet anyway. So "every user gets a shell" is not a mapping of the old model; it is its
+removal.
+
+- **Exactly one person holds a key: the operator**, root over SSH, keys only. They run `docker`,
+  `docker compose` and `shepherd-cli` from one shell, and are the one person who reaches Jenkins.
+- **Every other user is in the web admin and never gets a key** (`D_java_admin`). Ownership lives
+  in the admin: a user sees and edits the projects `Project.canEdit()` allows, those they own or
+  are an additional admin of, and only an `ADMIN` sees all of them, registers a project for someone
+  else or names its additional admins.
+- **Jenkins has one account**, the operator's, whose password the admin also holds in
+  `config.json` to drive it. Jenkins is to be hidden from the internet; today's
+  `docker-compose.yaml` still routes it at `jenkins-admin.<domain>`.
+- **Root over every app is acceptable for the admin.**
+- **The emergency path is the operator over SSH with plain `docker` and `docker compose`.**
+  Stopping, starting, inspecting and reading the logs of any container, the admin's own included,
+  needs no JVM. What needs the admin is turning a descriptor into a container: a registration, a
+  changed setting, the deploy at the end of a build.
+
+**Every way of giving a second person a shell gives them the Docker socket**, and with it every app
+and the host, while still giving nobody a browser sign-in. **The admin enforces ownership in its
+own code**, where shepherd-java already had it written, and drives Docker with power over every
+app. **The apps don't depend on the admin**: Docker's restart policy keeps them up, so a broken
+admin, Google client or JVM costs the users their self-service and their deploys, never their
+running apps, and never the operator their box.
+
+Why not a key per user in the `docker` group: root on the box for everyone, with no line between
+one user's containers and another's. Why not a Docker authorization plugin holding each user to
+their own containers: a security-critical component in Docker's own request path, ours to write or
+adopt and keep, and still no browser sign-in and no self-registration. Why not Jenkins' users with
+per-project permissions: Jenkins knows jobs, not containers or descriptors; its per-job permissions
+are the plugin the installer turns off; and Jenkins would have to face the internet. Why not a TUI
+each user reaches over SSH: a key per user, which is the shell above.
+
+The cost. **The admin's sign-in is the box's real security perimeter.** The Google domain
+allowlist, who holds `ADMIN`, and `canEdit()` are security-critical code, because whoever gets past
+them can register a project from any repo and run its code on the box (`D_admin_login`). **A
+hand-typed `docker` command or a hand-edited descriptor bypasses every ownership rule**, accepted
+because the only person who can type one is the operator.
+
+## D_admin_login — Why do users sign in through Google, and the one admin with a random password?
+
+`D_single_operator` puts every user but the operator in the web admin, so its sign-in decides who
+may run code on the box. shepherd-java brings two mechanisms: Google sign-in held to one email
+domain, and passwords in its own `UserRegistry` (`/etc/shepherd/java/webadmin-users.json`), which
+seeds `mavi@vaadin.com` with the password `admin` into any empty registry, production included.
+
+- **Every user registers themselves through Google.** A first sign-in by an unknown address that
+  the domain allowlist accepts creates an ordinary `USER`: shepherd-java's `loginViaGoogleSSO`, and
+  the self-service of `D_java_admin`. The allowlist is `ssoOnlyAllowEmailsEndingWith`, which the
+  installer sets to `@vaadin.com`; the button also asks Google for that domain's accounts only.
+- **`mavi@vaadin.com` is the one `ADMIN`**, its address read from `config.json` (`D_java_admin`).
+  On first start with an empty registry the admin creates it with a random long password, written
+  to `/etc/shepherd/java/admin-password`, mode 0600, root-only; the log names the file, never the
+  password. On v-herd.app the operator signs in through Google, and the file is the way back in if
+  Google sign-in ever breaks, a misconfigured or expired OAuth client say; on the testbed it is
+  read once with `sudo cat`. Not yet built: `UserRegistry` still seeds the literal address with
+  `admin`, and the installer's closing steps tell the operator to log in with it.
+- **v-herd.app signs in through Google, over https; the testbed has password sign-in only, over
+  http** (`D_wildcard_cert`). Google accepts no plain-http redirect, localhost aside, so it cannot
+  sign anyone in to a VM on `shepherd2.test`: the testbed's `config.json` leaves `googleSSOClientId`
+  unset, which hides the button.
+- **The registry need not survive a reinstall.** It caches who has signed in: Google users come back
+  at their next sign-in, and the admin is created again at first start. Only the testbed's password
+  users are lost, and the testbed is throwaway.
+
+**A known password is root over every app on a box with a public IP**, since whoever logs in can
+register a project from any repo and run its code. A random one costs the operator one `sudo cat`,
+and the file is the break-glass sign-in v-herd.app needs anyway. **Google keeps every colleague's
+password**: the operator hands out and resets none, and an address that leaves vaadin.com can no
+longer sign in. **Password sign-in on the testbed keeps the admin testable** on a throwaway VM, with
+no real zone and no Google client.
+
+Why not shepherd-java's default, `admin` in any empty registry: the known password above, on
+v-herd.app. Why not a known password for the testbed only, behind a flag: the seed would sit in the
+same build that runs v-herd.app, one wrong flag away from production, to save one `sudo cat`. Why
+not passwords for everyone: the operator would hand out and reset every colleague's, and nobody
+could register themselves. Why not no admin on the testbed: testing the admin would then need a
+real zone and a Google client every time.
+
+The cost. **Passwords cross the wire in clear text on the testbed**, acceptable only because it is
+a throwaway VM behind the dev box's NAT. **An unset allowlist lets every Google account in**: with
+`ssoOnlyAllowEmailsEndingWith` missing or empty, any address may sign in, register a project and run
+its code. The installer writing it is load-bearing, and nothing in the admin refuses a Google client
+configured without it.
+
+## D_quota — Why does the admin enforce the memory quota, and nothing enforce it on the operator?
+
+Each project claims a runtime memory limit and a build one, and Docker enforces each on its own
+container: `docker run -m` for the app, and for the build once it runs under `docker run`
+(`D_buildpack`). A limit is a ceiling, not a reservation, so the box's memory is shared on promise,
+and nothing in Docker sums the promises or refuses the one that doesn't fit.
+
+- **`ShepherdClient.validate()` refuses any create or update that would take the box over
+  `memoryQuotaMb`**: every project's runtime memory plus the largest build memory, since Jenkins
+  runs one build at a time (the `concurrentJenkinsBuilders` largest, and that is 1). It also holds
+  each project under `maxProjectRuntimeResources` and `maxProjectBuildResources`.
+- **The sum is read from the descriptors**, the source of truth Docker is converged onto, so a
+  project counts from its registration, before its first build has made a container.
+- **Both front-ends go through it**: the web admin and the CLI create and update through the same
+  client.
+- **A hand `docker run` or `docker update`, or a descriptor edited by hand, bypasses it**, and that
+  is accepted. `stats`, in the CLI and in the web admin, shows the quota beside the host's own
+  memory.
+- **`memoryQuotaMb` and the two caps are in `config.json`**, written by the installer for the one
+  box (`D_java_admin`).
+
+**Everyone but the operator goes through the admin** (`D_single_operator`), so the admin is an
+enforcement point that leaves out only the one person trusted with the box. **Counting descriptors
+rather than containers** keeps the descriptor the source of truth: a claim is real from
+registration, whether or not its build has run yet.
+
+Why not count Docker's own state, every container's memory limit, as the Dokku variant summed
+Dokku's: a hand-started container would count, but a project whose first build has not finished
+would not, and the hand-started containers are the operator's, whom this entry leaves out anyway.
+Why not hold the operator too, with a Docker authorization plugin or a wrapper around `docker`: a
+component in Docker's path, ours to keep, and the one person it would stop is the one who can remove
+it. Why not report only, a cron that complains: users would over-commit the box first and hear of it
+after, when every one of them already passes through the admin. Not explored:
+`--memory-reservation`, a soft claim in place of limits, letting the kernel arbitrate
+(`R_resource_limits`).
+
+The cost. **The quota holds on the operator's path only as far as their discipline does**, and a
+lapse shows only in the host's memory, since the quota counts descriptors. **The largest build is
+claimed box-wide**, so one project asking for a big build lowers what every project's runtime may
+claim. **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**: the quota trusts the
+config, and nothing reads the number off Jenkins. Not yet so: the installer writes 1, and its
+closing steps ask for two executors. **A build's claim is not yet enforced**: until the build step
+runs under `docker run`, its memory limit binds nothing (`D_buildpack`).
+
+## D_admin_namespace — Why are project ids beginning with `admin` or ending in `-admin` reserved?
+
+A project's id is its hostname, `https://<id>.v-herd.app`, and hostnames there are first-come. The
+admin plane lives under the same wildcard: the web admin at `admin.<domain>`, and in v2 Jenkins at
+`jenkins-admin.<domain>`, a router that goes once Jenkins is hidden. Any admin surface still to
+come, a status page or a build-log view, is reached over https as well, and so needs a name under
+the wildcard.
+
+- **`admin`, any id ending in `-admin`, and any id beginning with `admin` are refused**:
+  `jenkins-admin` as well as `admin-status` and `admintools`. Not yet built for the prefix:
+  `ProjectId.isReserved` checks only `admin` itself and the suffix.
+- **The admin checks it at its own entry point**, in `createProject` and in `validate()`, so the
+  web admin and the CLI refuse alike. Nothing else is reserved.
+
+**A namespace is far cheaper to reserve than to reclaim.** Reclaiming one means renaming a live
+project, and the id is its URL, its container, image and network, its Jenkins job, its descriptor
+and its build cache volume (`D_buildpack`): a destroy-and-recreate that loses the cache and breaks
+every link to the app. Reserving costs one expression, paid once. **The wildcard certificate already
+covers the name** (`D_wildcard_cert`), so an admin surface needs no certificate work, only a name
+that is still free. **A prefix leaves room** for whatever admin surface comes next, where a list of
+names needs extending each time one is wanted, by which time it may be taken. **The suffix is a name
+v2 actually chose**, `jenkins-admin`.
+
+Why not reserve nothing: a free namespace is a property of today, and the rule cannot be added later,
+once someone owns the name. Why not keep only the prefix, as the Dokku variant did on the grounds
+that the suffix protects names nobody will choose (shepherd2-dokku's `design/decisions.md` → *Why
+are app ids beginning with `admin` reserved?*): v2 chose one, and a reserved name once freed cannot
+be taken back from whoever registers it. Why not put admin surfaces on the apex, `v-herd.app`
+itself, and reserve nothing: the apex is one name, so the second surface needs a subdomain anyway.
+Why not enforce it below the admin, refusing such a router in Traefik or such a container in Docker:
+the only person who can start a container by hand is the operator the rule is for
+(`D_single_operator`); the admin validates its own entry point and leaves Docker's alone.
+
+## D_no_backup — Why is there no backup of the box?
+
+Losing the box is recovered by a reinstall: the installer on a fresh Ubuntu, then each project
+registered again and rebuilt from its repo. Nothing on the box is backed up (the owner, 2026-09-09).
+
+**The hosted apps are demos**, and a demo is re-created from its git repo; nobody needs its old
+state back. What has to be reproducible is the box itself, from this repo alone, which is the
+installer's whole job anyway.
+
+Why not back up `/etc/shepherd` and the volumes nightly: one more job to run, watch and rehearse,
+on a platform whose upkeep has to stay small next to the apps it hosts, for state nobody misses.
+
+The cost. **The descriptors go with the box**, and with them each project's env vars and licence
+keys, which their owners enter again. **A project's database goes with it too**, once the admin
+runs Postgres.

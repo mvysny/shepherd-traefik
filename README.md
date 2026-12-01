@@ -1,56 +1,30 @@
-# Shepherd (Traefik)
+# Shepherd
 
-> **Being rebuilt from the ground up, since 2026-12-01**, as the next Shepherd: apps built by a buildpack
-> rather than from their `Dockerfile`, installed fresh on v-herd.app. Until then this file describes v2 as it
-> runs today. The admin, formerly [shepherd-java-client](https://github.com/mvysny/shepherd-java-client), now
-> lives here too.
+Shepherd is a small hosting platform for demos: it polls git repos, builds each one with a buildpack
+and runs it as a container at `https://<id>.v-herd.app`, mostly Vaadin apps by Vaadin employees.
+It is plain Docker, Traefik and Jenkins on one Linux box, glued by a Bash installer and a Vaadin web
+admin where anyone with a vaadin.com Google account registers and runs their own projects.
 
-Builds given git repos periodically and automatically deploys them to a Linux box running
-[Traefik](https://traefik.io).
-Serves as a homebrew "replacement" for Heroku, to publish your own pet projects.
-Built with off-the-shelf tools: Jenkins and Traefik.
+> **Being rebuilt from the ground up, since 2026-12-01.** The code is still v2's, which builds each app
+> from its own `Dockerfile` and installs half by hand; the sections below describe that v2 as it runs today.
+> What changes is in [design/ideas/v-herd-next.md](design/ideas/v-herd-next.md). The admin, formerly
+> [shepherd-java-client](https://github.com/mvysny/shepherd-java-client), lives here now; that repo stays
+> frozen for the Kubernetes-based [shepherd](https://github.com/mvysny/shepherd) until v-herd.eu retires.
+> The Dokku and Dokploy attempts, [shepherd2-dokku](https://github.com/mvysny/shepherd2-dokku) and
+> [shepherd2-dokploy](https://github.com/mvysny/shepherd2-dokploy), are archived.
 
-How this works:
-
-* All apps run as docker images.
-* Traefik listens on https 443 (or http 80 in toy mode) and proxies requests to appropriate docker images.
-* Jenkins rebuilds project Docker images and restarts docker containers automatically.
-* Docker service [keeps the docker containers up-and-running](https://mvysny.github.io/vaadin-docker-service/)
-* The Shepherd Web Admin (`shepherd-web`, in this repo) allows easy Shepherd administration via a browser.
-
-In more details:
-* You have a DNS domain, e.g. `foo.com`, pointing to your machine.
-* The machine runs Traefik which [proxies requests](https://mvysny.github.io/2-vaadin-apps-1-traefik/) to appropriate docker images.
-  * Apps are then published at `myapp23.foo.com`
-  * Traefik also unwraps https to http and uses Let's Encrypt to obtain and update https certificates.
-* Jenkins runs in Docker like all other hosted apps, at `jenkins-admin.foo.com`
-  * Traefik routes to Jenkins like to any other app.
-  * To isolate Jenkins from other apps for security reasons, Jenkins runs on its own private Docker network, `admin.int`
-  * Needs to be accessible from outside, so that plugins can be upgraded; also we can't restart Jenkins when there are ongoing builds...
-  * Jenkins simply runs `/opt/shepherd-traefik/installer/shepherd-build PROJECTID` to rebuild the project and to start the docker container.
-  * Jenkins **polls** each repo on a schedule rather than waiting for a push, so that Shepherd can host repos
-    you don't own; see `D_poll_scm` in [DECISIONS.md](DECISIONS.md).
-* Shepherd Web Admin runs in Docker as well, hosted at `admin.foo.com`
-  * Also runs on private Docker network `admin.int`
-* A https certificate for the wildcard DNS is obtained automatically by Traefik: [2 Vaadin apps 1 Traefik](https://mvysny.github.io/2-vaadin-apps-1-traefik/)
-* Every project runs in docker container:
-  * The main web service exposes port 8080 and has its own private network, which keeps the apps separated.
-  * The docker container is named `shepherd_PROJECTID`; the docker image is named `shepherd/PROJECTID`; the docker network is named `PROJECTID.shepherd`
-  * TODO Postgres Service
-
-> Note: the [previous Vaadin Shepherd](https://github.com/mvysny/shepherd) ran the same thing on Kubernetes;
-> this rewrite uses plain Docker + Traefik instead. Why, and what replaced each piece of Kubernetes:
-> `D_kubernetes` and `D_docker_traefik` in [DECISIONS.md](DECISIONS.md).
-
-## Where things are documented
+## Where things are
 
 | If you want to… | Read |
 |---|---|
-| run, install or troubleshoot this box | this file |
-| know what one script does, its arguments and env knobs | the comment header at the top of that script |
-| know *why* it's built this way, and what was rejected | [DECISIONS.md](DECISIONS.md) (`D_` entries) |
-| know whether an off-the-shelf PaaS could replace it | [COMPARISON.md](COMPARISON.md) (`R_` requirements + product survey) |
+| run, install or troubleshoot the box, or put your project on it | this file |
+| know what one script does, its arguments and env knobs | the comment header at the top of that script, in `installer/` |
 | configure the admin, or register a project from the CLI | [The admin](#the-admin-shepherd-web-and-shepherd-cli), below |
+| see how the pieces fit together | [design/architecture.md](design/architecture.md) |
+| know *why* it's built this way, and what was rejected | [design/decisions.md](design/decisions.md) (`D_` entries) |
+| know what Docker, herokuish, Traefik or the PaaS products we didn't pick actually do | [design/research.md](design/research.md) (`R_` entries) |
+| test a change before it reaches a real box | [design/testing.md](design/testing.md) |
+| see what is still being figured out | [design/ideas/](design/ideas/) — `ls` is the index |
 | change the code without breaking something remote | [AGENTS.md](AGENTS.md) |
 
 ## Minimum requirements:
@@ -108,7 +82,7 @@ $ /opt/shepherd-traefik/installer/shepherd-traefik-connect-networks
 the existing attachments.
 
 The full account of the failure mode is the `WHY THIS IS NEEDED` block at the top of that script;
-why apps get a network each at all is `D_network_per_project` in [DECISIONS.md](DECISIONS.md).
+why apps get a network each at all is `D_network_per_project` in [design/decisions.md](design/decisions.md).
 
 ## Scripts you run
 

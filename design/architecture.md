@@ -1,0 +1,93 @@
+# Architecture
+
+How the pieces compose — what no single symbol can say and what would be expensive to overturn:
+the box's inventory, the wiring, the flows, where to start reading. **Normative: the code
+conforms.** Change this file first, then the code. Not here: why (`decisions.md` — cite the `D_`),
+what upstream does (`research.md` — cite the `R_`), one symbol's or one script's behaviour (its doc
+comment or comment header), the module map (`AGENTS.md`). The code is still v2's where the build
+step, the installer and the hidden Jenkins are concerned; for those, this file is the target.
+
+---
+
+## The box
+
+One Ubuntu 26.04 machine (`D_host_os`) running Docker, with Shepherd's scripts in
+`/opt/shepherd-traefik/installer` (`shepherdHome` in the config) and its state in `/etc/shepherd`:
+
+- **`int_traefik`**, from `installer/docker-compose.yaml`: the reverse proxy on :80 and :443. It
+  discovers containers through the Docker socket, routes `https://<id>.v-herd.app` by their labels,
+  and holds the one wildcard certificate (`D_wildcard_cert`).
+- **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`); one executor, so one
+  build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
+  no Traefik route.
+- **`int_shepherd`**: the admin, serving the web admin on 8080 behind Traefik at
+  `admin.v-herd.app`, with the CLI inside (`D_java_admin`). It holds the Docker socket.
+- **`admin.int`**: the network of the three admin containers; no app ever joins it
+  (`D_network_per_project`).
+- Per project `<id>`: the descriptor `/etc/shepherd/java/projects/<id>.json`, the source of truth;
+  the network `<id>.shepherd`, joined by the app and Traefik only; the cache volume `cache-<id>`
+  (`D_buildpack`); the image `shepherd/<id>`; the container `shepherd_<id>`, restarted by Docker's
+  restart policy.
+- **`/etc/shepherd/java/config.json`**: the box-wide settings, written by the installer: the memory
+  quota and per-project maxima (`D_quota`), Jenkins' address and credentials, `hostDNS`, Google
+  sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
+- **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: prunes images and
+  the per-project caches weekly.
+
+## Wiring
+
+- The admin's modules depend downward: `shepherd-web` and `shepherd-cli` → `shepherd-java-api`.
+  Nothing in `shepherd-java-api` references Vaadin.
+- Both front-ends reach the box through one interface, `ShepherdClient`. Production wires
+  `JenkinsBasedShepherdClient` in `LocalFS.createClient()`, from the config; dev mode and the tests
+  wire `FakeShepherdClient`, which needs neither Jenkins nor Docker.
+- `JenkinsBasedShepherdClient` composes `SimpleJenkinsClient` (Jenkins' REST API; a job's name is
+  the project id, its build step calls `<shepherdHome>/shepherd-build <id>`) with
+  `TraefikDockerRuntimeContainerSystem` (the `docker` CLI: networks, `docker run` with Traefik
+  labels, logs and stats).
+- In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
+  swap in fakes through `Services.newFake()`.
+- The build step is a script Jenkins runs, not admin code: it reaches the admin back only through
+  `docker exec int_shepherd shepherd-cli restart -p <id>`.
+
+## Flows
+
+**A commit lands** (every five minutes, per project):
+
+1. Jenkins' git trigger sees the branch moved and runs the job, which exports the project's build
+   env vars and calls `shepherd-build <id>` in the checkout.
+2. `shepherd-build` streams the checkout and the env vars into a build container from the pinned
+   herokuish image, with `cache-<id>` mounted and the project's build memory and CPU as its limits;
+   the buildpack named for the project compiles it (`D_buildpack`).
+3. The finished container is committed as `shepherd/<id>` with `/start web` as its command, and
+   removed.
+4. `shepherd-build` asks the admin to restart the project; the admin stops and removes
+   `shepherd_<id>`, then starts it again from the new image on `<id>.shepherd`, with `PORT=8080`,
+   the runtime env vars, memory and CPU limits, and Traefik's labels.
+5. Traefik sees the new container and routes `<id>.v-herd.app` to it.
+
+**A project is registered** (web admin or `shepherd-cli create`):
+
+1. `ShepherdClient.validate()` checks the reserved ids (`D_admin_namespace`), the per-project
+   maxima, the box's memory quota with this project added, and what the backend supports.
+2. The descriptor is written to `/etc/shepherd/java/projects/<id>.json`.
+3. The network `<id>.shepherd` is created and Traefik connected to it.
+4. The Jenkins job is created and its first build started.
+
+**A project is saved** (`updateProject`): the descriptor is rewritten first; then a change to what
+the build sees starts a Jenkins build, a change only to the runtime restarts the container, and
+anything else (a description, an owner) does neither.
+
+## Where to start reading
+
+`shepherd-java-api/src/main/kotlin/ShepherdClient.kt`, then `JenkinsBasedShepherdClient.kt` and
+`containers/TraefikDockerRuntimeContainerSystem.kt`; on the box's side, `installer/install`'s header
+and `installer/docker-compose.yaml`.
+
+## What is deliberately absent
+
+- A scheduler or registry: a container is found by its name (`D_docker_traefik`).
+- Builds from an app's own `Dockerfile` (`D_buildpack`).
+- Webhooks and push-to-deploy (`D_poll_scm`).
+- Zero-downtime redeploys: the old container stops before the new one starts (`D_docker_traefik`).
+- A second node (`D_docker_traefik`).

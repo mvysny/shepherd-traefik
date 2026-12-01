@@ -75,8 +75,8 @@ fi
 
 # The per-project docker-buildx layer caches live here; `shepherd-build` points
 # --cache-from/--cache-to at /var/cache/shepherd/docker/$PROJECT_ID.
-# Caches are per project and that separation is mandatory - see `D_no_shared_cache`
-# in DECISIONS.md for why, and https://mvysny.github.io/docker-build-cache/ for the
+# Caches are per project and that separation is mandatory - see `D_buildpack`
+# in design/decisions.md for why, and https://mvysny.github.io/docker-build-cache/ for the
 # mechanics.
 #
 # A project can additionally keep its dependency tree out of the layers entirely by
@@ -85,7 +85,7 @@ fi
 # RUN --mount=type=cache,target=/root/.gradle --mount=type=cache,target=/root/.vaadin ./gradlew clean build -Pvaadin.productionMode --no-daemon --info --stacktrace
 #
 # Note the `--mount=type=cache` arg. Caveat: with no `id=`, that mount is shared by
-# every project on this box - it is the "Known gap" in `D_no_shared_cache`, and the
+# every project on this box - the hole `D_buildpack` closes by not reading the Dockerfile, and the
 # reason config.json below pins concurrentJenkinsBuilders to 1.
 
 mkdir -p /var/cache/shepherd/docker
@@ -128,7 +128,7 @@ cat <<EOT >/etc/shepherd/java/config.json
 EOT
 # concurrentJenkinsBuilders is 1 on purpose: two parallel builders introduce Gradle
 # lock timeouts and Maven corruption on the shared dependency cache mounts.
-# Don't raise it - see `D_no_shared_cache` in DECISIONS.md.
+# Don't raise it - see `D_buildpack` and `D_quota` in design/decisions.md.
 
 # Everything is prepared now.
 echo

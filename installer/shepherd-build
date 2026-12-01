@@ -36,7 +36,7 @@ set -e -o pipefail
 #
 # The build cache directory is per project and must stay that way; the isolation is
 # enforced by the --cache-to/--cache-from flags below rather than by anything inside
-# the project's Dockerfile. See `D_no_shared_cache` in DECISIONS.md for why.
+# the project's Dockerfile. See `D_buildpack` in design/decisions.md for why.
 
 PROJECT_ID="$1"
 

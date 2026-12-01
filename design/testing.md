@@ -1,0 +1,85 @@
+# Testing
+
+How Shepherd is tested before anything reaches v-herd.app: the test levels, the testbed on the dev
+box, and the scenarios that have run, each with what it proves and what it cannot. Not here: the
+commands that run a level (`AGENTS.md` → *Commands*, and `testbed/testbed`'s own header), what
+Docker, Traefik, Jenkins or herokuish do (`research.md` — a scenario that teaches something about
+them sends that finding there), why the box is built as it is (`decisions.md`), and the scenarios
+still to run (`ideas/testbed-scenarios.md`). A scenario gets a section once it has run, under its
+date; a re-run on a later state of the installer adds a dated bullet rather than rewriting the first.
+
+---
+
+## The levels
+
+1. **Gradle tests, in the inner loop and in CI.** `./gradlew build` runs them, and GitHub Actions
+   runs the same on every push. The admin is tested against `FakeShepherdClient`, its web UI through
+   Karibu-Testing without a browser; the Jenkins job XML and the `docker run` command line the admin
+   generates are checked as strings; `RealJenkinsTest` drives a real Jenkins in a Testcontainers
+   container, so it needs a local Docker daemon. Fast and box-free, and blind to everything that
+   runs on the box: the installer, Traefik, the build step, Docker's networks.
+2. **The testbed: a real box in a VM on the dev box**, reset to a fresh Ubuntu 26.04 in seconds
+   (`D_host_os`). The installer, Docker, Jenkins, Traefik, the admin and the build step run for
+   real, laid out as on the box (`D_docker_traefik`), and builds fetch their buildpacks and
+   dependencies from the internet as the box's do (`D_buildpack`, `R_herokuish`). No certificate:
+   the testbed's domain is `shepherd2.test`, which no ACME order can reach. Everything that can be
+   tested before Hetzner is tested here.
+3. **The https rehearsal, before go-live**: the same VM, with Traefik issuing the wildcard for
+   v-herd.app's Cloudflare zone against Let's Encrypt **staging** (`D_wildcard_cert`). DNS-01 never
+   contacts the box, so a VM behind NAT issues as well as the real box does. It needs the zone on
+   Cloudflare and a token for it, which stays on the VM. Staging's certificates are untrusted, and
+   all of `.app` is on the browsers' HSTS preload list, so its checks run with `curl`, never in a
+   browser.
+4. **What only the real box shows**: the Hetzner machine, its firewall and its network, the cloud
+   metadata endpoint (`ideas/harden-container-egress.md`), production ACME issuance, real DNS
+   pointing at the box, and Google sign-in, which needs a certificate a browser trusts.
+
+## The testbed
+
+**Test boxes live on the dev box and nowhere else, and the agent drives them** (the owner,
+2026-11-18). The dev box is itself a VM, with nested KVM; its memory balloons up to 30 GB on
+demand, and its disk is extended on request, so a scenario that needs more is sized up rather than
+trimmed.
+
+- **One VM, `shepherd2-tb`**, under libvirt's `qemu:///system`, on the `default` NAT network, with
+  outbound access for apt, Docker Hub, Maven Central and git hosts. Its disk is a qcow2 overlay on
+  the base image, so the host pays only for what the VM writes. **It keeps shepherd2-dokku's names**
+  — the VM, the pool, the domain — because it is that archived repo's VM, reused, and libvirt cannot
+  rename a domain that has snapshots.
+- **The base image is Ubuntu's 26.04 cloud image**, fetched by `testbed image`, accepted only
+  against Ubuntu's signed `SHA256SUMS`, and read back through libvirt after the upload. It lives in
+  the pool `shepherd2`, at `/var/lib/libvirt/images/shepherd2/`.
+- **The snapshot `fresh`** is the VM right after cloud-init: the `ubuntu` user with the owner's key,
+  hostname `shepherd2-tb.shepherd2.test`, nothing installed. `reset` reverts to it, so every run
+  starts from the same vanilla box Hetzner would hand over.
+- **`push` copies the working tree's `installer/`**, tracked files and untracked ones git does not
+  ignore, to `/opt/shepherd-traefik/installer`, the path the installer and Jenkins expect; `install`
+  runs it from there and answers its prompts with ENTER. Nothing else of the repo reaches the VM.
+- **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
+  `curl --resolve`. Never an `/etc/hosts` line, and never a `.app` name: browsers force those to
+  https.
+- **Defaults: 4 vCPU, 4 GB, 40 GB**, enough for one 2 GB build beside Jenkins, Traefik, the admin
+  and a handful of 256 MB apps; `TESTBED_*` overrides them for a scenario that needs more, a 3 GB
+  build among them.
+
+## Scenarios
+
+### v2-install — v2's installer on a vanilla 26.04 box
+
+`reset`, `push`, `install`, then checks over `ssh`. **First run 2026-12-01**, on Ubuntu 26.04.1:
+the first run of this repo's installer on 26.04 (`D_host_os`). The installer is still v2's, which
+installs Docker and lays down the box's files, then prints the manual steps it leaves to the
+operator.
+
+- **It ran to the end**, its prompts answered with ENTER. Docker 29.1.3 and Compose v2 2.40.3 came
+  from Ubuntu's archive; apt took `docker-compose-v2` for the `docker-compose` the installer asks
+  for.
+- **Checked from inside the box**: the containerd snapshotter active; `/etc/shepherd/java/config.json`
+  written, with `shepherdHome` `/opt/shepherd-traefik/installer`; the weekly `shepherd-clearcache`
+  link in `/etc/cron.weekly/`; the `admin.int` network.
+- **Not run**: the installer's manual follow-up steps — the `docker` group id into
+  `docker-compose.yaml`, `docker compose up`, Jenkins' first-run wizard — so Traefik, Jenkins and the
+  admin never started, and no app was built.
+- **It does not prove** anything about apps, Traefik's routing or the admin; the build step, which
+  still runs `docker build` rather than a buildpack (`D_buildpack`); https (level 3, above); a
+  second run on the installed box; or `uninstall`.

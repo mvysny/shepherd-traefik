@@ -1,0 +1,65 @@
+#!/bin/bash
+# nx-build — prototype of v-herd-next's build step: what the Jenkins job would run in its workspace.
+#
+#   nx-build PROJECT_ID SRC_DIR [KEY=VALUE...]
+#
+# Builds SRC_DIR with herokuish into the image shepherd/PROJECT_ID. KEY=VALUE pairs are the project's
+# build-time config vars; they reach the build as herokuish's env dir. BUILDPACK_URL is the exception:
+# herokuish selects the buildpack from its own environment and never reads the env dir (R_herokuish),
+# so it goes in with -e, and with it into the image's configuration, which is harmless for a URL.
+#
+# - The checkout and the env dir go in as one tar stream on stdin, never as a bind mount, so the
+#   caller's paths don't matter (Jenkins runs in a container whose jenkins_home sits at another path
+#   on the host), and the build sees nothing but its own checkout.
+# - The cache is the volume cache-PROJECT_ID at herokuish's default /tmp/cache. Its name is ours:
+#   nothing in the repo can open another project's cache.
+# - The build is capped at 2 GB and 2 CPUs.
+# - /tmp/env and /tmp/app are deleted before the commit, so no config var lands in an image layer,
+#   and nothing is passed with -e, so none lands in the image config either.
+#
+# Prints the build time and the build container's peak memory (cgroup v2 memory.peak).
+set -euo pipefail
+
+id="$1"; src="$2"; shift 2
+name="build-$id"
+envdir="$(mktemp -d)"
+trap 'rm -rf "$envdir"' EXIT
+bp=()
+for kv in "$@"; do
+  if [[ "${kv%%=*}" == BUILDPACK_URL ]]; then bp=(-e "$kv"); else printf '%s' "${kv#*=}" > "$envdir/${kv%%=*}"; fi
+done
+
+docker rm -f "$name" >/dev/null 2>&1 || true
+docker volume create "cache-$id" >/dev/null
+mem="${BUILD_MEMORY:-2g}"
+docker create -i --name "$name" --memory "$mem" --memory-swap "$mem" --cpus 2 \
+  -v "cache-$id:/tmp/cache" "${bp[@]}" gliderlabs/herokuish:latest-24 \
+  bash -c 'tar -xi -C /tmp && /build; rc=$?; rm -rf /tmp/env /tmp/app; exit $rc' >/dev/null
+
+# Peak memory: memory.peak is a running maximum, so the last read before the container exits is it.
+peakfile="$(mktemp)"
+(
+  while [[ "$(docker inspect -f '{{.State.Status}}' "$name" 2>/dev/null)" != running ]]; do sleep 0.2; done
+  cg="/sys/fs/cgroup/system.slice/docker-$(docker inspect -f '{{.Id}}' "$name").scope/memory.peak"
+  while [[ -r "$cg" ]]; do cat "$cg" > "$peakfile" 2>/dev/null || true; sleep 1; done
+) &
+sampler=$!
+
+start=$(date +%s)
+set +e
+{ tar -C "$src" --exclude=.git --transform 's,^\.,app,' -c .
+  tar -C "$envdir" --transform 's,^\.,env,' -c .; } | docker start -ai "$name"
+rc=$?
+set -e
+end=$(date +%s)
+wait "$sampler" 2>/dev/null || true
+peak_mb=$(( $(cat "$peakfile" 2>/dev/null || echo 0) / 1024 / 1024 ))
+rm -f "$peakfile"
+
+if (( rc != 0 )); then
+  echo "NX: build of $id FAILED (exit $rc) after $((end-start))s, peak ${peak_mb} MB"
+  exit "$rc"
+fi
+docker commit --change 'CMD ["/start","web"]' "$name" "shepherd/$id:latest" >/dev/null
+docker rm "$name" >/dev/null
+echo "NX: built shepherd/$id in $((end-start))s, peak ${peak_mb} MB"

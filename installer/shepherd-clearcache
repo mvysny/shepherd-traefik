@@ -20,7 +20,7 @@ set -e -o pipefail
 # Left unchecked, build images and caches consume all disk space - hence the purge.
 # But the purge cadence IS the cache's effective lifetime: a nightly purge would
 # defeat the caching it exists to protect, so don't move this to cron.daily.
-# See `D_no_shared_cache` in DECISIONS.md.
+# See `D_buildpack` in design/decisions.md.
 
 # delete all dangling images.
 # use `docker system df` to check how much disk space docker uses.

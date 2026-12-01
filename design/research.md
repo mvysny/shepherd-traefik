@@ -1,0 +1,993 @@
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds; and the PaaS products surveyed before building on it
+
+What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
+is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
+**[docs]**, **[src]**, **[verified <date>, <version>]**, **[unverified]** (a hypothesis; a design
+built on it says so). A claim is earned by its provenance, or by having cost real work to find
+out. Checked against Docker 29.1.3 and Ubuntu 26.04 from Ubuntu's archive, herokuish v0.11.27, and
+the upstream docs as of 2026-11; a version-sensitive claim names the version it was seen on. The
+trials ran on the testbed VM (`design/testing.md`). Entries ported from the archived shepherd2-dokku
+keep their slugs and their dates. Cite by slug, `R_<slug>`, never by position; `grep '^## R_'
+design/research.md` is the index. When you have written an entry, re-read it against the one above
+for consistency; a marker already says where a claim came from, so the prose doesn't repeat it.
+
+---
+
+## R_herokuish — herokuish run by plain Docker, without Dokku
+
+- `gliderlabs/herokuish:latest-24` was herokuish v0.11.27 on 2026-11-19, bundling twelve
+  buildpacks, among them heroku-buildpack-java v84 and heroku-buildpack-gradle v50. The tag moves
+  with each release. **[verified 2026-11-19, herokuish v0.11.27]**
+- The image has no entrypoint, and `/bin/bash` as its command. **[verified 2026-11-19, herokuish
+  v0.11.27]**
+- `/build` takes the app from `/tmp/app` and config vars from `/tmp/env`, one file per variable
+  named for it, uses `/tmp/cache` as the cache, and leaves the built app in `/app`. **[verified
+  2026-11-19, herokuish v0.11.27]**
+- Both directories can arrive as one tar stream on the container's stdin, extracted before `/build`
+  runs, so the build needs no bind mount. **[verified 2026-11-19, herokuish v0.11.27]**
+- The bundled buildpacks sit in `/tmp/buildpacks` in detection order, `02_buildpack-nodejs` ahead of
+  `05_buildpack-java` and `06_buildpack-gradle`. **[verified 2026-11-19, herokuish v0.11.27]**
+- With a root `package.json` beside a Gradle build and no buildpack named, detection reports both
+  ("Detected buildpacks: nodejs gradle") and uses Node.js: the build exits 0 in 21 s without
+  running Gradle. **[verified 2026-11-19, herokuish v0.11.27]**
+- herokuish v0.11.27 selects the buildpack from `BUILDPACK_URL` in its own environment, else from
+  the repo's `.buildpacks`, else by detection. `/tmp/env` it never reads; it only hands it to the
+  buildpack's `bin/compile`. **[src]**
+- So a `BUILDPACK_URL` written only to `/tmp/env` is ignored: the logs show detection and no fetch.
+  **[verified 2026-11-19, herokuish v0.11.27]**
+- Passed with `-e`, or as the one line of the repo's `.buildpacks`, a named buildpack is fetched
+  ("Fetching custom buildpack heroku/heroku-buildpack-gradle#v50") and used, a root `package.json`
+  notwithstanding. **[verified 2026-11-19, herokuish v0.11.27]**
+- A named buildpack is checked with `git ls-remote` and fetched with `git clone --branch <ref>
+  --depth 1`; a ref that is neither branch nor tag falls back to a full clone and a checkout.
+  **[src]**
+- herokuish v0.11.27 loads the repo's `.env` into its own environment before it selects the
+  buildpack. **[src]**
+- So a `BUILDPACK_URL` in the repo's `.env` beats one passed with `-e`: with `-e` naming Gradle and
+  `.env` naming Node.js, Node.js was fetched. **[verified 2026-11-19, herokuish v0.11.27]**
+- The Java and Gradle buildpacks keep Maven's repository and `GRADLE_USER_HOME` inside the cache,
+  at `/tmp/cache/.m2/repository` and `/tmp/cache/.gradle`. **[verified 2026-11-19, java v84,
+  gradle v50]**
+- A rebuild on a kept cache is warm: a Vaadin Boot Maven app took 169 s with 918 downloads cold and
+  29 s with none warm; a Vaadin Gradle app took 250 s cold and 68 s warm. **[verified 2026-11-19,
+  java v84, gradle v50]**
+- For `java.runtime.version=21` both installed Azul Zulu OpenJDK 21.0.13.1, the build that fixes
+  Java4Shell, CVE-2026-114938. **[verified 2026-11-19, java v84, gradle v50]**
+- The Java buildpack runs `./mvnw $MAVEN_CUSTOM_OPTS $MAVEN_CUSTOM_GOALS` in a repo with the Maven
+  wrapper. **[verified 2026-11-19, java v84]**
+- The Gradle buildpack starts a Gradle daemon of its own with `-Xmx512m` and
+  `-XX:MaxMetaspaceSize=384m`. **[verified 2026-11-19, gradle v50]**
+- The JDK stays in the app, at `/app/.jdk`: 211 MB for Zulu 21. **[verified 2026-11-19, java v84,
+  gradle v50]**
+- A build container committed with `docker commit` adds only `/app` to the base image: 367 MB for
+  a Vaadin Boot Maven app, of which the JDK is 211 MB, `target/` 147 MB and the sources 9 MB. The
+  base itself is 1.1 GB, shared by every app's image. **[verified 2026-11-19, herokuish v0.11.27]**
+- `docker commit` stores the container's configuration, its environment included, in the image,
+  and leaves mounted volumes out. **[docs]**
+- A config var written to `/tmp/env` and deleted before the commit leaves no trace: a canary was in
+  neither the image's configuration nor any of its files. **[verified 2026-11-19, herokuish
+  v0.11.27]**
+- `/start web` runs the `Procfile`'s `web` line as the container's PID 1, and `docker stop` ended
+  it in 263 ms. **[verified 2026-11-19, herokuish v0.11.27]**
+- herokuish v0.11.27 runs a `Procfile` line as `exec setuidgid <user> $(eval echo <line>)`, with
+  no shell of its own. **[src]**
+- So shell operators act on that hidden `echo`, not on the command: `web: echo a && echo b` printed
+  `a b`. **[verified 2026-11-19, herokuish v0.11.27]**
+- A classpath of `target/*:target/dependency/*` on a `Procfile` line reaches `java` unexpanded,
+  and java's own wildcard resolves it. **[verified 2026-11-19, herokuish v0.11.27]**
+- The image is built `FROM heroku/heroku:24-build`
+  ([`Dockerfile` at v0.11.17](https://github.com/gliderlabs/herokuish/blob/v0.11.17/Dockerfile)).
+  **[src]**
+- At v0.11.17 the bundled buildpacks, in detection order, were `multi, ruby, nodejs, clojure, python,
+  java, gradle, scala, php, go, static, null`, each pinned — `heroku-buildpack-java` v81,
+  `heroku-buildpack-nodejs` v366, `heroku-buildpack-gradle` v49, `dokku/heroku-buildpack-multi`
+  v1.2.0. **[src]**
+- When no bundled buildpack detects the app, the build fails at detection; herokuish's last
+  bundled buildpack is `null`, which may match anything. **[unverified]**
+- The cache path is `CACHE_PATH`, one of herokuish's path variables with a default
+  ([README](https://github.com/gliderlabs/herokuish/blob/master/README.md)): a build run with
+  `--env=CACHE_PATH=/cache` and the cache volume mounted at `/cache` uses it. **[src]**
+- Each buildpack's `bin/compile` receives the build, cache and env directories as `BUILD_DIR
+  CACHE_DIR ENV_DIR`, so a buildpack sees the cache as `CACHE_DIR`. **[src]**
+- A `.buildpacks` with exactly one entry is treated as `BUILDPACK_URL`, bypassing
+  `heroku-buildpack-multi`; two or more entries go through multi. **[src]**
+- `heroku-buildpack-multi` runs each listed buildpack's `bin/compile` with the same `BUILD_DIR
+  CACHE_DIR ENV_DIR`, and sources each buildpack's `export` file afterwards if it has one. **[src]**
+- `heroku-buildpack-multi` fails the whole build if any listed buildpack fails to detect. **[src]**
+- Under multi, an entry's `<url>#<ref>` is fetched by a full `git clone` and `git checkout "$ref"`,
+  so a commit SHA works as the ref. **[src]**
+- A named buildpack is cloned into `/tmp/buildpacks/custom`, and the pinned copies baked into the
+  image are not consulted
+  ([`include/buildpack.bash` at v0.11.17](https://github.com/gliderlabs/herokuish/blob/v0.11.17/include/buildpack.bash)).
+  **[src]**
+- So a buildpack named without a `#<ref>` builds against whatever its repository's default branch
+  holds that day, where detection would have used the version pinned in the image. **[src]**
+- A JVM app gets the newest LTS JDK unless `system.properties` pins `java.runtime.version`: on
+  2026-09-11 that was Azul Zulu OpenJDK 25, and the buildpack printed a warning naming the file.
+  **[verified 2026-09-11, `gliderlabs/herokuish:latest-24`]**
+- The java, gradle and scala buildpacks share that default, all installing the JDK through
+  `jvm-common`. **[verified 2026-09-11, `gliderlabs/herokuish:latest-24`]**
+- The JDK is kept in the cache, so a rebuild asking for the same version does not download it again.
+  **[unverified]**
+- herokuish chowns the app, build, cache, env and buildpack paths to an unprivileged user, by default
+  `herokuishuser`, and runs `bin/compile` through `unprivileged`, so the build runs unprivileged and
+  the cache is writable to it
+  ([`include/herokuish.bash` at v0.11.17](https://github.com/gliderlabs/herokuish/blob/v0.11.17/include/herokuish.bash)).
+  **[src]**
+- `_move-build-to-app` empties `/app` and moves everything out of `/tmp/build` into it, dotfiles
+  included, so the image holds the checkout as the build left it plus what the buildpack wrote there:
+  `.jdk`, `.profile.d/*.sh`, `.heroku` and `.release`. **[src, observed against
+  `gliderlabs/herokuish:latest-24`]**
+- The `.profile.d/*.sh` scripts are sourced at startup, and are what puts the JDK on `PATH`.
+  **[src]**
+- `$HOME` is `/app` during the build, so anything the build writes under `$HOME` is destroyed by
+  that move rather than shipped. **[src]**
+- `/start <type>` is a symlink into herokuish that reads that type's line out of `/app/Procfile`
+  ([`include/procfile.bash` at v0.11.17](https://github.com/gliderlabs/herokuish/blob/v0.11.17/include/procfile.bash)).
+  **[src]**
+- `$PORT` on a `Procfile` line is expanded, but a leading environment assignment fails at startup
+  with `setuidgid: fatal: unable to run FOO=bar: file does not exist`; a process that needs a
+  variable is prefixed with `env`. **[src, reproduced locally against
+  `gliderlabs/herokuish:latest-24`]**
+
+## R_cache_volume — The herokuish cache, and what the Heroku buildpacks keep in it
+
+- A herokuish build has no Dockerfile, so the app has no syntax in which to open a mount: it sees
+  only the cache directory the caller mounts, and never learns the volume's name. **[src]**
+- Two projects built from one repository, each on its own cache volume, share nothing: both cold
+  Maven builds logged 924 `Downloaded from central` lines (1:00 and 1:02 min), and the second, built
+  minutes after the first, resolved none of the `1.0-SNAPSHOT` jar the first had installed.
+  **[verified 2026-09-11]**
+- So two ids on one repository cost two full copies of its cache: 205.2 MB each. **[verified
+  2026-09-11]**
+- `docker system df -v --format '{{json .}}'` returns `Images`, `Containers` and `Volumes` arrays,
+  each volume carrying `Name`, `Mountpoint` and `Size`. **[verified, Docker 29.1.3]**
+- That `Size` is a human string in SI units (`"1.2GB"`, `"67B"`), so adding sizes up means parsing
+  them back to bytes, with 3–4 significant figures surviving. **[verified, Docker 29.1.3]**
+- The daemon walks each volume's directory to produce `Size`, so the call costs what `du` would over
+  every cache, scaling with the file count rather than the size; 0.4 s over empty volumes proves
+  nothing, and `du -sb` on the listed `Mountpoint` is the cheaper read if it proves slow.
+  **[unverified]**
+- Cache sizes after one build: 205.2 MB for a Maven app, 282.1 MB for Maven plus the Kotlin
+  compiler, and 1.3 GB for a Gradle app — 787.5 MB `.gradle/wrapper` (the distribution and the JDK),
+  560.3 MB `.gradle/caches` and 480 KB `.gradle-project` — so Gradle costs about 4.5× Maven.
+  **[verified 2026-09-11]**
+- The Heroku Java buildpack's `lib/maven.sh` exports `MAVEN_OPTS` with `-Duser.home=${build_dir}`
+  and `-Dmaven.repo.local=${cache_dir}/.m2/repository`. **[src]**
+- It also caches `.m2/wrapper` and the Maven it downloads, under `${cache_dir}/.maven`. **[src]**
+- Its default goals are `clean dependency:list install` and its default opts `-DskipTests`,
+  overridden by `MAVEN_CUSTOM_GOALS` and `MAVEN_CUSTOM_OPTS`. **[src]**
+- `MAVEN_SETTINGS_PATH` or `MAVEN_SETTINGS_URL` supplies a `settings.xml`. **[src]**
+- With `user.home` set to the build directory, `~` during the Maven build is the fresh checkout,
+  so anything the build writes under `$HOME` other than `.m2` — Vaadin's `~/.vaadin`, for one — is
+  not cached. **[src]**
+- The Heroku Gradle buildpack writes a `gradle.properties` into `GRADLE_USER_HOME` setting
+  `org.gradle.caching=true` and `org.gradle.projectcachedir=${CACHE_DIR}/.gradle-project`
+  ([`bin/compile` at v49](https://github.com/heroku/heroku-buildpack-gradle/blob/v49/bin/compile)).
+  **[src]**
+- The wrapper's Gradle distribution lands in the cache too, under `.gradle/wrapper/dists`, so Gradle
+  itself, its dependency cache and its build cache are all warm per project. **[src]**
+- It deletes `.gradle/daemon` at the start of every build. **[src]**
+- It deletes `.gradle/nodejs` at the end of every successful build (heroku-buildpack-gradle#49), so a
+  Node toolchain downloaded under `GRADLE_USER_HOME` is never cached. **[src]**
+- It refuses to take `GRADLE_USER_HOME`, `JAVA_OPTS` and `JAVA_TOOL_OPTIONS` from the ENV_DIR, so
+  setting any of them as a config var has no effect on the build. **[src]**
+- It runs `./gradlew $GRADLE_TASK`; unset, the task is `stage` if `./gradlew tasks --all` lists one,
+  else the task of a framework read from a dependency report (`spring-boot-webapp-runner`,
+  `spring-boot`, `micronaut`, `quarkus`, `ratpack`;
+  [`lib/frameworks.sh`](https://github.com/heroku/heroku-buildpack-gradle/blob/v49/lib/frameworks.sh)),
+  else `stage` again, which then fails. **[src]**
+- `GRADLE_TASK` is word-split, so flags travel in it. **[src]**
+- Its `bin/release` supplies a default `web` process only for those frameworks, so any other app must
+  commit a `Procfile`
+  ([`bin/release` at v49](https://github.com/heroku/heroku-buildpack-gradle/blob/v49/bin/release)).
+  **[src]**
+- A committed `Procfile` short-circuits `bin/release` entirely. **[src]**
+- A committed `gradlew` is mandatory: the buildpack no longer ships a fallback wrapper. **[src]**
+- A `GRADLE_TASK` in the repo's committed `.env` reaches the Gradle buildpack verbatim: the log of
+  `karibu-helloworld-application`'s build echoed `$ ./gradlew clean installDist
+  -Pvaadin.productionMode`. **[verified 2026-09-11]**
+- `-Pvaadin.productionMode` gets a Vaadin Gradle project a production build: `> Task
+  :vaadinBuildFrontend` ran and the app logged `Vaadin is running in production mode`. **[verified
+  2026-09-11]**
+- The Heroku Node.js buildpack caches into the same `CACHE_DIR`: the npm, pnpm and yarn caches and
+  `node_modules` under `${CACHE_DIR}/node/cache/`, plus any relative paths in the app's
+  `package.json` `cacheDirectories`. **[src]**
+- It skips `node_modules` when that directory is checked into source control, and honours
+  `NODE_MODULES_CACHE=false`. **[src]**
+- It prunes devDependencies at the end of its own compile. **[src]**
+- So a Node app needs no cache configuration: one build of `heroku/node-js-getting-started` left a
+  45 MB `node/cache/npm` in the cache with nothing set. **[verified 2026-09-11]**
+- Its `bin/compile` sets `NPM_CONFIG_CACHE` to a `mktemp -d` directory when unset, and `lib/cache.sh`
+  moves `${CACHE_DIR}/node/cache/npm` there on restore and back on save, so the variable relocates
+  the buildpack's own cache rather than adding one. **[src at v367]**
+- The lowercase `npm_config_cache`, the spelling npm itself reads, is never consulted by the
+  buildpack and has no effect. **[src at v367; verified 2026-09-11]**
+- Pointed inside the cache directory, `NPM_CONFIG_CACHE` makes the buildpack move a directory to a
+  sibling of itself and back, and npm then recreates the emptied path during the devDependency
+  prune, leaving a decoy directory holding only `_logs`. **[unverified]**
+- Nothing garbage-collects a cache volume: unlike a BuildKit mount cache it has no TTL and no GC
+  policy, and grows until it is removed. **[unverified]**
+
+## R_build_cache — What a warm herokuish cache saves
+
+- Rebuilt after a trivial commit on its warm cache, a Maven app's Maven run fell from 2m12s cold to
+  15.0s. **[verified 2026-09-11]**
+- So dependency resolution is the whole of a cold Maven build's cost; the warm log shows `Installing …`
+  into the cache's `.m2/repository`. **[verified 2026-09-11]**
+- A Gradle app's Gradle run fell only from 46s cold to 33s warm. **[verified 2026-09-11]**
+- The warm Gradle build took tasks out of Gradle's build cache in the cache directory:
+  `> Task :compileKotlin FROM-CACHE`. **[verified 2026-09-11]**
+
+## R_vaadin_builds — Vaadin apps under the Heroku buildpacks
+
+- `karibu-helloworld-application` (Vaadin 25.2.8, Gradle, Kotlin) runs Node in
+  `vaadinBuildFrontend`: the OOM kill of its cold build was invoked by `V8Worker`, Node's thread.
+  **[verified 2026-11-19, Vaadin 25.2.8, gradle v50]**
+- Its cold build needs more than 2 GB, and passes at 3 GB in 250 s on 2 CPUs. **[verified
+  2026-11-19, Vaadin 25.2.8, gradle v50]**
+- In `vaadin-boot-example-maven` (Vaadin 25.3.0), `vaadin:build-frontend` leaves
+  `flow-build-info.json` out of `target/classes`; the packaged project jar carries it, with
+  `"productionMode": true`. **[verified 2026-11-19, Vaadin 25.3.0]**
+- Vaadin Boot turns production mode on only when it finds that file on the classpath, and logs
+  where it looked. **[verified 2026-11-19, Vaadin Boot 13.7]**
+- Without the file, Vaadin starts in development mode: with `vaadin-dev` on the classpath the app
+  outgrew 256 MB and was OOM-killed in a loop; without it, every request answered 500, "Frontend
+  development bundle is expected to be in the project or on the classpath, but not found".
+  **[verified 2026-11-19, Vaadin 25.3.0]**
+- `dependency:copy-dependencies -DincludeScope=runtime` copies the optional `vaadin-dev` and what
+  it pulls in — `vaadin-dev-server`, `vaadin-dev-bundle`, `flow-devloop-daemon`, `copilot` — and
+  `-DexcludeArtifactIds` has to name each. **[verified 2026-11-19, Vaadin 25.3.0]**
+- That app has no `production` profile, so `-Pproduction`, its `Dockerfile`'s included, only warns.
+  **[verified 2026-11-19, Vaadin 25.3.0]**
+- Under a 256 MB limit with `-Xmx200m`, both apps idled at about 140 MiB. **[verified 2026-11-19,
+  Vaadin 25.2.8 and 25.3.0]**
+
+## R_memory_cap — A build under `docker run --memory`
+
+- `docker run --memory 2g --memory-swap 2g` caps the container's cgroup; an overrun ends with the
+  kernel killing the largest process inside it (`CONSTRAINT_MEMCG`), and nothing outside the
+  container is touched. **[verified 2026-11-19, Docker 29.1.3, kernel of Ubuntu 26.04]**
+- Close to the cap, a build thrashes long before the kill: a cold Vaadin Gradle build ran 27
+  minutes before its Gradle daemon was killed. **[verified 2026-11-19, Docker 29.1.3]**
+- cgroup v2's `memory.peak` counts the page cache, so a build that passes can still read at the
+  cap: the same app's warm build peaked at 2048 MB of 2048 and succeeded. **[verified 2026-11-19,
+  Docker 29.1.3]**
+
+## R_resource_limits — Docker's limits on a herokuish build container
+
+- `--cpus 2 --memory 2g` on a herokuish build container are real limits: mid-build, `docker
+  inspect` read `mem=2147483648` and `nanocpus=2000000000`, and `docker stats` showed
+  `146.3MiB / 2GiB`. **[verified 2026-09-11]**
+- A Maven build under that cap peaked at 202 % CPU on a 4-core host, capped and using the cap.
+  **[verified 2026-09-11]**
+- Docker takes a `--memory` of `256m` as binary (MiB), and a bare number as bytes. **[src]**
+
+## R_buildkit_flags — What BuildKit makes of `docker build`'s resource flags
+
+- BuildKit ignores `docker build -m`: a `RUN` built with `-m 512m` saw `memory.max` = `max`.
+  **[verified 2026-11-19, Docker 29.1.3 with Ubuntu's docker-buildx]**
+- BuildKit ignores `--cpu-period` and `--cpu-quota` too, which v2's `shepherd-build` passes beside
+  `-m`: under a 50 % quota a `RUN` saw `cpu.max` = `max 100000`, where `docker run` with the same
+  flags gives `50000 100000`. **[verified 2026-11-19, Docker 29.1.3 with Ubuntu's docker-buildx]**
+- Without the `docker-buildx` package, Ubuntu's `docker.io` builds with the deprecated legacy
+  builder, which rejects `--progress`. **[verified 2026-11-19, Docker 29.1.3]**
+- On 5678912.xyz, `/var/cache/shepherd/docker`, where v2's `shepherd-build` exports each project's
+  layer cache, held 4 KB, while BuildKit's own build cache held 3.2 GB. **[verified 2026-11-19]**
+
+## R_dockerfile_cache — BuildKit's caches for a Dockerfile build
+
+- `RUN --mount=type=cache,target=…` keeps a directory across builds, surviving changes that
+  invalidate every layer
+  ([reference](https://docs.docker.com/reference/dockerfile/#run---mounttypecache)). **[docs]**
+- A cache mount's `id` defaults to its `target`, so unkeyed mounts from every Dockerfile on the box
+  resolve to one directory unless each Dockerfile opts into its own `id=`; since the app writes that
+  `id`, keying is the app's cooperation, never a boundary. **[docs]**
+- A cache mount's contents are part of no cache key: it is mutable state, writable by every build
+  that mounts it, and the reference warns that "your build should work with any contents of the
+  cache directory as another build may overwrite the files". **[docs]**
+- `sharing=locked` makes concurrent builds take turns on one mount; it serializes writers and says
+  nothing about what a writer leaves behind. **[docs]**
+- `--cache-to type=local,dest=<dir>,mode=max` and `--cache-from type=local,src=<dir>` sit on the
+  build command, not in the repo, so the app cannot name another project's cache
+  ([background](https://mvysny.github.io/docker-build-cache/)). **[unverified]**
+- They carry the layer cache only; what a `RUN --mount=type=cache` holds stays outside them.
+  **[unverified]**
+- `type=local` cache export needs `docker build` to go through buildx, which Docker Engine 23 and
+  later does by default; `R_buildkit_flags` has what Ubuntu's `docker.io` does without
+  `docker-buildx`. **[unverified]**
+- buildkitd runs its own GC, independent of any prune cron; its defaults are reported to evict
+  unused entries after roughly 48 h, so a cache mount is not a durable store
+  ([report](https://www.loopwerk.io/articles/2026/docker-buildkit-cache-coolify/)). **[unverified]**
+- A buildx builder on the `docker-container` driver needs `--load` or `--output` to land the image
+  in the daemon; only the default `docker` driver builder puts it there without either.
+  **[unverified]**
+
+## R_maven_gradle_cache — What Maven and Gradle do with a dependency cache that two builds share
+
+- Maven has no locking on its local repository: two builds writing one repository at once fail with
+  random errors and can corrupt it; Gradle writes lock files instead, and the second build times out
+  waiting on them. Seen on this farm's predecessor, [shepherd issue
+  #3](https://github.com/mvysny/shepherd/issues/3). **[unverified]**
+- Maven checks an artifact's checksum when it downloads it, and never again: an artifact already in
+  the local repository is used as it is. `dependency:purge-local-repository` is the manual escape
+  hatch. **[unverified]**
+- `mvn install`, and a multi-module build, put the project's own artifacts into the local
+  repository, where a later build of another project with the same coordinates resolves them.
+  **[unverified]**
+- Gradle's module store is content-addressed (`caches/modules-2/files-2.1/…/<sha1>/…`), so a swapped
+  artifact is harder there. **[unverified]**
+- A shared `GRADLE_USER_HOME` also shares `init.d/`, whose init scripts run in every later Gradle
+  build, and `wrapper/dists/`, whose downloads are verified only when the wrapper sets
+  `distributionSha256Sum`. **[unverified]**
+
+## R_pack — pack (Cloud Native Buildpacks)
+
+- `heroku/builder:24` is Heroku's CNB builder, and `pack build <image> --builder heroku/builder:24
+  --path <dir> --default-process web` is a whole invocation. **[src]**
+- `pack build` names buildpacks with `-b`/`--buildpack`, and takes `--buildpack-registry`,
+  `--cache`, `--cache-image`, `--volume`, `--env`, `--env-file`, `--extension`, `--network`,
+  `--platform`, `--pull-policy`, `--run-image`, `--previous-image`, `--clear-cache`,
+  `--trust-builder`, `--uid`/`--gid` and `--workspace`, among others. **[src]**
+- pack keeps its build cache in a volume it names itself,
+  `pack-cache-<sanitized image ref>-<sha256[:6]>.build`, unless `--cache` says otherwise.
+  **[unverified]**
+- Heroku's CNB Maven buildpack creates a `CachedLayerDefinition` named `repository`, points
+  `-Dmaven.repo.local` at it and restores it with `KeepLayer`. **[src, heroku/buildpacks-jvm]**
+- Paketo's Java buildpack does not cache Maven dependencies between builds and documents
+  bind-mounting `$HOME/.m2` instead, so a Maven cache is a property of Heroku's buildpack, not of
+  CNB. **[docs]**
+
+## R_nixpacks_railpack — nixpacks and railpack
+
+- Both are Railway's. **[docs]**
+- nixpacks' default cache identifier is a hash of the absolute build-directory path. **[docs]**
+- So a nixpacks build run from a fresh temporary directory each time, as `mktemp -d` gives, starts
+  cache-cold unless `--cache-key` is passed. **[unverified]**
+- railpack builds through a long-running privileged `moby/buildkit` container, reached with
+  `BUILDKIT_HOST='docker-container://buildkit'`. **[docs]**
+- railpack's `--cache-key` is documented as "unique id to prefix to cache keys". **[docs]**
+- So without it, railpack's cache keys are unprefixed and shared box-wide. **[unverified]**
+- Railpack's Java support detects `pom.xml` or `gradlew`, defaults to JDK 21, and caches `~/.gradle`
+  and `.m2/repository`. **[docs]**
+
+## R_bridge — What a Docker bridge network does and does not buy
+
+- "Using a user-defined network provides a scoped network in which only containers attached to that
+  network are able to communicate"; containers on two different user-defined bridges have no route
+  to each other ([bridge driver](https://docs.docker.com/engine/network/drivers/bridge/)).
+  **[docs]**
+- A bridge lives in the host's root network namespace, so container-to-container packets traverse
+  the host's `FORWARD` chain, which is where Docker implements inter-network isolation
+  (`DOCKER-ISOLATION-STAGE-1/2`) and the `icc` setting
+  ([packet filtering](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
+  **[docs]**
+- Two app containers on Docker's default bridge reached each other's unpublished port 5000 by IP
+  with 200; each moved onto a user-defined bridge of its own, neither reached the other, while each
+  still reached itself. **[verified 2026-09-11]**
+- Between two bridges, packets are dropped rather than refused: from a container on the default
+  bridge, an app's IP:5000 on another bridge timed out at 6 s, while the container's own gateway on
+  :22 refused at once. **[verified 2026-09-11]**
+- One shared network made with `docker network create -o
+  com.docker.network.bridge.enable_icc=false` isolates its containers from each other as well as one
+  network per app does: app to app failed both ways, on one subnet instead of one per app.
+  **[verified 2026-09-11]**
+- On that `enable_icc=false` network, a reverse proxy running on the host, not in a container,
+  still reached both apps and served 200. **[verified 2026-09-11]**
+- "Containers on the default bridge network can only access each other by IP addresses, unless you
+  use the `--link` option, which is considered legacy"
+  ([legacy links](https://docs.docker.com/engine/network/links/)). **[docs]**
+- On a user-defined bridge, a container's network alias resolves through Docker's embedded DNS from
+  the same network only: from another network the name does not resolve (`could not translate host
+  name … Temporary failure in name resolution`). **[verified 2026-09-11, postgres:18.4]**
+- A legacy `--link` on a user-defined bridge is accepted without a warning and recorded
+  network-scoped — `HostConfig.Links` stays `null` while `NetworkSettings.Networks[<net>].Links`
+  carries it — and is redundant: a container with no link reached the same database by its alias.
+  **[verified 2026-09-11, postgres:18.4]**
+- A build container on an `--internal` network has no egress, so its dependency downloads fail.
+  **[unverified]**
+- Every container keeps a route to its bridge gateway, which is the host, so from inside any app
+  container a host service bound to `0.0.0.0` answered (200) and one bound to `127.0.0.1` did not,
+  whichever network the container was on. **[verified 2026-09-11]**
+- A reverse proxy listening on the host is reachable from inside every app container, by gateway IP
+  and by the box's LAN IP, so an app reaches any other app through it by sending that app's `Host:`
+  header (200). **[verified 2026-09-11]**
+- An app container's outbound HTTPS is open: `https://repo.maven.apache.org/` answered 200.
+  **[verified 2026-09-11]**
+- A cloud VPS answers on `169.254.169.254`, its metadata address, which every app container can
+  then reach; the 2026-09-11 probe ran on a KVM VM with no metadata service, so it could not show
+  this. **[unverified]**
+- A container re-created from its definition loses the networks that `docker network connect`
+  attached to it. **[unverified]**
+
+## R_address_pools — Docker's address pools: the ceiling, and how it is lifted
+
+- A bridge network draws its subnet from Docker's local-scope pools: `172.17.0.0/12` at size 16,
+  then `192.168.0.0/16` at size 20. **[verified 2026-09-11 on Docker 29.1.3, Ubuntu's `docker.io`,
+  with `daemon.json` absent]**
+- The allocator walks them in order: 14 × `/16` out of the first (`172.18` … `172.31`; `172.17` is
+  `docker0`'s), then `/20`s out of the second. **[verified 2026-09-11 on Docker 29.1.3, Ubuntu's
+  `docker.io`, with `daemon.json` absent]**
+- On a stock daemon 29 user-defined networks succeed and the 30th fails with `all predefined address
+  pools have been fully subnetted`, so one network per app walls a stock box at 29 apps.
+  **[verified 2026-09-11 on Docker 29.1.3, Ubuntu's `docker.io`, with `daemon.json` absent]**
+- Docker skips a pool subnet that overlaps an existing host route: on a host on
+  `192.168.122.0/24`, allocation went `192.168.96.0/20` → `192.168.128.0/20`, skipping
+  `192.168.112.0/20`, and connectivity stayed intact; not a claim about older daemons.
+  **[verified on 29.1.3]**
+- Enlarging `default-address-pools` in `/etc/docker/daemon.json` lifts the ceiling: `172.16.0.0/12`
+  at size 24 is 4096 networks. **[unverified]**
+- The daemon reads the pools at start, so a change takes a daemon restart. **[unverified]**
+
+## R_processes — Restart policies, and a Docker daemon restart under `live-restore`
+
+- Docker's restart policies are `no`, `always`, `unless-stopped`, `on-failure` and `on-failure:N`.
+  **[docs]**
+- With `live-restore` on, `systemctl restart docker` leaves running containers running: one read
+  `Up About an hour` afterwards, its uptime never interrupted. **[verified 2026-09-11]**
+- A daemon restart leaves the kernel and the bridges untouched, so it does not stand in for a
+  reboot. **[verified 2026-09-11]**
+
+## R_traefik — Traefik: an unreachable backend, and wildcard orders
+
+- With Traefik (`traefik:v3.7.10`, `--providers.docker`) on Docker's default bridge and an app on a
+  user-defined bridge Traefik was not attached to, a request through Traefik hung with no response
+  until `curl` gave up at 20 s, rather than answering 502; `R_bridge` has why. **[verified
+  2026-09-11]**
+- Traefik's log showed nothing for that request. **[verified 2026-09-11]**
+- Without a `tls.domains` declaring the wildcard, Traefik's ACME resolver orders one certificate per
+  router, for the domains of its rule. **[unverified]**
+
+## R_tls_wildcard — Let's Encrypt wildcards
+
+- Let's Encrypt issues a wildcard certificate over the DNS-01 challenge only: HTTP-01 and
+  TLS-ALPN-01 "cannot be used to issue wildcard certificates"
+  ([challenge types](https://letsencrypt.org/docs/challenge-types/)). **[docs]**
+- A `*.example.com` certificate does not cover the apex `example.com`, which has to be requested as a
+  second name on the same certificate. **[docs]**
+
+## R_dns_api — DNS-provider APIs and ACME clients for a wildcard certificate
+
+- Ubuntu 26.04 packages certbot 4.0.0 and `python3-certbot-dns-cloudflare` 4.0.0, both in universe,
+  with `python3-cloudflare` 2.20.0 underneath; 24.04 has 2.9.0, 2.0.0 and 2.11.1
+  ([packages.ubuntu.com](https://packages.ubuntu.com/search?keywords=certbot-dns-cloudflare&searchon=names&suite=all&section=all)).
+  **[docs — packages.ubuntu.com, 2026-11-18]**
+- The `certbot` deb ships `certbot.service`, `certbot.timer` and `/etc/cron.d/certbot`, so renewal
+  comes with the package
+  ([resolute](https://packages.ubuntu.com/resolute/all/certbot/filelist),
+  [noble](https://packages.ubuntu.com/noble/all/certbot/filelist)). **[docs — packages.ubuntu.com,
+  file list, 2026-11-18]**
+- Upstream certbot-dns-cloudflare wants `cloudflare` < 2.20 from 2.11.0, and pins 2.19 from 3.2.0
+  "in anticipation of backwards incompatible changes"
+  ([CHANGELOG](https://github.com/certbot/certbot/blob/main/certbot/CHANGELOG.md)). **[docs —
+  certbot CHANGELOG]**
+- Debian's 4.0.0 relaxes that to `python3-cloudflare (<< 3.0)`, so 26.04's plugin runs on a
+  `cloudflare` library upstream excludes. **[src — the deb's `Depends`]**
+- python-cloudflare 2.20.0's own log is deprecation warnings and new endpoints, with no removal
+  ([releases](https://github.com/cloudflare/python-cloudflare/releases)). **[docs — python-cloudflare
+  releases]**
+- That 26.04's certbot-dns-cloudflare works on `python3-cloudflare` 2.20.0 is **[unverified]**.
+- certbot's first-party DNS plugins are thirteen: Cloudflare, DigitalOcean, DNSimple, DNS Made Easy,
+  Gehirn, Google, Linode, LuaDNS, NS1, OVH, RFC 2136, Route53 and Sakura Cloud
+  ([user guide](https://eff-certbot.readthedocs.io/en/stable/using.html)). **[docs — certbot]**
+- GoDaddy is not among them; `certbot-dns-godaddy` is a third-party pip package. **[docs —
+  certbot]**
+- `dns-cloudflare` reads an INI file holding `dns_cloudflare_api_token = …`, and "the Token needed by
+  Certbot requires `Zone:DNS:Edit` permissions for only the zones you need certificates for"
+  ([certbot-dns-cloudflare](https://certbot-dns-cloudflare.readthedocs.io/en/stable/)). **[docs —
+  certbot-dns-cloudflare]**
+- API tokens need the `cloudflare` module ≥ 2.3.1. **[docs — certbot-dns-cloudflare]**
+- certbot warns if other users can read the credentials file, and "records the path to this file for
+  use during renewal, but does not store the file's contents". **[docs — certbot-dns-cloudflare]**
+- `dns-cloudflare` does no propagation check of its own: it sleeps
+  `--dns-cloudflare-propagation-seconds`, default 10. **[docs — certbot-dns-cloudflare]**
+- Renewal replays the issuance: "the same plugin and options that were used at the time the
+  certificate was originally issued will be used for the renewal attempt", kept in
+  `/etc/letsencrypt/renewal/<name>.conf`, where the documented example carries a staging `server =`
+  line. **[docs — certbot user guide]**
+- A certificate is due when fewer than 30 days remain before certbot 4.0.0 (24.04's), and when less
+  than ⅓ of its lifetime remains from 4.0.0 (26.04's): for a 90-day certificate, the same 30 days.
+  **[docs — certbot user guide, CHANGELOG]**
+- Servers are told to point at `/etc/letsencrypt/live/<name>/fullchain.pem` and `privkey.pem`
+  directly, symlinks into `archive/`. **[docs — certbot user guide]**
+- "The containing directories are created with permissions of 0700", so "certificates are accessible
+  only to servers that run as the root user". **[docs — certbot user guide]**
+- A wildcard certificate's default name drops the `*.`; `--cert-name` sets it. **[docs — certbot user
+  guide]**
+- "Do not manually delete certificate files from inside `/etc/letsencrypt/`"; `certbot delete
+  --cert-name` is the sanctioned way. **[docs — certbot user guide]**
+- At 2.9.0, and so at 26.04's 4.0.0, executables in `/etc/letsencrypt/renewal-hooks/deploy/` run
+  inside `renew` only, each with `$RENEWED_LINEAGE` and `$RENEWED_DOMAINS` set, through the same
+  function that runs a `--deploy-hook`
+  ([`hooks.py` at v2.9.0](https://github.com/certbot/certbot/blob/v2.9.0/certbot/certbot/_internal/hooks.py)).
+  **[src — `certbot/_internal/hooks.py` at v2.9.0]**
+- The deploy directory runs under `certonly` and `run` too from 5.3.0; 3.2.0 did that for the pre
+  and post directories alone. **[docs — certbot CHANGELOG]**
+- A `--deploy-hook` given at issuance runs then too; directory hooks do not. **[src —
+  `certbot/_internal/hooks.py` at v2.9.0]**
+- On `--dry-run` every deploy hook is skipped unless `--run-deploy-hooks` is passed. **[src —
+  `certbot/_internal/hooks.py` at v2.9.0]**
+- Traefik "relies internally on Lego for ACME", and its DNS-provider list is lego's, so Traefik's
+  DNS-01 against GoDaddy runs lego's `godaddy` provider
+  ([ACME reference](https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/)).
+  **[docs — Traefik]**
+- lego's `godaddy` provider page carries GoDaddy's own warning: "GoDaddy has recently (2024-04)
+  updated the account requirements … Management and DNS APIs: Limited to accounts with 10 or more
+  domains and/or an active Discount Domain Club plan"
+  ([lego GoDaddy](https://go-acme.github.io/lego/dns/godaddy/)). **[docs — lego]**
+- lego ships no timer: renewal is a daily `lego renew` from a cron line. **[docs]**
+- lego's renew hook gets `LEGO_CERT_PATH` and `LEGO_CERT_KEY_PATH`
+  ([`cmd/hook.go`](https://github.com/go-acme/lego/blob/master/cmd/hook.go)). **[src — `cmd/hook.go`]**
+- lego's certificates land under `.lego/certificates/`, a wildcard as `_.example.com.crt`
+  ([obtain](https://go-acme.github.io/lego/obtain/)). **[docs]**
+- Ubuntu packages lego in universe, 4.1.3 on 22.04 and 4.9.1 on 24.04, against upstream v5.4.1 — a
+  major version behind, so the renewal window (`--days`) has to be passed by hand
+  ([packages.ubuntu.com](https://packages.ubuntu.com/search?keywords=lego&searchon=names&exact=1&suite=all&section=all)).
+  **[docs — packages.ubuntu.com, GitHub releases, 2026-09-10]**
+
+---
+
+## R_install — Docker, Compose and sudo from Ubuntu's archive
+
+- Ubuntu 26.04's archive carries `docker.io` 29.1.3, `docker-buildx` 0.30.1 and `docker-compose-v2`
+  2.40.3. **[src — versions from the Ubuntu archive, checked 2026-11-18]**
+- On 26.04 `docker-compose` is only a virtual name, which `docker-compose-v2` declares with
+  `Provides: docker-compose`. **[src — versions from the Ubuntu archive, checked 2026-11-18]**
+- On 24.04 `docker-compose` is a real package, the obsolete Python v1 1.29.2, and 24.04's release
+  pocket carried `docker-compose-v2` 2.24.6 without the `Provides`. **[src — versions from the Ubuntu
+  archive, checked 2026-11-18]**
+- Ubuntu's `docker.io` creates no `/etc/docker` directory, so a fresh install has no `daemon.json`.
+  **[verified 2026-09-11]**
+- sudo-rs, 26.04's `sudo`, ignores `-E` — "preserving the entire environment is not supported, '-E'
+  is ignored" — and the bare long `--preserve-env` likewise
+  ([dokku#9044](https://github.com/dokku/dokku/issues/9044)). **[docs — issue]**
+- Only `--preserve-env=LIST` passes anything through sudo-rs: its `sudo --help` lists
+  `--preserve-env=list` and no other form. **[docs — `sudo --help` on sudo-rs 0.2.13]**
+
+## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
+
+- Checked against Dokku v0.38.27, released 2026-08-12 and the current release on 2026-09-09, with
+  its `builds` plugin read at that tag and its builders at `dokku/dokku@master` that day. MIT, 32.1k
+  GitHub stars. ([source](https://github.com/dokku/dokku)) **[docs]**
+- Bash and Go plugins, with no control-plane database: its state is files under `/home/dokku` and
+  git remotes. **[unverified]**
+- Apps run as plain Docker containers under stable names, without Swarm. **[unverified]**
+- An app's builder is one of five: `builder:set APP selected dockerfile|herokuish|pack|lambda|null`.
+  ([source](https://dokku.com/docs/deployment/builders/builder-management/)) **[docs]**
+- The Dockerfile's path can move within the tree (`builder-dockerfile:set APP dockerfile-path
+  .dokku/Dockerfile`), never outside it.
+  ([source](https://dokku.com/docs/deployment/builders/dockerfiles/)) **[docs]**
+- `builder-null` with `git:from-image` or `git:load-image` deploys an image built elsewhere, Dokku
+  only running it. ([source](https://dokku.com/docs/deployment/methods/git/)) **[docs]**
+- `git:from-archive` deploys a tree assembled outside any repo.
+  ([source](https://dokku.com/docs/deployment/methods/git/)) **[docs]**
+- The dockerfile builder's docs show BuildKit cache mounts with a `RUN --mount` example; Docker
+  Engine 24 and later need nothing, an older engine `export DOCKER_BUILDKIT=1` in
+  `/etc/default/dokku`.
+  ([source](https://dokku.com/docs/deployment/builders/dockerfiles/)) **[docs]**
+- `docker-options:add APP build '<flags>'` reaches the dockerfile builder, which passes the flags
+  through an allowlist and appends them to `docker image build`.
+  ([source](https://github.com/dokku/dokku/blob/master/plugins/builder-dockerfile/builder-build)) **[src]**
+- The allowlist holds `--build-arg`, `--cache-from`, `--cache-to`, `--secret`, `--ssh`, `--target`,
+  `--no-cache`, `--platform`, `--network`, `--memory`, `--shm-size`, `--ulimit`, `--label`,
+  `--progress`, `--provenance` and `--sbom`; any other flag is dropped silently.
+  ([source](https://github.com/dokku/dokku/blob/master/plugins/builder-dockerfile/builder-build)) **[src]**
+- On Docker 23 and later `docker image build` is buildx (`docker image build --help` prints `Usage:
+  docker buildx build` and lists `--cache-to`), so a per-app `type=local` cache export works.
+  **[verified 2026-09-09, Docker 29.1.3]**
+- The herokuish builder hands the same build options to `docker container create`, where they are
+  container options; that is what the docs' "does not support mounted volumes" note is about.
+  ([source](https://github.com/dokku/dokku/blob/master/plugins/builder-herokuish/builder-build)) **[src]**
+- The herokuish builder creates a Docker volume `cache-$APP` per app, mounts it at `/cache` and
+  sets `CACHE_PATH=/cache`; the app never learns the volume's name.
+  ([source](https://github.com/dokku/dokku/blob/master/plugins/builder-herokuish/builder-build)) **[src]**
+- `dokku repo:purge-cache APP` empties that one app's cache.
+  ([source](https://dokku.com/docs/advanced-usage/repository-management/)) **[docs]**
+- The pack (Cloud Native Buildpacks) builder passes `--cache` and `--cache-image` to `pack`.
+  ([source](https://github.com/dokku/dokku/blob/master/plugins/builder-pack/builder-build)) **[src]**
+- `resource:limit --cpu --memory` caps an app's containers, and `--process-type build` its build.
+  ([source](https://dokku.com/docs/advanced-usage/resource-management/)) **[docs]**
+- An `EXPOSE 8080` in the Dockerfile publishes the app on port 8080; it reaches 80 and 443 only
+  after `dokku ports:set APP http:80:8080 https:443:8080`.
+  ([source](https://dokku.com/docs/networking/port-management/)) **[docs]**
+- `git:sync APP URL` alone fetches and "does not trigger an application build"; `--build` builds on
+  every run, `--build-if-changes` only when the ref moved.
+  ([source](https://dokku.com/docs/deployment/methods/git/)) **[docs]**
+- Nothing in Dokku runs `git:sync` on a schedule; a poll is a host cron line.
+  ([source](https://dokku.com/docs/deployment/methods/git/)) **[docs]**
+- The core `builds` plugin, shipped in v0.38.27, keeps each build's output in
+  `/var/lib/dokku/data/builds/<app>/<build-id>.log` and in journald as `dokku-<build-id>`.
+  ([source](https://dokku.com/docs/advanced-usage/builds/)) **[docs]**
+- It keeps 20 records per app; `builds:set [--global|<app>] retention N` changes that.
+  ([source](https://dokku.com/docs/advanced-usage/builds/)) **[docs]**
+- `dokku_setup_build_capture()` redirects the whole deploy with
+  `exec &> >(tee -a "$LOG" >(logger -i -t "dokku-${DOKKU_BUILD_ID}"))`, whatever started it.
+  ([source](https://github.com/dokku/dokku/blob/v0.38.27/plugins/common/functions)) **[src]**
+- `plugins/git/internal-functions` calls it with the source `git:sync`, so a cron-started sync is
+  captured too. **[src]**
+- The log file outlives journald's rotation. ([source](https://github.com/dokku/dokku/tree/v0.38.27/plugins/builds)) **[src]**
+- A bare `builds:output APP` resolves the build from the app's deploy lock, so on an idle app it
+  prints `App not currently deploying` instead of the last build.
+  ([source](https://github.com/dokku/dokku/tree/v0.38.27/plugins/builds)) **[src]**
+- `builds:list` sorts newest first, and its JSON carries each build's `id` and `log_path`.
+  ([source](https://github.com/dokku/dokku/tree/v0.38.27/plugins/builds)) **[src]**
+- `logs:failed` shows the failed deploy's container, not the build's output.
+  ([source](https://dokku.com/docs/deployment/logs/)) **[docs]**
+- Up to v0.38.27 a `git:sync` that builds nothing still leaves a build record, which the next deploy
+  reaps as `failed` with exit code -1 while pruning older real builds past the retention; v0.38.28
+  (#9033) discards such records, except after a `--build` whose clone fails.
+  ([source](https://github.com/dokku/dokku/pull/9033)) **[src]**
+- An app's deploy lock is exclusive and does not wait: a second deploy of the same app fails at
+  once, and deploys of different apps do not contend, so nothing serializes builds box-wide.
+  **[src]**
+- No per-app metadata is user-settable: `apps:set` takes one key, `disable-autocreation`, globally
+  only, and the nearest slot, a config var, is injected into the app's environment. **[src]**
+- Dokku "will never manage monitoring", in its maintainer's words.
+  ([source](https://github.com/dokku/dokku/discussions/5681)) **[docs]**
+- Its interface is its CLI, run over SSH: the `dokku` user's `authorized_keys` uses a forced
+  command, so `ssh dokku@host <command>` is the remote interface. **[unverified]**
+- It has no HTTP API. **[unverified]**
+- Its `*:report` commands take `--format json`: `apps:report --format json` prints a JSON array,
+  `[]` with no apps, keyed by flag names with their prefix stripped.
+  ([source](https://dokku.com/docs/advanced-usage/docker-options/)) **[docs]**
+- A single-value report flag prints one bare value, as in `docker-options:report APP
+  --docker-options-build`. ([source](https://dokku.com/docs/advanced-usage/docker-options/)) **[docs]**
+- Its official web UI is Dokku Pro, which is paid.
+  ([source](https://github.com/dokku/dokku/blob/master/docs/enterprise/pro.md)) **[docs]**
+- Of the third-party web UIs on 2026-09-09, only wharf was alive: AGPL-3.0, 262 stars, last pushed
+  2026-09-03, by a single maintainer. ([source](https://github.com/palfrey/wharf)) **[docs]**
+- Pruvon advertises itself as open source under AGPLv3, but no public repository could be found on
+  2026-09-09. ([source](https://pruvon.dev/)) **[unverified]**
+- ledokku (MIT, 642 stars), which Dokku endorsed on Twitter in 2021, was last pushed 2023-10-04.
+  ([source](https://github.com/ledokku/ledokku)) **[docs]**
+- atlas (MIT, 59 stars) was last pushed 2022-01-16, and HarborJS (MIT, 111 stars) 2018-05-27.
+  ([source](https://github.com/cywio/atlas)) **[docs]**
+- Its proxy is nginx by default; Traefik, Caddy, HAProxy and OpenResty are first-party
+  alternatives, chosen per app or globally (`proxy:set --global type traefik`).
+  ([source](https://dokku.com/docs/networking/proxy-management/)) **[docs]**
+- The Traefik plugin routes by Docker labels on the app's `web` containers;
+  `traefik:labels:add APP <directive> <value>` adds labels, and `traefik:show-config` prints the
+  generated compose configuration. ([source](https://dokku.com/docs/networking/proxies/traefik/)) **[docs]**
+- It issues certificates over Let's Encrypt, TLS-ALPN-01 by default; `traefik:set --global
+  challenge-mode dns` with a `dns-provider` and its credentials switches to DNS-01.
+  ([source](https://dokku.com/docs/networking/proxies/traefik/)) **[docs]**
+- Those credentials are global, and masked in `traefik:report` except under `--format json`.
+  ([source](https://dokku.com/docs/networking/proxies/traefik/)) **[docs]**
+- The Traefik plugin ignores certificates from the `certs` plugin: it "only supports automatic ssl
+  certificates from its letsencrypt integration".
+  ([source](https://dokku.com/docs/networking/proxies/traefik/)) **[docs]**
+- It declares no wildcard SAN, so each app gets its own ACME order unless `tls.domains` labels are
+  added by hand. ([source](https://dokku.com/docs/networking/proxies/traefik/)) **[docs]**
+- The official `dokku-letsencrypt` plugin (MIT, 1118 stars) issues wildcards over DNS-01 since
+  v0.20.0, through a lego DNS provider; its credentials can be global, but each app is issued its
+  own certificate. ([source](https://github.com/dokku/dokku-letsencrypt)) **[docs]**
+- The community `dokku-global-cert` plugin (MIT, 20 stars, last pushed 2026-07-20) imports one
+  certificate for every new app, applies it to every existing app without one, and re-applies it on
+  update; obtaining and renewing it is left to the host.
+  ([source](https://github.com/dokku-community/dokku-global-cert/blob/master/README.md)) **[docs]**
+- Without a plugin, a `server.crt` and `server.key` in `/home/dokku/tls` serve every app once the
+  `ssl_certificate` lines in `/etc/nginx/conf.d/dokku.conf` are uncommented.
+  ([source](http://dokku.viewdocs.io/dokku/configuration/ssl/)) **[docs]**
+- A managed database, Postgres among them, is a plugin away. **[unverified]**
+
+## R_dokploy — Dokploy, as surveyed for retiring shepherd-traefik
+
+- Checked against Dokploy v0.30.6, released 2026-09-08, with the source read at
+  `Dokploy/dokploy@canary`, its default branch, on 2026-09-09, and its user model at the `v0.30.6`
+  tag. Pre-1.0, 37.2k GitHub stars. ([source](https://github.com/Dokploy/dokploy)) **[docs]**
+- Apache-2.0, except "all content that resides under a `/proprietary` directory", which is licensed
+  under `LICENSE_PROPRIETARY`. ([source](https://github.com/Dokploy/dokploy/blob/canary/LICENSE.MD)) **[src]**
+- A Node 24 / Next.js control plane in three containers, two of them Docker Swarm services.
+  ([source](https://dokploy.com/install.sh)) **[src]**
+- `dokploy` is a Swarm service of one replica placed on a manager, publishing 3000 in `mode=host`
+  and binding `/var/run/docker.sock` and `/etc/dokploy`. ([source](https://dokploy.com/install.sh)) **[src]**
+- `dokploy-postgres` is a Swarm service of `postgres:16`, its password a Docker secret, its data the
+  `dokploy-postgres` volume. ([source](https://dokploy.com/install.sh)) **[src]**
+- `dokploy-traefik` is `traefik:v3.6.7`, started by a plain `docker run --restart always` on 80 and
+  443, TCP and UDP; a Swarm-service variant sits commented out in the installer.
+  ([source](https://dokploy.com/install.sh)) **[src]**
+- Redis left the control plane in v0.29.9, when the deployment queue moved into memory (#4645);
+  #4930 removed the leftover health check and `bullmq`.
+  ([source](https://github.com/Dokploy/dokploy/pull/4645)) **[src]**
+- The `redis` code still in the tree is the managed Redis service a user can deploy. **[src]**
+- Postgres is its only state store: the container runs
+  `wait-for-postgres.mjs && migration.mjs && server.mjs`, migrating with drizzle at every start.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/Dockerfile)) **[src]**
+- The installer has no setting for an external Postgres; moving it off the box means editing the
+  service definition. ([source](https://dokploy.com/install.sh)) **[src]**
+- Per-server monitoring, once enabled, starts a fourth container, the `dokploy/monitoring` Swarm
+  service (Go and SQLite, an image of about 24 MB).
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/setup/monitoring-setup.ts)) **[src]**
+- That monitoring shows CPU, memory, network and disk per service.
+  ([source](https://dokploy.com/features/container-server-monitoring)) **[docs]**
+- Documented minimum: 2 GB RAM and 30 GB disk, with no CPU figure.
+  ([source](https://docs.dokploy.com/docs/core/installation)) **[docs]**
+- `dokploy/dokploy:latest` is about 800 MB compressed.
+  ([source](https://hub.docker.com/r/dokploy/dokploy/tags)) **[docs]**
+- The image is that large because the Docker CLI 28.5.2, Nixpacks 1.41, Railpack 0.15.4, `pack`
+  0.39.1, rclone and git-lfs all ship inside the control plane.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/Dockerfile)) **[src]**
+- Users report the `dokploy` container idling at 464 MiB fresh on v0.27.1, 633 MiB once configured,
+  and 800–850 MiB on v0.28.8; `dokploy-postgres` at 30–60 MB, and `dokploy-traefik` at about 50 MB.
+  ([source](https://github.com/Dokploy/dokploy/issues/3755)) **[unverified]**
+- The maintainers hold 400–800 MB for the `dokploy` container, about 1 GB for the whole box, to be
+  normal. ([source](https://github.com/Dokploy/dokploy/discussions/4728)) **[docs]**
+- #3909, closed 2026-04-29, gathered OOM restarts on 2 GB boxes, shaved about 150 MB, and ended with
+  a maintainer prototyping a move of the dashboard from Next.js's pages router to TanStack Start on
+  Vite. ([source](https://github.com/Dokploy/dokploy/issues/3909)) **[docs]**
+- It installs with one command, as root, on Linux and not inside a container:
+  `curl -sSL https://dokploy.com/install.sh | sh`.
+  ([source](https://docs.dokploy.com/docs/core/installation)) **[docs]**
+- The installer aborts if anything listens on 80, 443 or 3000. ([source](https://dokploy.com/install.sh)) **[src]**
+- It installs Docker pinned to 28.5.0 if it is missing, and holds the packages with `apt-mark hold`.
+  ([source](https://dokploy.com/install.sh)) **[src]**
+- It runs `docker swarm leave --force`, then `docker swarm init --advertise-addr <private IP, else
+  public>`. ([source](https://dokploy.com/install.sh)) **[src]**
+- It force-removes `dokploy-network` and recreates it as an attachable overlay network.
+  ([source](https://dokploy.com/install.sh)) **[src]**
+- It creates `/etc/dokploy` with mode 777. ([source](https://dokploy.com/install.sh)) **[src]**
+- It stores the Postgres password and a Better-Auth secret as Docker secrets.
+  ([source](https://dokploy.com/install.sh)) **[src]**
+- It ends by printing `http://<ip>:3000`, where the first user registers.
+  ([source](https://dokploy.com/install.sh)) **[src]**
+- Its environment knobs are `DOKPLOY_VERSION` (`latest`, `canary` or a tag), `ADVERTISE_ADDR`,
+  `DOCKER_SWARM_INIT_ARGS`, and `ENDPOINT_MODE=dnsrr` for kernels without IPVS.
+  ([source](https://dokploy.com/install.sh)) **[src]**
+- It leaves `/etc/docker/daemon.json` alone. ([source](https://dokploy.com/install.sh)) **[src]**
+- Overlay networks take their subnets from the Swarm's own address pool, fixed at
+  `docker swarm init`, and the installer passes no `--default-addr-pool` unless
+  `DOCKER_SWARM_INIT_ARGS` carries one. ([source](https://dokploy.com/install.sh)) **[src]**
+- Apps run as Swarm services, so their containers are tasks named `<app>.1.<task id>` rather than
+  under stable names. **[unverified]**
+- Traefik's static configuration is a host file, `/etc/dokploy/traefik/traefik.yml`, bind-mounted
+  into Traefik and written by the `dokploy` container on its first start, hence the installer's
+  `sleep 4`.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/setup/traefik-setup.ts)) **[src]**
+- `traefik-setup.ts` deletes `traefik.yml` when Docker has already created it as a directory.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/setup/traefik-setup.ts)) **[src]**
+- ACME state is kept in `/etc/dokploy/traefik/dynamic/acme.json`.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/setup/traefik-setup.ts)) **[src]**
+- Certificates come over HTTP-01 by default; a wildcard over DNS-01 is a patch to `traefik.yml`.
+  ([source](https://www.naps62.com/posts/wildcard-ssl-in-dokploy)) **[unverified]**
+- An app's `sourceType` is `github`, `docker` (a prebuilt image), `git`, `gitlab`, `bitbucket`,
+  `gitea` or `drop` (an uploaded zip).
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/db/schema/application.ts)) **[src]**
+- Its `buildType` is Nixpacks, Railpack, Dockerfile (a path, a context and a target), buildpacks
+  (Heroku or Paketo) or static.
+  ([source](https://docs.dokploy.com/docs/core/applications/build-type)) **[docs]**
+- Build commands can be overridden only through `NIXPACKS_*` and `RAILPACK_*` variables.
+  ([source](https://docs.dokploy.com/docs/core/applications/build-type)) **[docs]**
+- A build takes build args and secrets, and no other `docker build` flag.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/db/schema/application.ts)) **[src]**
+- It builds by shelling out to `docker build`, BuildKit by default since Docker 23, so an app's
+  `RUN --mount=type=cache` lines work, sharing one cache box-wide unless each Dockerfile names an
+  `id` of its own. **[unverified]**
+- A per-app toggle builds with `--no-cache`. **[unverified]**
+- Unbounded growth of unused build cache is filed as #1031.
+  ([source](https://github.com/Dokploy/dokploy/issues/1031)) **[docs]**
+- A deploy is triggered by a push webhook or by `POST /api/application.deploy`.
+  ([source](https://docs.dokploy.com/docs/core/auto-deploy)) **[docs]**
+- A Dokploy *Schedule*, a cron task of its own, can call that endpoint.
+  ([source](https://docs.dokploy.com/docs/api/schedule)) **[docs]**
+- That deploy is unconditional: nothing in the deployment path compares the repo's head with the
+  last build's, so there is no build-if-changed (searched for, not found, on 2026-09-09). **[src]**
+- Memory and CPU limits are set per app, on its Swarm service.
+  ([source](https://docs.dokploy.com/docs/core/features)) **[docs]**
+- The container port is a per-app setting. **[unverified]**
+- Each deployment's log is a file, `/etc/dokploy/logs/<app>/<app>-<timestamp>.log`, whose path is
+  the `logPath` of its `deployments` row.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/db/schema/deployment.ts)) **[src]**
+- It keeps the last 10 deployments per service; `removeLastTenDeployments()` deletes the older ones'
+  log files too.
+  ([source](https://github.com/Dokploy/dokploy/blob/canary/packages/server/src/services/deployment.ts)) **[src]**
+- `deployment.readLogs` returns a deployment's log, taking `deploymentId` and `tail` (default 100,
+  max 10 000). ([source](https://docs.dokploy.com/docs/api/deployment)) **[docs]**
+- The UI's log viewer has a standing run of "shows nothing" reports: #4305, #2607, #1255.
+  ([source](https://github.com/Dokploy/dokploy/issues/4305)) **[docs]**
+- The web UI is primary, and the HTTP API behind it is described in OpenAPI.
+  ([source](https://docs.dokploy.com/docs/api/deployment)) **[docs]**
+- The official CLI, `@dokploy/cli` (MIT, 148 stars, last pushed 2026-09-08), has 449 commands
+  generated from the OpenAPI spec, so it covers the whole API.
+  ([source](https://docs.dokploy.com/docs/cli)) **[docs]**
+- It can restore the whole instance from a backup. ([source](https://docs.dokploy.com/docs/core/backups)) **[docs]**
+- Self-hosted, registration closes after the first user, who becomes the `owner` of an
+  auto-created organization; a later signup without an invitation fails with "Admin is already
+  created". ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/packages/server/src/lib/auth.ts)) **[src]**
+- An owner or admin adds a user by an invitation link, or, self-hosted only, by
+  `user.createUserWithCredentials`, which cannot create an owner; neither needs SMTP.
+  ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/apps/dokploy/server/api/routers/user.ts)) **[src]**
+- It has three static roles: `owner`, one per organization; `admin`, everything but deleting the
+  organization or changing another admin or the owner; and `member`.
+  ([source](https://docs.dokploy.com/docs/core/permissions)) **[docs]**
+- A `member` is read-only until per-member booleans are ticked (`canCreateProjects`,
+  `canDeleteProjects`, `canCreateServices`, …), each `false` by default.
+  ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/packages/server/src/db/schema/account.ts)) **[src]**
+- A member sees only the projects, environments and services on its allowlists, empty at first;
+  `project.create` puts the new project on its creator's list, and a member deletes only projects
+  on it.
+  ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/packages/server/src/services/permission.ts)) **[src]**
+- Custom roles are an enterprise feature, behind a licence.
+  ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/packages/server/src/lib/access-control.ts)) **[src]**
+- Login is by password, always on, with TOTP and passkeys; API keys are per user.
+  ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/packages/server/src/lib/auth.ts)) **[src]**
+- Google and GitHub login are configured on the server, but every UI entry point to them is gated
+  on `IS_CLOUD`, so a self-hosted Dokploy offers no Google login.
+  ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/apps/dokploy/pages/index.tsx)) **[src]**
+- Enterprise SSO, OIDC or SAML, shows only with a valid enterprise licence.
+  ([source](https://github.com/Dokploy/dokploy/blob/v0.30.6/apps/dokploy/server/api/routers/proprietary/sso.ts)) **[src]**
+- A managed database is a one-click service. **[unverified]**
+
+## R_coolify — Coolify, as surveyed for retiring shepherd-traefik
+
+- Checked against Coolify v4.3.18, released 2026-09-08 and the latest on 2026-09-09, with the source
+  read at `coollabsio/coolify@main` that day. Apache-2.0, 61.6k GitHub stars.
+  ([source](https://github.com/coollabsio/coolify)) **[docs]**
+- A Laravel (PHP) control plane in four containers: `coolify` (nginx and php-fpm, with s6
+  supervising Horizon, the scheduler and the database migrations), `coolify-db`
+  (`postgres:15-alpine`), `coolify-redis` (`redis:7-alpine`) and `coolify-realtime` (Soketi and a
+  terminal server, on 6001 and 6002).
+  ([source](https://github.com/coollabsio/coolify/blob/main/docker-compose.yml)) **[src]**
+- All four are mandatory: the app container `depends_on` each of the other three with
+  `condition: service_healthy`.
+  ([source](https://github.com/coollabsio/coolify/blob/main/docker-compose.yml)) **[src]**
+- Its queue cannot leave Redis: `config/queue.php` defaults to `redis`, and production runs
+  `php artisan horizon`, which serves Redis queues only, so with `QUEUE_CONNECTION=database`
+  deployments are dispatched and nothing drains them.
+  ([source](https://github.com/coollabsio/coolify/blob/main/config/queue.php)) **[src]**
+- `config/cache.php` defaults to the Redis store.
+  ([source](https://github.com/coollabsio/coolify/blob/main/config/cache.php)) **[src]**
+- `ScheduledJobManager` locks scheduled jobs by calling the Redis facade directly
+  (`Redis::connection('default')->ttl(...)`), with no configuration key in front of it.
+  ([source](https://github.com/coollabsio/coolify/blob/main/app/Jobs/ScheduledJobManager.php)) **[src]**
+- `HORIZON_ENABLED=false` in the s6 run script only parks the queue worker; the cache and the
+  scheduler still need Redis.
+  ([source](https://github.com/coollabsio/coolify/tree/main/docker/production/etc/s6-overlay/s6-rc.d)) **[src]**
+- Postgres is the only supported database: `config/database.php` defaults to `pgsql`, and SQLite
+  appears only as the `testing` connection (`:memory:`) that `phpunit.xml` drives.
+  ([source](https://github.com/coollabsio/coolify/blob/main/config/database.php)) **[src]**
+- The session driver is `database`, so sessions are kept in Postgres too. **[src]**
+- Four of its ~390 migrations are guarded by `getDriverName() !== 'pgsql'` (fillfactor and
+  autovacuum tuning, column retypes with `USING …::text`) and would do nothing on another
+  database. **[src]**
+- It backs up its own database with `pg_dump` of `coolify-db` (`SettingsBackup`,
+  `DatabaseBackupJob`), and ships `scripts/upgrade-postgres.sh` for a major-version upgrade.
+  **[src]**
+- `DB_HOST`/`DB_PORT` and `REDIS_HOST`/`REDIS_PORT`/`REDIS_URL` come from the environment, defaulting
+  to `coolify-db` and `coolify-redis`, so Postgres and Redis can run elsewhere but not be absent.
+  ([source](https://github.com/coollabsio/coolify/blob/main/config/database.php)) **[src]**
+- Restoring an instance's old state takes its Postgres dump and the `APP_KEY` the dump was made
+  under. ([source](https://coolify.io/docs/knowledge-base/how-to/backup-restore-coolify)) **[docs]**
+- Documented minimum: 2 cores, 2 GB RAM, 30 GB disk.
+  ([source](https://coolify.io/docs/get-started/installation)) **[docs]**
+- The installer checks disk space (30 GB total, 20 GB free) and only warns when it falls short.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- The stack idles at about 1 GB RAM before the first app is deployed. **[unverified]**
+- It installs with one command, as root:
+  `curl -fsSL https://cdn.coollabs.io/coolify/install.sh | sudo bash`.
+  ([source](https://coolify.io/docs/get-started/installation)) **[docs]**
+- `scripts/install.sh` detects the distribution (the Debian, RHEL, Arch, Alpine and SLES families),
+  installs `curl wget git jq openssl`, and installs Docker if it is missing, requiring 24 or newer.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- It writes `/etc/docker/daemon.json`: json-file log rotation, and `default-address-pools` of
+  `10.0.0.0/8` in /24s. ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- An already-configured `default-address-pools` is kept unless `DOCKER_POOL_FORCE_OVERRIDE=true`.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- It creates `/data/coolify/{source,ssh,applications,databases,backups,services,proxy,sentinel,images}`,
+  owned by uid 9999, mode 700.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- It downloads `docker-compose.yml`, `docker-compose.prod.yml`, `.env.production`, `upgrade.sh` and
+  `upgrade-postgres.sh` from `cdn.coollabs.io`, and generates `APP_ID`, `APP_KEY`, `DB_PASSWORD`,
+  `REDIS_PASSWORD` and the `PUSHER_*` values with `openssl`.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- It generates an ed25519 key pair and appends it to root's `authorized_keys`: Coolify manages
+  even the host it runs on over SSH.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- It ends by printing `http://<ip>:8000`, where the first user registers and becomes the root user.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- The manual install ends in `docker network create --attachable coolify` and a
+  `docker compose up -d` of the two compose files with `/data/coolify/source/.env`.
+  ([source](https://coolify.io/docs/get-started/installation)) **[docs]**
+- The installer starts no reverse proxy, only creating `/data/coolify/proxy/dynamic`; Coolify starts
+  its Traefik, `coolify-proxy`, when the server is onboarded in the UI.
+  ([source](https://github.com/coollabsio/coolify/blob/main/scripts/install.sh)) **[src]**
+- It attaches that proxy to each resource's network with `docker network connect <uuid>
+  coolify-proxy`. **[src]**
+- Its proxy is Traefik or Caddy, and the docs carry a recipe that switches Traefik's certificate
+  resolver to a DNS challenge and declares a wildcard.
+  ([source](https://coolify.io/docs/knowledge-base/proxy/traefik/wildcard-certs)) **[docs]**
+- Its build packs are Nixpacks, static, Dockerfile, Docker Compose, and Docker Image, which deploys
+  a prebuilt image. ([source](https://coolify.io/docs/applications/)) **[docs]**
+- Custom install, build and start commands exist for the Nixpacks build pack only.
+  ([source](https://coolify.io/docs/applications/)) **[docs]**
+- No setting adds a flag to `docker build`, so a build takes no per-app `--cache-to` and no builder
+  of its own. ([source](https://coolify.io/docs/applications/)) **[docs]**
+- It builds by shelling out to `docker build`, BuildKit by default since Docker 23, so an app's
+  `RUN --mount=type=cache` lines work. **[unverified]**
+- A cache mount's `id` defaults to its `target`, so such a mount is shared by every app on the box
+  unless the app's own Dockerfile names an `id` of its own.
+  ([source](https://docs.docker.com/reference/dockerfile/#run---mounttypecache)) **[docs]**
+- For a stretch of the v4 betas it passed `SOURCE_COMMIT`, `COOLIFY_CONTAINER_NAME` and
+  `COOLIFY_BUILD_SECRETS_HASH` as build args on every build, and nothing cached at all (#7040).
+  ([source](https://github.com/coollabsio/coolify/issues/7040)) **[docs]**
+- A build arg changes the cache key of every layer whether or not the Dockerfile uses it, which is
+  how per-build values broke the cache.
+  ([source](https://www.loopwerk.io/articles/2025/coolify-docker-layer-caching/)) **[unverified]**
+- It is fixed: build-arg injection is a toggle and `SOURCE_COMMIT` is excluded by default; the docs
+  warn that including it "will cause Docker's build cache to be invalidated on every commit".
+  ([source](https://coolify.io/docs/applications/build-packs/dockerfile)) **[docs]**
+- Coolify deploys are reported to start without a build cache at random, buildkitd's own garbage
+  collection evicting unused entries after roughly 48 hours by default.
+  ([source](https://www.loopwerk.io/articles/2026/docker-buildkit-cache-coolify/)) **[unverified]**
+- A deploy is triggered by a push webhook; a scheduled rebuild is an external cron calling
+  `/deploy?uuid=…` with an API token.
+  ([source](https://github.com/coollabsio/coolify/discussions/2772)) **[docs]**
+- Memory and CPU limits are set per app, under *Advanced*.
+  ([source](https://coolify.io/docs/applications/)) **[docs]**
+- The container port is a per-app setting, *Ports Exposes*.
+  ([source](https://coolify.io/docs/applications/)) **[docs]**
+- Apps run as plain Docker containers under stable names, without Swarm; further servers are
+  optional and managed over SSH. **[unverified]**
+- A build's log is kept in the control-plane Postgres, in the JSON column
+  `application_deployment_queues.logs`, one entry per line.
+  ([source](https://github.com/coollabsio/coolify/blob/main/app/Models/ApplicationDeploymentQueue.php)) **[src]**
+- `logs` is `$hidden` on that model, and `DeployController` makes it visible only to a token with
+  `can_read_sensitive`; any other token gets the deployment's metadata without its output.
+  ([source](https://github.com/coollabsio/coolify/blob/main/app/Http/Controllers/Api/DeployController.php)) **[src]**
+- `GET /api/v1/deployments/{uuid}` returns one deployment; `/applications/{uuid}/logs` is the app's
+  runtime output, not its build's.
+  ([source](https://github.com/coollabsio/coolify/blob/main/routes/api.php)) **[src]**
+- `cleanup:database` runs daily, deleting deployments older than 60 days while keeping the most
+  recent 10.
+  ([source](https://github.com/coollabsio/coolify/blob/main/app/Console/Commands/CleanupDatabase.php)) **[src]**
+- *Sentinel* records per-container CPU and memory history as graphs, though not for Docker Compose
+  resources. ([source](https://coolify.io/docs/knowledge-base/server/sentinel)) **[docs]**
+- The web UI is primary, and every action is also in a documented REST API.
+  ([source](https://coolify.io/docs/api-reference/api/)) **[docs]**
+- The official CLI, `coollabsio/coolify-cli` (Go, MIT, 461 stars, last pushed 2026-09-05), is a
+  client of that API. ([source](https://next.coolify.io/docs/cli/what-is-the-coolify-cli)) **[docs]**
+- A managed database, Postgres among them, is a one-click resource. **[unverified]**
+
+## R_caprover — CapRover, as surveyed for retiring shepherd-traefik
+
+- Checked against CapRover v1.15.4, released 2026-08-30, with the source read at
+  `caprover/caprover@master` on 2026-09-09. Apache-2.0, 15.2k GitHub stars.
+  ([source](https://github.com/caprover/caprover)) **[docs]**
+- A Node control plane running apps on Docker Swarm behind nginx. **[unverified]**
+- An app is a Swarm service; anything its UI does not set, resource limits included, goes in as raw
+  *Service Update Override* JSON. ([source](https://caprover.com/docs/service-update-override.html)) **[docs]**
+- Its containers are therefore tasks named `<app>.1.<task id>` rather than under stable names.
+  **[unverified]**
+- An app's build recipe is its `captain-definition`: a `templateId`, a `dockerfilePath`,
+  `dockerfileLines` (the Dockerfile inline, as a JSON array), or an `imageName` to deploy prebuilt.
+  ([source](https://caprover.com/docs/captain-definition-file.html)) **[docs]**
+- `captain-definition` is a file in the deployed tree, so it comes from the repo unless the deployer
+  assembles the tarball. ([source](https://caprover.com/docs/deployment-methods.html)) **[docs]**
+- It builds through dockerode, not the Docker CLI, passing `version:
+  CaptainConstants.configs.defaultDockerBuildVersion` in `DockerApi.buildImageFromDockerFile`.
+  ([source](https://github.com/caprover/caprover/blob/master/src/docker/DockerApi.ts)) **[src]**
+- That version is `'2'`, BuildKit, so an app's `RUN --mount=type=cache` lines work.
+  ([source](https://github.com/caprover/caprover/blob/master/src/utils/CaptainConstants.ts)) **[src]**
+- There is no way to pass an extra flag to the build, `--cache-to` included (#664), so the only
+  build cache beyond the layer cache is a cache mount the app's own Dockerfile names.
+  ([source](https://github.com/caprover/caprover/issues/664)) **[docs]**
+- A deploy is triggered by a push webhook; a scheduled rebuild is an external cron calling the
+  webhook URL. ([source](https://caprover.com/docs/deployment-methods.html)) **[docs]**
+- Certificates are issued per app over HTTP-01 by default. ([source](https://caprover.com/docs/certbot-config.html)) **[docs]**
+- DNS-01, and so a wildcard, is reached only through a *Certbot override*.
+  ([source](https://caprover.com/docs/certbot-config.html)) **[docs]**
+- DNS-01 support has long-open issues, #1444 and #1761.
+  ([source](https://github.com/caprover/caprover/issues/1444)) **[docs]**
+- A build's log is an in-memory ring buffer per app, `clear()`ed when a build starts and gone when
+  `captain` restarts. ([source](https://github.com/caprover/caprover/blob/master/src/user/BuildLog.ts)) **[src]**
+- That buffer holds 50 lines (`buildLogSize: 50`), and no setting grows it.
+  ([source](https://github.com/caprover/caprover/blob/master/src/utils/CaptainConstants.ts)) **[src]**
+- It is readable in the UI and through `appData` while it lasts, by the admin only. **[src]**
+- The CLI shows no build log when deploying with an app token.
+  ([source](https://github.com/caprover/caprover-cli/blob/master/src/utils/DeployHelper.ts)) **[src]**
+- It bundles NetData, which charts the server and, through cgroups, each container.
+  ([source](https://caprover.com/docs/resource-monitoring.html)) **[docs]**
+- The web UI is primary, over an HTTP API of its own. **[unverified]**
+- The official CLI, `caprover` on npm (80 stars, last pushed 2026-09-09), is deploy-focused
+  (`deploy`, `login`, `list`, `logs`), with a raw `caprover api` passthrough for the rest.
+  ([source](https://caprover.com/docs/cli-commands.html)) **[docs]**
+- The container's HTTP port is a per-app setting. **[unverified]**

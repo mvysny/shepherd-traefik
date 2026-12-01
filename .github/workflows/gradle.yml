@@ -29,3 +29,12 @@ jobs:
     - name: Build with Gradle
       run: ./gradlew --no-daemon --no-watch-fs
 
+  # The doc layer's tripwires (design/verify_design_tripwires.sh): cites resolve, the AGENTS.md cap, the
+  # CLAUDE.md symlink, the pitch copied verbatim. Needs only bash and git.
+  tripwires:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+    - name: Check the design docs
+      run: design/verify_design_tripwires.sh
+

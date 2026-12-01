@@ -1,0 +1,153 @@
+# Which features must v-herd-next keep?
+
+**The checklist.** Every feature v2 has, or v1 had and a v-herd.eu project uses, with a verdict for
+v-herd-next (`v-herd-next.md`). Nothing here is decided except where a row says so and names the
+`D_`; argue with it, cut from it, add to it. Once it is agreed, the surviving set goes into
+`README.md` (what the box does), the forks resolved on the way into `D_` entries, the 🔧 rows into
+code, and this file is deleted.
+
+**Where it came from.** The `F_` slugs were coined in shepherd2-dokploy's
+`ideas/features-to-preserve.md` (2026-09), from this repo's scripts and shepherd-java-client's
+README, and are kept so the rows compare line for line with that file. Its answers were Dokploy's
+and are all dropped. Every "v2 today" cell below is read off this repo's code and `README.md` on
+2026-12-01; ⁿᵉʷ marks a row that file did not have.
+
+**Verdicts.** ✅ v2 already does it · 🔧 glue to write · 🕳️ gap, no answer yet · ✂️ propose
+dropping (or *decided*, with its `D_`).
+
+**The shape of the answer, up front.** The run, publish and admin halves are v2's and mostly ✅;
+the build half is rewritten by `D_buildpack` and is mostly 🔧; and reading the code turned up four
+things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
+(`F_build_mem_limit`), build mail (`F_build_notify`), and a reboot-safe wait (`F_safe_reboot`).
+
+---
+
+## A. Build
+
+| `F_` | Feature | v2 today | v-herd-next | |
+|---|---|---|---|---|
+| `F_poll_rebuild` | Rebuild on a schedule, not on push: we host repos we don't own | a Jenkins job per project, git trigger `H/5 * * * *` (`SimpleJenkinsClient.getJobXml`) | unchanged (`D_poll_scm`) | ✅ |
+| `F_build_dockerfile` | Build from the `Dockerfile` at the repo root | `shepherd-build` → `docker build` | never read (`D_buildpack`) | ✂️ decided |
+| `F_build_buildpack` ⁿᵉʷ | Build with a named buildpack from a `Procfile` and `system.properties` | — | the build step: herokuish under `docker run`, committed as `shepherd/<id>` (prototype `v-herd-next/nx-build`); a buildpack field in the admin (`Q_buildpack_select`) | 🔧 |
+| `F_build_mem_limit` | Cap build memory | `-m` on `docker build`, **which BuildKit ignores** (`R_buildkit_flags`): never applied | `docker run --memory --memory-swap` on the build container; how much is `Q_build_memory` | 🔧 |
+| `F_build_cpu_limit` | Cap build CPU | `--cpu-quota` on `docker build`, ignored the same way | `docker run --cpus` | 🔧 |
+| `F_build_args` | Per-project build-time values: the Vaadin licence key must exist at build time | `build.buildArgs` → `--build-arg`, received by the repo's own `ARG`/`ENV` | build-time config vars, a file each in herokuish's env dir; the key arrives as `VAADIN_OFFLINE_KEY`, with no `Dockerfile` plumbing | 🔧 |
+| `F_custom_dockerfile` | A per-project `Dockerfile` path | `build.dockerFile` → `DOCKERFILE` | no `Dockerfile` at all (`D_buildpack`, `Q_dockerfile_escape`) | ✂️ decided |
+| `F_build_cache` | A rebuild doesn't download the dependency tree again | per-project `--cache-to type=local`; on 5678912.xyz that directory held 4 KB while BuildKit's own cache held 3.2 GB (`R_buildkit_flags`) | the volume `cache-<id>`; warm rebuilds measured (`R_herokuish`) | 🔧 |
+| `F_cache_isolation` | …and that cache is the project's own | the layer cache per project; a `RUN --mount=type=cache` in the repo is shared box-wide | by construction: the volume's name is ours, and a buildpack has no syntax to name another (`D_buildpack`) | 🔧 |
+| `F_build_serial` ⁿᵉʷ | Never two builds at once | `concurrentJenkinsBuilders: 1` in `config.json`, which only the quota reads; **the installer's printed step 5 sets Jenkins to 2 executors** | one executor, set by the installer (`v-herd-next.md`: no first-run wizard) | 🔧 |
+| `F_build_history` ⁿᵉʷ | Past builds and each one's log | Jenkins' job history, console log with the git SHA; `shepherd-cli builds` / `buildlog`; the web admin's builds page; kept 3 days (`LogRotator`) | unchanged | ✅ |
+| `F_build_timeout` ⁿᵉʷ | A hung build is killed | 15 minutes, absolute (build-timeout plugin, in the job XML) | the same, but the kill must take the build container with it, and a cold Vaadin build near its cap can thrash for 27 minutes (`R_memory_cap`) | 🔧 |
+| `F_build_notify` ⁿᵉʷ | Mail a project's admins when its build fails | a `Mailer` publisher in the job XML, to the owner and `additionalAdmins`; **the installer configures no SMTP**, so nothing leaves the box | `build-failure-notifications.md` | 🕳️ |
+| `F_private_repos` ⁿᵉʷ | Build a private repo with a credential per project | the job XML carries `gitRepo.credentialsID`, but `ClientFeatures` says unsupported, so `validate()` refuses it | `private-repo-credentials.md` | 🔧 |
+
+**`F_build_mem_limit` and `F_build_cache` were never what v2's code says.** Both rest on flags
+`docker build` accepts and BuildKit drops or leaves unused (`R_buildkit_flags`). v2 builds have run
+uncapped and from BuildKit's shared cache all along; v-herd-next does not lose those features, it
+gets them for the first time.
+
+**`F_build_serial`'s two numbers disagree.** `config.json` says one builder and the quota budgets
+one build; the printed step 5 tells the operator to set Jenkins' executors to 2. A box set up by the
+letter of the steps runs two builds at once against a quota sized for one. The installer setting
+Jenkins up itself removes the step; until then the step is wrong.
+
+**`F_build_timeout` cuts both ways under herokuish.** The build runs in a container that
+`shepherd-build` starts; Jenkins killing the shell detaches the client and, as far as known, leaves
+the container building **[unverified]**, so the build step must remove `build-<id>` on its way out.
+And 15 minutes is short of a cold Vaadin Gradle build under too small a cap; `Q_build_memory`
+settles which number moves.
+
+## B. Run
+
+| `F_` | Feature | v2 today | v-herd-next | |
+|---|---|---|---|---|
+| `F_run_limits` | Runtime memory and CPU per app | `docker run -m … --cpus …` from the descriptor (`TraefikDockerRuntimeContainerSystem`) | unchanged | ✅ |
+| `F_keep_alive` | Restart on crash and after a host reboot | `--restart always`; Traefik, Jenkins and the admin `restart: always` | unchanged | ✅ |
+| `F_runtime_env` | Per-project runtime env vars | `runtime.envVars` in the descriptor and the form, **but `calculateDockerRunCommand` passes none of them** | `-e` per variable, plus `PORT=8080` for `/start web` | 🔧 |
+| `F_network_isolation` | No app reaches another app's ports | a network per project, Traefik on each (`D_network_per_project`); on the trial neither app reached the other (`v-herd-next.md`) | unchanged; what a container reaches that is not an app is `harden-container-egress.md` | ✅ |
+| `F_postgres` | Optional per-project Postgres | the name `shepherd_<id>_psql` reserved and killed on delete, never started; `ClientFeatures` lists no service | `postgres-support.md` | 🔧 |
+| `F_restart` | Restart one app on demand | `shepherd-cli restart`, also how `shepherd-build` hands over | unchanged | ✅ |
+
+**`F_runtime_env` is silently broken in v2.** The form saves the variables, `updateProject` sees the
+run command unchanged and restarts nothing, and the app never gets them. None of v2's hosted apps
+uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fix is a few lines in
+`calculateDockerRunCommand` and a test case, and it is a prerequisite of `F_postgres`.
+
+## C. Publish
+
+| `F_` | Feature | v2 today | v-herd-next | |
+|---|---|---|---|---|
+| `F_subdomain` | The app at `https://<id>.<domain>` | Traefik `Host()` rule from a label | unchanged | ✅ |
+| `F_port_contract` | The app listens on 8080 | the image's `EXPOSE 8080`, from its own `Dockerfile` | the committed image exposes nothing: a `loadbalancer.server.port=8080` label, or `EXPOSE 8080` at commit **[unverified which Traefik needs]**, plus `PORT=8080` | 🔧 |
+| `F_wildcard_https` | One wildcard certificate, so a new app is on https at once | one resolver `default_shepherd` and wildcard `tls.domains` labels; the compose file has no `dnsChallenge`, left to the operator | Cloudflare DNS-01, configured by the installer (`D_wildcard_cert`) | 🔧 |
+| `F_custom_domains` ⁿᵉʷ | Extra domains per project | extra `Host()` rules on the `http` entrypoint, plain http only; `ClientFeatures` refuses https on them | https on them: an HTTP-01 resolver beside the DNS-01 one (`v-herd-next.md`); `Q_custom_https` | ✅ http · 🔧 https |
+| `F_apex_domain` ⁿᵉʷ | One project at the apex | **not a feature**: `publishOnMainDomain` only toggles the `<id>.<domain>` router, so that a project can live on its custom domains alone; nothing serves the apex | drop the toggle with custom domains, or keep it | ✂️ |
+| `F_ingress_tuning` ⁿᵉʷ | Per-project max body size and read timeout | `ingressConfig` stored and ignored (`supportsIngressConfig = false`) | Traefik middlewares (`v-herd-next.md`): `buffering` for the body size; the read timeout may need nothing **[unverified]** | 🔧 |
+
+**`F_ingress_tuning`'s read timeout was nginx's problem.** v1 needed it because nginx's 60-second
+`proxy_read_timeout` cut Vaadin Push. Whether Traefik cuts a long-lived response or a WebSocket at
+all is the thing to check before writing a middleware for it; if it doesn't, half of this row goes.
+
+## D. Project lifecycle
+
+| `F_` | Feature | v2 today | v-herd-next | |
+|---|---|---|---|---|
+| `F_project_descriptor` ⁿᵉʷ | One JSON file per project is the source of truth | `/etc/shepherd/java/projects/<id>.json`; `shepherd-cli create` / `update` / `delete` | stays (`D_docker_traefik`, `Q_descriptor`) | ✅ |
+| `F_smart_update` ⁿᵉʷ | A save rebuilds only when a build input changed | `needsProjectRebuild` (build args, `Dockerfile`, build memory, repo, owner), else a restart when the run command changed, else nothing | the field list follows the model: `dockerFile` goes, the buildpack and build-time vars come | ✅ |
+| `F_memory_quota` ⁿᵉʷ | Refuse a project whose memory overflows the box | `memoryQuotaMb`: every project's runtime plus the largest builds, `concurrentJenkinsBuilders` of them (`validate()`, `D_quota`) | a Postgres container's memory joins the sum; the build figure follows `Q_build_memory` | ✅ |
+| `F_reserved_ids` ⁿᵉʷ | Refuse ids that collide with the admin plane | `admin` and `*-admin` (`D_admin_namespace`) | unchanged | ✅ |
+| `F_project_owner` ⁿᵉʷ | Who owns a project | `owner` plus `additionalAdmins`, both may edit (`canEdit`) | unchanged | ✅ |
+
+## E. Observability and administration
+
+| `F_` | Feature | v2 today | v-herd-next | |
+|---|---|---|---|---|
+| `F_app_logs` | Per-app runtime logs | the web admin and `shepherd-cli logs`, from `docker logs` | unchanged | ✅ |
+| `F_app_stats` | Per-app CPU and memory | the web admin and `shepherd-cli metrics` / `stats`, from `docker stats` | unchanged | ✅ |
+| `F_admin_iface` | Create, build, restart, inspect | the web admin and `shepherd-cli`, over `ShepherdClient` | unchanged; where the admin runs is `Q_admin_where` | ✅ |
+| `F_web_admin` | A browser UI | `shepherd-web` at `admin.<domain>` | unchanged | ✅ |
+| `F_multi_user` ⁿᵉʷ | Each user sees and edits only their own projects; an admin sees all | `UserRoles.USER` / `ADMIN`; the list filters on `canEdit` | unchanged | ✅ |
+| `F_user_login` ⁿᵉʷ | Google sign-in held to one domain, and passwords | `googleSSOClientId`, `ssoOnlyAllowEmailsEndingWith`; `webadmin-users.json`; **an empty registry seeds `mavi@vaadin.com` with the password `admin`, production included** | the seeded admin gets a random password in a root-only file (`D_admin_login`) | 🔧 |
+
+## F. Host operations
+
+| `F_` | Feature | v2 today | v-herd-next | |
+|---|---|---|---|---|
+| `F_install` | Reproducible host provisioning | `install`: Docker, address pools, snapshotter, directories, cron, `config.json`; then seven printed manual steps | Ubuntu 26.04 only (`D_host_os`); the steps automated, no prompts, an http mode for the testbed (`v-herd-next.md`); the Cloudflare token | 🔧 |
+| `F_uninstall` ⁿᵉʷ | Tear the box down, symmetric with `install` | `uninstall`; keeps `/etc/shepherd`; its `docker system prune -a -f` leaves named volumes | removes the `cache-<id>` volumes, and Postgres' once they exist | 🔧 |
+| `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the caches are volumes, which nothing collects (`D_buildpack`'s cost, `Q_purge_cache`) | 🔧 |
+| `F_safe_reboot` ⁿᵉʷ | Wait until no build runs before a reboot | `shepherd-cli shutdown` and the admin's *Shutdown* button: Jenkins' quiet-down, then a wait on the build **queue**, not on the running build | `safe-box-upgrade.md` | 🔧 |
+| `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unchanged, or made unneeded (`Q_traefik_reattach`) | ✅ |
+
+**`F_safe_reboot` reads as if it cannot work** **[unverified, from the code]**: under quiet-down
+Jenkins starts nothing from the queue, so a queued build keeps `shutdown` waiting for ever, and a
+running build is not in the queue, so an empty queue lets it return mid-build. The wait belongs on
+`getCurrentlyBeingBuilt()`.
+
+## Proposed drops
+
+Say so if any of these is wrong:
+
+- **`F_build_dockerfile` and `F_custom_dockerfile`**: decided, `D_buildpack`; the tail that truly
+  needs a `Dockerfile` is `Q_dockerfile_escape`.
+- **Jenkins' public route, `jenkins-admin.<domain>`**: decided, Jenkins is hidden (`v-herd-next.md`).
+  The first-run wizard and plugin updates it served move into the installer or an SSH tunnel.
+- **Traefik's API on :8080** (`--api.insecure=true`, published on the host): the installer already
+  says to remove it in production. Remove it from `docker-compose.yaml` instead: every app shares a
+  network with Traefik and could read it (`harden-container-egress.md`).
+- **`F_apex_domain`'s toggle**, `publishOnMainDomain`, if `Q_custom_https` drops custom domains.
+- **The containerd snapshotter and `/var/cache/shepherd/docker`**: both serve `docker build`'s local
+  cache export only (`v-herd-next.md`).
+- **`shepherd-java-api` on Maven Central and the Kubernetes backend**: decided when the admin moved
+  in (`AGENTS.md`).
+
+## Open questions
+
+The build ones are `v-herd-next.md`'s (`Q_builder`, `Q_build_memory`, `Q_buildpack_select`,
+`Q_build_settings`, `Q_purge_cache`, `Q_dockerfile_escape`), and so are `Q_admin_where` and
+`Q_traefik_reattach`. Added here:
+
+- **`Q_custom_https`**: is https on custom domains needed at go-live? `v-herd-next.md` lists it as
+  something v-herd-next must add; on v-herd.eu two projects use custom domains, and the cutover plan
+  expects both to move elsewhere. If none remains, custom domains could go altogether,
+  `F_apex_domain`'s toggle with them.
