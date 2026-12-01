@@ -58,6 +58,10 @@ trimmed.
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
   `curl --resolve`. Never an `/etc/hosts` line, and never a `.app` name: browsers force those to
   https.
+- **`testbed/hello-maven` is the testbed's own app**: the smallest Maven project on the repo
+  contract, so a builder is tried in a minute rather than with a cold Vaadin build. Its `pom.xml`
+  header says what it is, `hello.Main` what its page tells a check. The owner's Vaadin apps stay
+  the realistic run.
 - **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `README.md` asks of a Shepherd box, and a
   test VM gets no less (the owner, 2026-12-01): one 3 GB build beside Jenkins, Traefik, the admin
   and a handful of apps. `TESTBED_*` sizes the VM at `create`; `reset` keeps the size the snapshot

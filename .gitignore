@@ -3,6 +3,9 @@ build
 .gradle
 .kotlin
 
+# Maven: testbed/hello-maven
+target
+
 # Vaadin's generated frontend
 **/frontend/generated
 shepherd-web/vite.generated.ts

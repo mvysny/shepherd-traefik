@@ -51,7 +51,7 @@ Every fact lives in exactly one of these; the others link to it.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in.
 - `Dockerfile` — the admin's image, `mvysny/shepherd-java`, which `docker-compose.yaml` runs.
-- `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, with `installer/` pushed in.
+- `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, with `installer/` pushed in; `hello-maven`, the smallest app on the repo contract.
 
 ## Conventions
 
