@@ -40,7 +40,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **One build at a time on the box**, Jenkins' one executor: the memory quota budgets a single build. See `D_quota`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove; `/etc/shepherd` is the one deliberate survivor.
-- **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is wiped for v-herd.app; a pull breaks every build there.
+- **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is deleted; a pull breaks every build there.
 - **No secrets in this repo; it is public.** Not a Jenkins password, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
 
 ## Module map

@@ -4,8 +4,9 @@ Opened 2026-11-19 in the owner's v-herd repo, moved here on 2026-12-01 together 
 `herokuish-builds.md`, its older twin from 2026-09-11. **What is decided has graduated**: the
 platform's shape (`D_docker_traefik`), buildpack builds (`D_buildpack`), the admin and its fixed
 deployment (`D_java_admin` and the entries after it). This note keeps the design still to be built,
-the trial, and what is open. The box is 5678912.xyz's Hetzner VM, wiped and reinstalled from
-scratch on v-herd.app once this is ready; nothing migrates from v2's install there.
+the trial, and what is open. The box is a new Hetzner VM for v-herd.app: x86-64, 16 vCPU, 30 GB
+RAM, Ubuntu 26.04.1, the testbed's release and architecture (read 2026-12-01). v2's box is deleted
+once its projects have moved; nothing migrates from its install.
 
 ## The design still to build
 
@@ -116,13 +117,6 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
   URL a user registers, and Java4Shell (CVE-2026-114938, fixed in the JDK on 2026-11-17) is reachable
   from a TLS client talking to an attacker's server, so the JDK under Jenkins gets patched even if
   Jenkins itself stays put.
-- `Q_arm64`: the v-herd.app box is to be 5678912.xyz's VM, which is aarch64 (4 vCPU, 7.6 GB, read
-  2026-12-01), while the dev box and the testbed are x86-64. Every image the box runs is published
-  for arm64 (herokuish `latest-24`, `heroku/heroku:24`, Jenkins, Traefik; Docker Hub, read
-  2026-12-01), but no buildpack build has run on arm64: the Java and Gradle buildpacks' JDK download,
-  Vaadin's Node step, and the admin's own image (`eclipse-temurin:21` is multi-arch, the build
-  `--platform=$BUILDPLATFORM`) all want a trial on ARM. Or the box goes x86 after all; v-herd decides
-  the box.
 - `Q_dockerfile_escape`: a project whose build genuinely needs a `Dockerfile` has nowhere to go.
   Keeping a `Dockerfile` path as an escape hatch reopens the cache hole for exactly the projects
   that take it (`D_buildpack`). Refuse, or allow it per project for the owner's own repos only?
