@@ -30,7 +30,8 @@ once its projects have moved; nothing migrates from its install.
 - **The build step is written**, `installer/shepherd-build` with `installer/runtime/Dockerfile`
   (`D_buildpack`, `architecture.md`), and has run on the testbed outside Jenkins (`testing.md` →
   *build-step*). What it still waits for is Jenkins: a run under the job the admin writes.
-- **The admin** as in v2: the descriptor in `/etc/shepherd/java/projects/<id>.json`, the container
+- **The admin** as in v2: the descriptor in `/var/opt/shepherd/admin/projects/<id>.json`
+  (`project-store.md`), the container
   on its own `<id>.shepherd` network, Traefik labels. Its `docker run` passes no command, so the
   image's `/start web` runs, with `PORT=8080` and the runtime env vars, and a label names 8080 to
   Traefik, since the image exposes no port (`R_traefik`).
@@ -118,9 +119,3 @@ The build step was the sidecar `nx-build`, since become `installer/shepherd-buil
 - **Every app carries its own 211 MB JDK**, about 10 GB across 46 apps (`R_herokuish`): CNB's case
   (`cnb-builder.md`). v2's images are about 780 MB each, on `eclipse-temurin` layers they share.
 - `latest-24` moves with each release (`R_herokuish`): pin the image by digest.
-
-## Open
-
-- `Q_descriptor`: the descriptor stays (`D_docker_traefik`). shepherd2-dokku blamed a descriptor plus
-  converger for drift that "killed both predecessors"; with shepherd-java as the only edit path, how
-  real was that drift on v1 and v2? Worth a look before the admin grows fields.

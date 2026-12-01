@@ -80,9 +80,10 @@ no network, no Jenkins job, no `cache-<id>` volume. `deleteProject` today remove
 ## 4. uninstall, then install again
 
 From a box with one app, `uninstall` back to vanilla, checked against the box's inventory in
-`design/architecture.md`, then `install` again on the same VM, not a reset. `/etc/shepherd` survives
-by design. Expect the `cache-<id>` volumes to survive too, since `docker system prune -a -f` leaves
-named volumes (`F_uninstall`), until `uninstall` removes them.
+`design/architecture.md`, then `install` again on the same VM, not a reset. Nothing of Shepherd's
+survives, `/etc/shepherd` and `/var/opt/shepherd` included (`project-store.md`); until that is
+built, `/etc/shepherd` does. Expect the `cache-<id>` volumes to survive, since
+`docker system prune -a -f` leaves named volumes (`F_uninstall`), until `uninstall` removes them.
 
 ## 5. isolation, and what a container reaches
 
