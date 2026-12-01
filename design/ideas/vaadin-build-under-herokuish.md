@@ -15,7 +15,7 @@ production bundle, so no frontend build ran at all, measured on a Vaadin 25.2 ap
 2026-11-19 trial disagrees: `karibu-helloworld-application`, Gradle and Vaadin 25.2.8, runs Node in
 `vaadinBuildFrontend`, and Node is what the kernel killed when 2 GB was too little
 (`R_vaadin_builds`, `R_memory_cap`). So the frontend costs time on every rebuild **and** memory under
-the cap; it is half of `Q_build_memory` (`v-herd-next.md`).
+the cap, which is why a build gets 3 GB (`D_buildpack`).
 
 ## Facts that shape every candidate
 
@@ -47,8 +47,8 @@ bundle.** An app that does customise can commit its compiled bundle from `src/ma
 Vaadin's own guidance suggests, and stay off 2 and 3.
 
 `Q_why_frontend`: why does karibu run the frontend build? A theme, an add-on with frontend code, or
-the Gradle plugin's defaults; if it is avoidable, the recipe says how, and `Q_build_memory` gets
-easier.
+the Gradle plugin's defaults; if it is avoidable, the recipe says how, and the build has room to
+spare under its 3 GB.
 
 ### 2. Warm the npm cache
 
@@ -69,9 +69,10 @@ For Maven, `-Duser.home=/tmp/cache/home` in `MAVEN_CUSTOM_OPTS`: the buildpack p
 `-Duser.home` in `MAVEN_OPTS` and then appends `MAVEN_CUSTOM_OPTS` on Maven's command line, and
 Maven copies command-line `-D` properties into system properties, so ours should win
 **[unverified]**. Check it doesn't move the `settings.xml` lookup somewhere unhelpful. The catch:
-`MAVEN_CUSTOM_OPTS` is also where a repo's recipe goes (`R_vaadin_builds`' Maven Vaadin Boot
-recipe sets it), so a box-wide value has to be appended to the project's, not replace it
-(`Q_build_settings`).
+`MAVEN_CUSTOM_OPTS` is also where a repo's recipe goes, in its `.env` (`D_buildpack`;
+`R_vaadin_builds`' Maven Vaadin Boot recipe sets it), so a box-wide value written to the env dir
+would fight the repo's for the one variable **[unverified which wins]**: it has to be appended, not
+replace it.
 
 For Gradle, `user.home` is `$HOME`, `/app`, and the Gradle buildpack refuses `JAVA_OPTS` and
 `JAVA_TOOL_OPTIONS` from the env dir (`R_cache_volume`), so moving it takes another route: the mount
@@ -108,7 +109,7 @@ why the idea keeps looking attractive. The ordering kills it.
 
 ## Memory, the other half
 
-The levers that fit a cold frontend build under a cap, for `Q_build_memory`: Node's heap
+A build gets 3 GB (`D_buildpack`); these levers are for an app that outgrows it: Node's heap
 (`NODE_OPTIONS=--max-old-space-size=…` as a build-time var), the Gradle daemon's (the buildpack
 starts one at `-Xmx512m`, `R_herokuish`), and Kotlin's compiler daemon. Each is a box-wide default
 the build step can write, and each is a measurement on the testbed before it is a decision.

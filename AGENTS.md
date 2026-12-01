@@ -36,7 +36,8 @@ Every fact lives in exactly one of these; the others link to it.
 
 - **The naming contract is load-bearing**: container `shepherd_<id>`, image `shepherd/<id>`, network `<id>.shepherd`, cache volume `cache-<id>`, admin containers `int_*` on `admin.int`. With no scheduler or registry, a rename strands every running project. See `D_docker_traefik`.
 - **The platform names a project's build cache; the repo never does.** Isolation is a property of the build command. See `D_buildpack`.
-- **Restart Traefik with `docker restart`, never a compose recreate.** A recreate drops its app networks and every app answers 502. See `D_network_per_project`.
+- **No firewall on the box.** ufw stays off and nothing but Docker writes iptables or nftables rules; the hosting provider's firewall filters the box. See `D_hosting_firewall`.
+- **Traefik runs on the host's network and joins no app network**, so a project's network is the admin's to create before each `docker run`. See `D_network_per_project`.
 - **One build at a time on the box**, Jenkins' one executor: the memory quota budgets a single build. See `D_quota`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove; `/etc/shepherd` is the one deliberate survivor.

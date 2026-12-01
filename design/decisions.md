@@ -64,10 +64,7 @@ resource limits both need hand-written overrides, and it keeps the last 50 lines
 in memory (`R_caprover`).
 
 The cost. **Everything between the tools is ours**: the installer, the build step, the admin and
-its backend, and their tests. **Traefik must share every app's network**, and recreating Traefik
-with compose drops those attachments, leaving routes that answer 502 until
-`installer/shepherd-traefik-connect-networks` repairs them (`D_network_per_project`). **A
-redeploy stops the old container before it starts the new one**: accepted, not mitigated, since
+its backend, and their tests. **A redeploy stops the old container before it starts the new one**: accepted, not mitigated, since
 Shepherd hosts demos and an app down for up to an hour is fine (the owner, 2026-12-01). **The
 naming contract and the descriptor are ours to keep consistent with Docker.** **Jenkins and its
 plugins ask for updates almost weekly**; hidden, Jenkins can stay un-updated, and an automatic
@@ -77,11 +74,12 @@ PaaS makes it a click.
 
 ## D_buildpack — Why are apps built by a buildpack from a `Procfile`, never from their own `Dockerfile`?
 
-Every app is built by a buildpack (the owner, 2026-11-19), in a container the build step starts:
-the repo supplies its source, a `Procfile` and usually a `system.properties`. The build's cache is
-a Docker volume the platform names for the project, `cache-<id>`, and nothing in the repo can name
-another. A `Dockerfile` in the repo is never read. This holds for either buildpack builder,
-herokuish or Cloud Native Buildpacks.
+Every app is built by a buildpack (the owner, 2026-11-19), run by herokuish and by nothing else
+(the owner, 2026-12-01), in a container the build step starts and gives 3 GB of memory. The repo
+supplies its source, a `Procfile`, usually a `system.properties`, and in a `.env` whatever settings
+its buildpack reads, such as `GRADLE_TASK` or `MAVEN_CUSTOM_GOALS`; the admin has no field for
+them. The build's cache is a Docker volume the platform names for the project, `cache-<id>`, and
+nothing in the repo can name another. A `Dockerfile` in the repo is never read, for any project.
 
 **A scheduled rebuild must not download the dependency tree again, and that cache must be the
 project's own.** A shared cache has two hazards. Concurrent writers corrupt it: Maven has no
@@ -99,8 +97,13 @@ inside it (`R_herokuish`). It warms: a Vaadin Boot Maven app built in 169 s cold
 **A buildpack build can be capped**: `docker run` takes memory and CPU limits, where BuildKit
 ignores them under `docker build` (`R_buildkit_flags`), so v2's build caps never applied. **The
 build runs unprivileged**, as herokuish's own user in a container with no Docker socket, where
-`docker build` ran the repo's build as root. And in the owner's words, a buildpack is "way better
-way to build apps than Dockerfile, and that solves per-project build cache which is a big thing".
+`docker build` ran the repo's build as root. **herokuish makes the build one `docker run`**, so
+the cap, the cache volume and the missing socket are flags on our own command line, and it ships
+as a Docker image, with no binary from outside Ubuntu's archive (`R_herokuish`). **A build's
+settings go in the repo's `.env`**, beside the code they build, which herokuish loads before it
+runs the buildpack (`R_herokuish`, `R_cache_volume`). And in the owner's words, a buildpack is
+"way better way to build apps than Dockerfile, and that solves per-project build cache which is a
+big thing".
 
 Why not keep the `Dockerfile`, with a per-project cache id as a convention: v2's state until 2026,
 isolation only while every repo gets it right, and the failure is a silent green build. Why not
@@ -114,17 +117,36 @@ hatch for native dependencies included (rejected on 2026-09-11). Why not a Maven
 a sharing answer to an isolation problem; every repo would have to point its build at it, and it
 cannot be forced on the network, since Central is https. Why not build in each repo's own CI and
 deploy the image: a different product, with no rebuild on the poll and a pipeline for every hosted
-project to keep. Why not no cache: a rebuild that downloads the internet is the problem.
+project to keep. Why not no cache: a rebuild that downloads the internet is the problem. Why not a
+`Dockerfile` as an escape hatch, for the project whose build genuinely needs one or for the
+owner's own repos only: it reopens the cache hole for exactly the projects that take it, and is a
+second build path to cap and test (the owner, 2026-12-01: herokuish only).
+
+Why not Cloud Native Buildpacks, `pack` on `heroku/builder:24`, where Heroku itself went: smaller
+images on a separate run image, and perhaps one JDK layer shared by the apps on the same version
+**[unverified]**, where herokuish puts 211 MB into each; but `pack build` takes no memory or CPU
+limit for the build as far as anyone checked **[unverified]**, `pack` is a binary from outside
+Ubuntu's archive, and herokuish had been rehearsed twice (`R_pack`, `R_herokuish`). Left for
+later, not refused. Why not build settings as fields in the admin, named at registration: the repo
+contract would stay `Procfile` and `system.properties`, so another builder could take over without
+touching a repo, but every setting would be a field in the model, the form and the rebuild check,
+where `.env` costs the admin nothing. The admin keeps build-time variables for what a repo must not
+commit, the Vaadin licence key. Why not tune Node, the Gradle daemon and Kotlin's compiler daemon
+down to fit 2 GB: a measurement per kind of app and a knob in every recipe, to save 1 GB that a
+box running one build at a time reserves once (`D_quota`).
 
 The cost. **Every hosted repo needs files it doesn't have**, colleagues' repos included: a
-`Procfile` and usually a `system.properties`, and for some apps a recipe (`R_vaadin_builds` has a
-Maven Vaadin Boot one). **Building from a `Dockerfile` is a dropped feature**, and build args go
-with it: a buildpack sees the project's config vars at build time instead. **The buildpack has to
-be named**: detection picks Node.js for a Vaadin repo with a root `package.json`, and builds
-nothing, green (`R_herokuish`). **A capped build needs more memory than the 2 GB first tried**:
-a cold Vaadin Gradle build runs Node, failed at 2 GB and passed at 3 GB (`R_vaadin_builds`,
-`R_memory_cap`). **Images are bigger**: each app carries its own JDK, 211 MB under herokuish
-(`R_herokuish`). **Isolation is paid in disk**: a cache volume per project, which nothing collects,
+`Procfile`, usually a `system.properties`, and for some apps a recipe in a `.env`
+(`R_vaadin_builds` has a Maven Vaadin Boot one). **Those files are herokuish's**: another builder
+reads others (Cloud Native Buildpacks a `project.toml`), so a move touches every repo or translates
+them. **Building from a `Dockerfile` is a dropped feature**, and build args go with it: a
+buildpack sees the project's config vars at build time instead. **The buildpack has to be named**:
+detection picks Node.js for a Vaadin repo with a root `package.json`, and builds nothing, green
+(`R_herokuish`). **A build takes 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
+passed at 3 GB (`R_vaadin_builds`, `R_memory_cap`), and the box reserves it once, for its one
+build (`D_quota`). Not yet so: `Resources.defaultBuildResources` is 2048 MB and the installer's
+`maxProjectBuildResources` 2500. **Images are bigger**: each app carries its own JDK, 211 MB under
+herokuish (`R_herokuish`). **Isolation is paid in disk**: a cache volume per project, which nothing collects,
 so a weekly purge stays; its cadence is the cache's real lifetime, and a nightly one would defeat
 the cache.
 
@@ -149,28 +171,77 @@ shepherd2-dokku, where every tick left a build record behind and needed a filter
 The cost. **Deploy latency is the poll interval**, five minutes, and that is accepted. **Jenkins is
 the heaviest component on the box**, and exists for this requirement and for one build at a time.
 
-## D_network_per_project — Why one Docker network per app, with enlarged address pools?
+## D_network_per_project — Why one Docker network per app, with Traefik on the host's network?
 
-Each app runs on a private bridge network of its own, `<id>.shepherd`, with nothing else on it but
-the app and Traefik. The admin containers get their own network, `admin.int`, which no hosted app
-ever joins. The installer writes enlarged `default-address-pools` into `/etc/docker/daemon.json`.
+Each app runs on a private bridge network of its own, `<id>.shepherd`, with nothing else on it, its
+Postgres aside once there is one. Jenkins and the admin get their own network, `admin.int`, which
+no hosted app ever joins. **Traefik joins none of them**: it runs on the host's network and reaches
+each container by its IP (the owner, 2026-12-01). The admin creates a project's network, if it is
+missing, before every `docker run` of the app. The installer writes enlarged
+`default-address-pools` into `/etc/docker/daemon.json`.
 
 **The apps are mutually untrusted**: other people's example projects and addons, each listening on
 8080, on one Docker daemon beside admin containers that hold the Docker socket and the Jenkins
 credentials. On a network of its own an app reaches neither another app nor the admin
-(`R_bridge`).
+(`R_bridge`). Through Traefik an app reaches another only as the internet does, at its public URL,
+so nothing routed may be private: Jenkins has no router, and Traefik has no API (`D_hosting_firewall`).
 
-Why not one shared network for all apps: the simplest, and it would delete the network-sharing
-gotcha below, but every app could reach every other app's 8080 and the admin containers. Why not
-Docker's default `bridge`: the same, and no DNS by container name.
+**On the host, Traefik reaches every network without joining one.** Docker's isolation drops
+packets forwarded from one bridge to another; a host process sends its own, and a reverse proxy on
+the host reached apps on isolated networks (`R_bridge`, `R_traefik`), which is how Dokku's nginx
+works. So Traefik has no attachments to lose: a compose recreate, a new Traefik image, a daemon
+restart and a reboot all leave routing as it was, and Traefik is upgraded like any compose service.
+The apps reach it at their gateway on :80 and :443, as they reached its container before.
+
+Why not Traefik in a container attached to every `*.shepherd` network, as v2 runs it: a compose
+recreate of Traefik brings it back on `admin.int` alone, and every app answers 502 while its route
+still shows; it took an invariant (restart Traefik, never recreate it), a repair script,
+`shepherd-traefik-connect-networks`, and an upgrade path of its own, all for a problem the host
+network does not have. Why not one shared network for all apps: the simplest, but every app could
+reach every other app's 8080 and the admin containers. Why not one shared network with
+`enable_icc=false`: it walls the apps off from each other as well as a network each does
+(`R_bridge`), and from their own Postgres too. Why not Docker's default `bridge`: the shared
+network again, and no DNS by container name.
 
 The cost. **Docker's default address pools cap the box at about 29 networks**, 28 projects once
 `admin.int` is taken, so the installer enlarges them; the setting takes effect when the daemon
-starts, so it must be in place before the 29th network is wanted (`R_address_pools`). **Traefik
-can route only to a container whose network it shares**, so it is attached to every `*.shepherd`
-network, and a compose recreate of Traefik drops those attachments: routes show in the dashboard
-while requests answer 502. `installer/shepherd-traefik-connect-networks` repairs it; restarting
-Traefik with `docker restart` instead of a recreate avoids it.
+starts, so it must be in place before the 29th network is wanted (`R_address_pools`). **Nothing
+keeps an idle network alive**: a project with no container, its first build pending or failed, has
+a network no container uses, which the weekly `docker system prune` deletes; hence the admin
+creating it before each start. **Traefik shares the host's network namespace**, so whatever it
+listens on is on the host; it holds the Docker socket, root on the box, either way. Not yet so:
+`docker-compose.yaml` runs Traefik on `admin.int`, the admin connects it to each new network, and
+`shepherd-traefik-connect-networks` repairs a recreate.
+
+## D_hosting_firewall — Why does the hosting provider's firewall guard the box, with no ufw and no firewall rules of ours?
+
+**The box's only packet filter is the hosting provider's firewall**, the Hetzner Cloud Firewall on
+v-herd.app, in front of the machine, admitting SSH, http and https. On the box, ufw stays off and
+nothing of ours writes iptables or nftables rules; Docker writes its own (the owner, 2026-12-01).
+What the box serves itself and is not public listens on loopback or nowhere: Traefik has no API or
+dashboard, and Jenkins and the admin publish no port.
+
+**A host firewall and Docker collide**: Docker writes the kernel's rules for its networks and
+published ports, and "Docker and ufw use firewall rules in ways that make them incompatible with
+each other", traffic to a published port being diverted before ufw's rules see it (`R_bridge`).
+Then there is the order the two load their rules in at boot. Finding out what goes subtly wrong
+between them is time the owner won't spend; v-herd decided the same for its boxes (v-herd's
+`design/decisions.md` → *Why a Hetzner Cloud Firewall rather than ufw on the box?*).
+
+Why not narrow rules of our own instead of ufw, in `DOCKER-USER` for what containers forward and
+`INPUT` for the host, to keep the containers off the metadata endpoint and the host's ports: still
+hand-written rules beside Docker's, made to survive reboots and daemon restarts by a unit of ours,
+against a firewall backend that on nftables may have no `DOCKER-USER` chain at all (`R_bridge`),
+and the threat they answer is one compromised demo. Why not Traefik's API bound to loopback, to be
+reached over an SSH tunnel: nobody needs the dashboard (the owner, 2026-12-01), and an API that
+exists is one more thing in the one process every app can reach.
+
+The cost. **What a container sends to the host or the provider never reaches the hosting
+firewall**, which filters the machine's traffic from outside. So every app and every build reaches
+the host's sshd (keys only) and anything listening on the host's `0.0.0.0`, through its gateway
+(`R_bridge`), and the cloud metadata endpoint, `169.254.169.254`, which on Hetzner serves the
+server's cloud-init user-data **[unverified]**: nothing secret goes into the user-data. Not yet so:
+`docker-compose.yaml` runs Traefik with `--api.insecure` and publishes :8080.
 
 ## D_wildcard_cert — Why one wildcard certificate that Traefik issues over Cloudflare DNS-01, and why is http a testbed mode rather than a switch?
 

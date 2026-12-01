@@ -67,7 +67,7 @@ the trial used, now through Jenkins rather than by hand.
 - **The timeout**: a build killed by Jenkins' 15-minute timeout leaves no `build-<id>` container
   behind (`F_build_timeout`).
 - **Measures** the disk one app takes, image plus cache volume, which the box's sizing still lacks,
-  and each build's peak memory at the cap `Q_build_memory` settles on.
+  and each build's peak memory under its 3 GB cap.
 
 ## 3. a project's life through the admin
 
@@ -87,16 +87,16 @@ named volumes (`F_uninstall`), until `uninstall` removes them.
 ## 5. isolation, and what a container reaches
 
 Two apps. From app A's container: app B's name doesn't resolve and its IP doesn't answer (done by
-hand on the 2026-11-19 trial; now on the installed box). Then the questions
-`harden-container-egress.md` needs measured here: Traefik's :8080 from inside A; a host service on
-`0.0.0.0` and one on `127.0.0.1` through the gateway; the same from a build container; a
-container's `/etc/resolv.conf`.
+hand on the 2026-11-19 trial; now on the installed box). Traefik, on the host's network, routes to
+both while on neither's network, and still does after `docker compose up -d --force-recreate
+traefik` (`D_network_per_project`, `R_traefik`). Then what `D_hosting_firewall` leaves open,
+measured: nothing answers on :8080 anywhere; a host service on `0.0.0.0` answers through A's
+gateway and one on `127.0.0.1` doesn't; the same from a build container.
 
 ## 6. reboot
 
-Reboot a box with apps on it: they come back by their restart policy; Traefik is still on every
-`<id>.shepherd` network, since a reboot restarts it rather than recreating it; Jenkins polls again;
-the admin answers.
+Reboot a box with apps on it: they come back by their restart policy; Traefik routes to every app
+again; Jenkins polls again; the admin answers; the doctor passes (`safe-box-upgrade.md`).
 
 ## 7. the https rehearsal, waiting on the owner
 
@@ -113,6 +113,5 @@ deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it
 - **The admin's login**: the seeded admin's random password (`D_admin_login`), and Google sign-in
   only on the real box, which alone has a certificate a browser trusts.
 - **Postgres** (`postgres-support.md`), **a private repo** (`private-repo-credentials.md`),
-  **build-failure mail** (`build-failure-notifications.md`), **the upgrade script**
-  (`safe-box-upgrade.md`), **the egress rules** (`harden-container-egress.md`): each note ends with
-  its own check.
+  **build-failure mail** (`build-failure-notifications.md`), **the upgrade script and the doctor**
+  (`safe-box-upgrade.md`): each note ends with its own check.

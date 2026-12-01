@@ -399,6 +399,12 @@ for consistency; a marker already says where a claim came from, so the prose doe
   this. **[unverified]**
 - A container re-created from its definition loses the networks that `docker network connect`
   attached to it. **[unverified]**
+- "Docker and ufw use firewall rules in ways that make them incompatible with each other": traffic
+  to a published port "gets diverted before it goes through the ufw firewall settings"
+  ([packet filtering](https://docs.docker.com/engine/network/packet-filtering-firewalls/)).
+  **[docs, read 2026-12-01]**
+- Under Docker's nftables firewall backend there is no `DOCKER-USER` chain for an operator's own
+  rules; the packet-filtering page does not say either way. **[unverified]**
 
 ## R_address_pools — Docker's address pools: the ceiling, and how it is lifted
 
@@ -427,6 +433,10 @@ for consistency; a marker already says where a claim came from, so the prose doe
   `Up About an hour` afterwards, its uptime never interrupted. **[verified 2026-09-11]**
 - A daemon restart leaves the kernel and the bridges untouched, so it does not stand in for a
   reboot. **[verified 2026-09-11]**
+- Live restore across a daemon upgrade "is only supported when installing patch releases
+  (`YY.MM.x`), not for major (`YY.MM`) daemon upgrades", and restores containers only if daemon
+  options such as bridge IP addresses did not change
+  ([live restore](https://docs.docker.com/engine/daemon/live-restore/)). **[docs, read 2026-12-01]**
 
 ## R_traefik — Traefik: an unreachable backend, and wildcard orders
 
@@ -435,6 +445,9 @@ for consistency; a marker already says where a claim came from, so the prose doe
   until `curl` gave up at 20 s, rather than answering 502; `R_bridge` has why. **[verified
   2026-09-11]**
 - Traefik's log showed nothing for that request. **[verified 2026-09-11]**
+- Traefik on the host's network (`network_mode: host`) routes to a container on a user-defined
+  bridge it shares no network with, by that container's IP, as a host process reaches any bridge
+  (`R_bridge`). **[unverified]**
 - Without a `tls.domains` declaring the wildcard, Traefik's ACME resolver orders one certificate per
   router, for the domains of its rule. **[unverified]**
 

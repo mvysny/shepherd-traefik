@@ -28,11 +28,11 @@ things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
 |---|---|---|---|---|
 | `F_poll_rebuild` | Rebuild on a schedule, not on push: we host repos we don't own | a Jenkins job per project, git trigger `H/5 * * * *` (`SimpleJenkinsClient.getJobXml`) | unchanged (`D_poll_scm`) | ✅ |
 | `F_build_dockerfile` | Build from the `Dockerfile` at the repo root | `shepherd-build` → `docker build` | never read (`D_buildpack`) | ✂️ decided |
-| `F_build_buildpack` ⁿᵉʷ | Build with a named buildpack from a `Procfile` and `system.properties` | — | the build step: herokuish under `docker run`, committed as `shepherd/<id>` (prototype `v-herd-next/nx-build`); a buildpack field in the admin (`Q_buildpack_select`) | 🔧 |
-| `F_build_mem_limit` | Cap build memory | `-m` on `docker build`, **which BuildKit ignores** (`R_buildkit_flags`): never applied | `docker run --memory --memory-swap` on the build container; how much is `Q_build_memory` | 🔧 |
+| `F_build_buildpack` ⁿᵉʷ | Build with a named buildpack from a `Procfile` and `system.properties` | — | the build step: herokuish under `docker run`, committed as `shepherd/<id>` (prototype `v-herd-next/nx-build`); build settings in the repo's `.env` (`D_buildpack`); the buildpack named per `Q_buildpack_select` | 🔧 |
+| `F_build_mem_limit` | Cap build memory | `-m` on `docker build`, **which BuildKit ignores** (`R_buildkit_flags`): never applied | `docker run --memory --memory-swap` on the build container, 3 GB (`D_buildpack`) | 🔧 |
 | `F_build_cpu_limit` | Cap build CPU | `--cpu-quota` on `docker build`, ignored the same way | `docker run --cpus` | 🔧 |
 | `F_build_args` | Per-project build-time values: the Vaadin licence key must exist at build time | `build.buildArgs` → `--build-arg`, received by the repo's own `ARG`/`ENV` | build-time config vars, a file each in herokuish's env dir; the key arrives as `VAADIN_OFFLINE_KEY`, with no `Dockerfile` plumbing | 🔧 |
-| `F_custom_dockerfile` | A per-project `Dockerfile` path | `build.dockerFile` → `DOCKERFILE` | no `Dockerfile` at all (`D_buildpack`, `Q_dockerfile_escape`) | ✂️ decided |
+| `F_custom_dockerfile` | A per-project `Dockerfile` path | `build.dockerFile` → `DOCKERFILE` | no `Dockerfile` at all, no escape hatch (`D_buildpack`) | ✂️ decided |
 | `F_build_cache` | A rebuild doesn't download the dependency tree again | per-project `--cache-to type=local`; on 5678912.xyz that directory held 4 KB while BuildKit's own cache held 3.2 GB (`R_buildkit_flags`) | the volume `cache-<id>`; warm rebuilds measured (`R_herokuish`) | 🔧 |
 | `F_cache_isolation` | …and that cache is the project's own | the layer cache per project; a `RUN --mount=type=cache` in the repo is shared box-wide | by construction: the volume's name is ours, and a buildpack has no syntax to name another (`D_buildpack`) | 🔧 |
 | `F_build_serial` ⁿᵉʷ | Never two builds at once | `concurrentJenkinsBuilders: 1` in `config.json`, which only the quota reads; **the installer's printed step 5 sets Jenkins to 2 executors** | one executor, set by the installer (`v-herd-next.md`: no first-run wizard) | 🔧 |
@@ -54,8 +54,8 @@ Jenkins up itself removes the step; until then the step is wrong.
 **`F_build_timeout` cuts both ways under herokuish.** The build runs in a container that
 `shepherd-build` starts; Jenkins killing the shell detaches the client and, as far as known, leaves
 the container building **[unverified]**, so the build step must remove `build-<id>` on its way out.
-And 15 minutes is short of a cold Vaadin Gradle build under too small a cap; `Q_build_memory`
-settles which number moves.
+And 15 minutes is short of a cold Vaadin Gradle build under too small a cap; under the 3 GB it
+gets (`D_buildpack`), karibu's cold build took 250 s (`R_vaadin_builds`).
 
 ## B. Run
 
@@ -64,7 +64,7 @@ settles which number moves.
 | `F_run_limits` | Runtime memory and CPU per app | `docker run -m … --cpus …` from the descriptor (`TraefikDockerRuntimeContainerSystem`) | unchanged | ✅ |
 | `F_keep_alive` | Restart on crash and after a host reboot | `--restart always`; Traefik, Jenkins and the admin `restart: always` | unchanged | ✅ |
 | `F_runtime_env` | Per-project runtime env vars | `runtime.envVars` in the descriptor and the form, **but `calculateDockerRunCommand` passes none of them** | `-e` per variable, plus `PORT=8080` for `/start web` | 🔧 |
-| `F_network_isolation` | No app reaches another app's ports | a network per project, Traefik on each (`D_network_per_project`); on the trial neither app reached the other (`v-herd-next.md`) | unchanged; what a container reaches that is not an app is `harden-container-egress.md` | ✅ |
+| `F_network_isolation` | No app reaches another app's ports | a network per project, Traefik on each (`D_network_per_project`); on the trial neither app reached the other (`v-herd-next.md`) | unchanged, but Traefik on the host's network instead of on each (`D_network_per_project`); what a container reaches beyond the apps stays open (`D_hosting_firewall`) | ✅ |
 | `F_postgres` | Optional per-project Postgres | the name `shepherd_<id>_psql` reserved and killed on delete, never started; `ClientFeatures` lists no service | `postgres-support.md` | 🔧 |
 | `F_restart` | Restart one app on demand | `shepherd-cli restart`, also how `shepherd-build` hands over | unchanged | ✅ |
 
@@ -94,7 +94,7 @@ all is the thing to check before writing a middleware for it; if it doesn't, hal
 |---|---|---|---|---|
 | `F_project_descriptor` ⁿᵉʷ | One JSON file per project is the source of truth | `/etc/shepherd/java/projects/<id>.json`; `shepherd-cli create` / `update` / `delete` | stays (`D_docker_traefik`, `Q_descriptor`) | ✅ |
 | `F_smart_update` ⁿᵉʷ | A save rebuilds only when a build input changed | `needsProjectRebuild` (build args, `Dockerfile`, build memory, repo, owner), else a restart when the run command changed, else nothing | the field list follows the model: `dockerFile` goes, the buildpack and build-time vars come | ✅ |
-| `F_memory_quota` ⁿᵉʷ | Refuse a project whose memory overflows the box | `memoryQuotaMb`: every project's runtime plus the largest builds, `concurrentJenkinsBuilders` of them (`validate()`, `D_quota`) | a Postgres container's memory joins the sum; the build figure follows `Q_build_memory` | ✅ |
+| `F_memory_quota` ⁿᵉʷ | Refuse a project whose memory overflows the box | `memoryQuotaMb`: every project's runtime plus the largest builds, `concurrentJenkinsBuilders` of them (`validate()`, `D_quota`) | a Postgres container's memory joins the sum; the build figure is 3 GB (`D_buildpack`) | ✅ |
 | `F_reserved_ids` ⁿᵉʷ | Refuse ids that collide with the admin plane | `admin` and `*-admin` (`D_admin_namespace`) | unchanged | ✅ |
 | `F_project_owner` ⁿᵉʷ | Who owns a project | `owner` plus `additionalAdmins`, both may edit (`canEdit`) | unchanged | ✅ |
 
@@ -117,7 +117,7 @@ all is the thing to check before writing a middleware for it; if it doesn't, hal
 | `F_uninstall` ⁿᵉʷ | Tear the box down, symmetric with `install` | `uninstall`; keeps `/etc/shepherd`; its `docker system prune -a -f` leaves named volumes | removes the `cache-<id>` volumes, and Postgres' once they exist | 🔧 |
 | `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the caches are volumes, which nothing collects (`D_buildpack`'s cost, `Q_purge_cache`) | 🔧 |
 | `F_safe_reboot` ⁿᵉʷ | Wait until no build runs before a reboot | `shepherd-cli shutdown` and the admin's *Shutdown* button: Jenkins' quiet-down, then a wait on the build **queue**, not on the running build | `safe-box-upgrade.md` | 🔧 |
-| `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unchanged, or made unneeded (`Q_traefik_reattach`) | ✅ |
+| `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unneeded: on the host's network Traefik has no attachments to lose (`D_network_per_project`) | ✂️ decided |
 
 **`F_safe_reboot` reads as if it cannot work** **[unverified, from the code]**: under quiet-down
 Jenkins starts nothing from the queue, so a queued build keeps `shutdown` waiting for ever, and a
@@ -128,13 +128,12 @@ running build is not in the queue, so an empty queue lets it return mid-build. T
 
 Say so if any of these is wrong:
 
-- **`F_build_dockerfile` and `F_custom_dockerfile`**: decided, `D_buildpack`; the tail that truly
-  needs a `Dockerfile` is `Q_dockerfile_escape`.
+- **`F_build_dockerfile` and `F_custom_dockerfile`**: decided, `D_buildpack`, with no escape hatch
+  for the tail that would want one.
 - **Jenkins' public route, `jenkins-admin.<domain>`**: decided, Jenkins is hidden (`v-herd-next.md`).
   The first-run wizard and plugin updates it served move into the installer or an SSH tunnel.
-- **Traefik's API on :8080** (`--api.insecure=true`, published on the host): the installer already
-  says to remove it in production. Remove it from `docker-compose.yaml` instead: every app shares a
-  network with Traefik and could read it (`harden-container-egress.md`).
+- **Traefik's API on :8080** (`--api.insecure=true`, published on the host): decided, it goes
+  (`D_hosting_firewall`).
 - **`F_apex_domain`'s toggle**, `publishOnMainDomain`, if `Q_custom_https` drops custom domains.
 - **The containerd snapshotter and `/var/cache/shepherd/docker`**: both serve `docker build`'s local
   cache export only (`v-herd-next.md`).
@@ -145,9 +144,7 @@ Say so if any of these is wrong:
 
 ## Open questions
 
-The build ones are `v-herd-next.md`'s (`Q_builder`, `Q_build_memory`, `Q_buildpack_select`,
-`Q_build_settings`, `Q_purge_cache`, `Q_dockerfile_escape`), and so is `Q_traefik_reattach`.
-Added here:
+The build ones are `v-herd-next.md`'s (`Q_buildpack_select`, `Q_purge_cache`). Added here:
 
 - **`Q_custom_https`**: is https on custom domains needed at go-live? `v-herd-next.md` lists it as
   something v-herd-next must add; on v-herd.eu two projects use custom domains, and the cutover plan

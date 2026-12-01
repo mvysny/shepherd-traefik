@@ -2,7 +2,8 @@
 
 Opened 2026-11-19 in the owner's v-herd repo, moved here on 2026-12-01 together with
 `herokuish-builds.md`, its older twin from 2026-09-11. **What is decided has graduated**: the
-platform's shape (`D_docker_traefik`), buildpack builds (`D_buildpack`), the admin and its fixed
+platform's shape (`D_docker_traefik`), buildpack builds under herokuish alone, 3 GB each, with
+their settings in the repo's `.env` (`D_buildpack`; CNB is `cnb-builder.md`), the admin and its fixed
 deployment (`D_java_admin` and the entries after it). This note keeps the design still to be built,
 the trial, and what is open. The box is a new Hetzner VM for v-herd.app: x86-64, 16 vCPU, 30 GB
 RAM, Ubuntu 26.04.1, the testbed's release and architecture (read 2026-12-01). v2's box is deleted
@@ -31,10 +32,14 @@ once its projects have moved; nothing migrates from its install.
   on the box, so a JDK-only refresh is the same command, and the weekly cron could run it. The
   `Dockerfile` keeps only its runtime stage, on a JRE base. Open: the image's local name, and
   whether `install` expects the build on the box or ends by calling the redeploy.
-- **Traefik** routes `https://<id>.v-herd.app` and issues the wildcard itself over Cloudflare
-  DNS-01 (`D_wildcard_cert`).
+- **Traefik** routes `https://<id>.v-herd.app` from the host's network, joining no app's
+  (`D_network_per_project`), with no API (`D_hosting_firewall`), and issues the wildcard itself over
+  Cloudflare DNS-01 (`D_wildcard_cert`).
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and has an
-  http mode for the testbed.
+  http mode for the testbed. **Running it again is the recovery** (the owner, 2026-12-01), so it
+  converges a live box: it keeps the secrets it finds, restarts Docker only when `daemon.json`
+  changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). v2's
+  overwrites `config.json`, restarts Docker every time and runs `apt dist-upgrade` with prompts.
 
 ## The first cut
 
@@ -45,8 +50,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the installer, with no hand steps**: Jenkins configured as code and hidden, the fixed values
   written into `config.json`, an http mode for the testbed;
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
-- **the build step**, herokuish under `docker run` (*The design still to build*), with the buildpack
-  field in the admin;
+- **the build step**, herokuish under `docker run` (*The design still to build*), with the
+  buildpack named as `Q_buildpack_select` settles;
 - **the runtime env vars reaching the app**: `docker run` passes none today, and `PORT=8080` with them;
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
@@ -58,13 +63,14 @@ v-herd.eu's projects move.
 What it must add to v2: private repos (v2's `ClientFeatures` says unsupported, although Jenkins
 clones; `private-repo-credentials.md`); Postgres as a container on the project's network
 (`postgres-support.md`); https on custom domains (an HTTP-01 resolver beside the DNS-01 one);
-`ingressConfig`'s body size and timeouts as Traefik middlewares; the buildpack field in the admin;
-build-failure mail (`build-failure-notifications.md`).
+`ingressConfig`'s body size and timeouts as Traefik middlewares; build-failure mail (`build-failure-notifications.md`).
 
 What becomes dead weight in v2, from `herokuish-builds.md`: `--cache-from`/`--cache-to type=local`,
 the containerd snapshotter the installer enables for it, `shepherd-clearcache`'s wipe of
 `/var/cache/shepherd/docker`, and Jenkins' mounts of `docker-buildx` and that cache folder: the build
-step needs only `docker run` and `docker commit`. The host keeps the `docker-buildx` package if the
+step needs only `docker run` and `docker commit`. Traefik on the host's network
+(`D_network_per_project`) adds to the list `shepherd-traefik-connect-networks`, the admin's
+`networkConnect` and `networkDisconnect` of Traefik, and Traefik's `admin.int` and published ports. The host keeps the `docker-buildx` package if the
 admin's image build on the box needs it **[unverified]**. Housekeeping becomes pruning the `cache-<id>` volumes, per project,
 and nothing garbage-collects a volume, so the weekly purge changes shape rather than going away.
 Build args become config vars in the env dir. The model's `BuildSpec.dockerFile` and `buildArgs`
@@ -88,7 +94,7 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
   `PORT=8080` at about 140 MiB (`R_herokuish`). With both apps up, neither reached the other's IP on
   its `<id>.shepherd` network, and each reached itself.
 - **2 GB is too little for a cold Vaadin Gradle build**, and karibu's build runs Vaadin's frontend
-  tooling (`R_vaadin_builds`, `R_memory_cap`): `Q_build_memory`.
+  tooling (`R_vaadin_builds`, `R_memory_cap`): a build gets 3 GB (`D_buildpack`).
 - **v2's build caps never applied** (`R_buildkit_flags`), so v2 building karibu said nothing about
   2 GB. Capping a build takes `docker run`, as `nx-build` does.
 - **A Maven Vaadin Boot app needs a recipe** (`R_vaadin_builds`). What worked, for the migration
@@ -101,32 +107,20 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
   green build of nothing. `BUILDPACK_URL` passed with `-e` wins over detection, as does a repo's
   `.buildpacks`; the env dir is never read for it, which is why the first round showed no fetch.
   The repo keeps the last word through its `.env`. `Q_buildpack_select`.
-- **Every app carries its own 211 MB JDK**, about 10 GB across 46 apps (`R_herokuish`): a point in
-  `Q_builder`. v2's images are about 780 MB each, on `eclipse-temurin` layers they share.
+- **Every app carries its own 211 MB JDK**, about 10 GB across 46 apps (`R_herokuish`): CNB's case
+  (`cnb-builder.md`). v2's images are about 780 MB each, on `eclipse-temurin` layers they share.
 - `latest-24` moves with each release (`R_herokuish`): pin the image by digest.
 
 ## Open
 
-- `Q_builder`: herokuish or pack (CNB) with `heroku/builder:24`. herokuish caps a build's memory and
-  CPU with plain `docker run` flags, is a Docker image rather than a binary outside Ubuntu's archive,
-  and has been rehearsed twice. pack gives smaller app images on a separate run image, and is where
-  Heroku itself went; it has no memory or CPU flags for a build as far as anyone checked
-  **[unverified]**, which shepherd2-dokku counted against it (`R_pack`). **The choice reaches the
-  repos**: herokuish reads `.env` and `.buildpacks`, CNB reads `project.toml`. Keeping the repo
-  contract to `Procfile` + `system.properties`, with the buildpack and build settings named at
-  registration, keeps the builder swappable without touching 46 repos. One point for CNB from the
-  trial: herokuish puts a 211 MB JDK into every app's image, where CNB's layers could share one JDK
-  across apps on the same version **[unverified]**.
-- `Q_build_memory`: 3 GB per build, or tune the Gradle daemon and Node down to fit 2? The box's quota
-  arithmetic budgets one build (`D_quota`).
-- `Q_buildpack_select`: the lean, after the testbed: a buildpack field in the admin, required at
-  registration and passed with `-e`, pinned by tag (`…heroku-buildpack-java.git#v84`); it then sits
-  in the image's configuration, harmless for a URL. A repo may still override it in `.env` or name
-  its own in `.buildpacks` (herokuish only), which costs no privilege: a buildpack cannot name the
-  cache, and the real delta is supply chain, so a third-party one is pinned by SHA. Open: refuse a
-  registration with no buildpack, or fall back to detection?
-- `Q_build_settings`: settings like `GRADLE_TASK` and `MAVEN_CUSTOM_GOALS` — in the repo's `.env`
-  (herokuish only) or as config vars at registration (a field in the admin)?
+- `Q_buildpack_select`: the lean after the testbed was a buildpack field in the admin, required at
+  registration and passed with `-e`, pinned by tag (`…heroku-buildpack-java.git#v84`). **Reopened
+  2026-12-01**: with build settings in the repo's `.env` (`D_buildpack`), the buildpack can sit there
+  too, as `BUILDPACK_URL=…#v84`, or in `.buildpacks`; `.env` already wins over `-e`
+  (`R_herokuish`), and the admin loses its last build field. Then the build step refuses a build
+  where neither file names one, rather than fall back to detection and build Node, green. Proposed,
+  not decided. Either way a third-party buildpack is pinned by SHA: it costs no privilege, since it
+  cannot name the cache, and the delta is supply chain.
 - `Q_commit_or_slug`: `docker commit` of the build container, or `herokuish slug-export` plus an
   import step? Commit is one command and keeps the image name; a slug lets the runtime image be
   chosen, at the cost of more moving parts.
@@ -135,14 +129,9 @@ The build step is the sidecar `v-herd-next/nx-build`. What the stack did is rese
 - `Q_descriptor`: the descriptor stays (`D_docker_traefik`). shepherd2-dokku blamed a descriptor plus
   converger for drift that "killed both predecessors"; with shepherd-java as the only edit path, how
   real was that drift on v1 and v2? Worth a look before the admin grows fields.
-- `Q_traefik_reattach`: v2's 502s after a compose recreate of Traefik. Never recreate it, or run it
-  on the host network **[unverified]**?
 - `Q_jenkins_updates`: Jenkins and its plugins ask for updates almost weekly, which is tedious by
   hand (the owner, 2026-12-01). Hidden, it can stay un-updated, as on v2; or design an automatic
   update. Later. One part doesn't wait for that: hidden covers inbound only, Jenkins clones whatever
   URL a user registers, and Java4Shell (CVE-2026-114938, fixed in the JDK on 2026-11-17) is reachable
   from a TLS client talking to an attacker's server, so the JDK under Jenkins gets patched even if
   Jenkins itself stays put.
-- `Q_dockerfile_escape`: a project whose build genuinely needs a `Dockerfile` has nowhere to go.
-  Keeping a `Dockerfile` path as an escape hatch reopens the cache hole for exactly the projects
-  that take it (`D_buildpack`). Refuse, or allow it per project for the owner's own repos only?

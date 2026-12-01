@@ -31,7 +31,7 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    all of `.app` is on the browsers' HSTS preload list, so its checks run with `curl`, never in a
    browser.
 4. **What only the real box shows**: the Hetzner machine, its firewall and its network, the cloud
-   metadata endpoint (`ideas/harden-container-egress.md`), production ACME issuance, real DNS
+   metadata endpoint (`D_hosting_firewall`), production ACME issuance, real DNS
    pointing at the box, and Google sign-in, which needs a certificate a browser trusts.
 
 ## The testbed
