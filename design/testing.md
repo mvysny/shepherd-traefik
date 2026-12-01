@@ -115,3 +115,25 @@ recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_ru
   and `productionMode` keyed on it, its `.env` deleted, built for production under herokuish with
   the slug and under CNB (`R_vaadin_builds`). It needed `group = "build"` for `heroku/gradle`
   (`R_cnb_lifecycle`); herokuish took it without.
+
+### build-step — `installer/shepherd-build` on the testbed, outside Jenkins
+
+**Run 2026-12-01**, on the 8 GB VM with `docker.io` and the pushed `installer/`, the runtime image
+built as `install` builds it, and a stand-in `int_shepherd` whose `shepherd-cli` only echoes. Each
+case ran `shepherd-build` as root in a checkout, as the Jenkins job would.
+
+- **The Java pin**: `hello-maven` built on `heroku-buildpack-java#v84`, picked for its `pom.xml`;
+  the restart reached the stand-in; the page read `marker=dotenv`, so the repo's `.env` still
+  applies.
+- **The env dir**: with that `.env` deleted and its settings passed as `BUILD_ENV_*`, the page read
+  `marker=buildenv`, and a secret canary passed the same way was nowhere in `docker save` of the
+  image. A `BUILD_ENV_` variable also reached Maven's own environment, read through
+  `${env.…}`, the path `VAADIN_OFFLINE_KEY` takes (`R_cache_volume`).
+- **The Gradle pin**: karibu with its `stage` task built cold on `heroku-buildpack-gradle#v51` in
+  277 s, in production mode.
+- **A refusal**: a checkout with no build file exits 1 naming what is missing.
+- **An abort**: TERM to the build's process group mid-build left no build or slug container behind.
+- **The runtime image** built in 9 s with no apt (`R_run_image`); Ubuntu's archive was unreachable
+  that afternoon, which is why.
+- **It does not prove**: a run under Jenkins, the admin's restart, an out-of-memory build's
+  message, or the weekly purge.

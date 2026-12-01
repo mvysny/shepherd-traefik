@@ -218,6 +218,8 @@ for consistency; a marker already says where a claim came from, so the prose doe
   heroku-buildpack-java v84, all but `JAVA_OPTS` and `JAVA_TOOL_OPTIONS`; Maven and Gradle inherit
   them ([`bin/compile` at v51](https://github.com/heroku/heroku-buildpack-gradle/blob/v51/bin/compile),
   [at v84](https://github.com/heroku/heroku-buildpack-java/blob/v84/bin/compile)). **[src]**
+- So a variable in the ENV_DIR is in Maven's environment: `${env.LICENCE_PROBE}` in a `pom.xml`
+  property took the value the env dir held. **[verified 2026-12-01, heroku-buildpack-java v84]**
 - It runs `./gradlew $GRADLE_TASK`; unset, the task is `stage` if `./gradlew tasks --all` lists one,
   else the task of a framework read from a dependency report (`spring-boot-webapp-runner`,
   `spring-boot`, `micronaut`, `quarkus`, `ratpack`;
