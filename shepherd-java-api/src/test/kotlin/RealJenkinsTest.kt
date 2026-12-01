@@ -1,0 +1,242 @@
+package com.github.mvysny.shepherd.api
+
+import com.github.mvysny.shepherd.api.containers.InMemoryRuntimeContainerSystem
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
+import kotlin.io.path.createDirectories
+import kotlin.io.path.div
+import kotlin.io.path.exists
+import kotlin.test.expect
+
+/**
+ * Drives a real Jenkins in a Testcontainers container. Jenkins runs without plugins, so a job's git
+ * checkout and mailer are dropped, and its build fails at once: the container has no `shepherd-build`.
+ * Every test leaves Jenkins as it found it: no jobs, nothing queued, not quieting down.
+ */
+class RealJenkinsTest {
+    companion object {
+        private lateinit var jenkins: JenkinsContainer
+        @BeforeAll @JvmStatic
+        fun startJenkins() {
+            jenkins = JenkinsContainer()
+            jenkins.start()
+        }
+        @AfterAll @JvmStatic
+        fun stopJenkins() {
+            jenkins.stop()
+        }
+    }
+
+    private val jenkinsUrl get() = "http://${jenkins.host}:${jenkins.firstMappedPort}"
+    private val jenkinsClient get() = SimpleJenkinsClient(jenkinsUrl)
+
+    @Test fun smoke() {
+        expect(setOf()) { jenkinsClient.getQueue() }
+        expect(setOf()) { jenkinsClient.getBuildExecutorStatus() }
+        expect(listOf()) { jenkinsClient.getJobsOverview() }
+        expect(false) { jenkinsClient.isQuietingDown() }
+    }
+
+    @Test fun quietDown() {
+        try {
+            jenkinsClient.quietDown()
+            expect(true) { jenkinsClient.isQuietingDown() }
+            expect(true) { jenkinsClient.isFullyStopped() }
+        } finally {
+            jenkinsClient.cancelQuietDown()
+        }
+        expect(false) { jenkinsClient.isQuietingDown() }
+        expect(false) { jenkinsClient.isFullyStopped() }
+    }
+
+    @Test fun createJobTwiceUpdatesIt() {
+        val client = jenkinsClient
+        try {
+            client.createJob(fakeProject)
+            client.createJob(fakeProject.copy(description = "updated"))
+            expect(listOf("vaadin-boot-example-gradle")) { client.getJobsOverview().map { it.name } }
+        } finally {
+            client.deleteJobIfExists(fakeProject.id)
+        }
+        expect(listOf()) { client.getJobsOverview() }
+        client.deleteJobIfExists(fakeProject.id) // nothing to delete: logs and returns
+    }
+
+    @Nested inner class JenkinsBasedShepherdClientTest {
+        private val containers = InMemoryRuntimeContainerSystem()
+        private lateinit var fs: LocalFS
+        private lateinit var client: JenkinsBasedShepherdClient
+        private val id = fakeProject.id
+
+        @BeforeEach fun createClient(@TempDir root: Path) {
+            fs = LocalFS(ConfigFolder(root / "etc"), CacheFolder(root / "cache"))
+            val config = Config(10240, 1, Resources(512, 1f), Resources(3072, 2f), JenkinsConfig(jenkinsUrl))
+            JsonUtils.saveToFile(config, root / "etc" / "java" / "config.json")
+            client = JenkinsBasedShepherdClient(fs, containers)
+        }
+
+        @AfterEach fun deleteProjects() {
+            client.getAllProjectIDs().forEach { client.deleteProject(it) }
+        }
+
+        /** Polls until [id]'s builds number [count], all of them complete. */
+        private fun awaitBuilds(count: Int): List<Build> {
+            val deadline = Instant.now() + Duration.ofMinutes(1)
+            while (true) {
+                val builds = client.builder.getLastBuilds(id)
+                if (builds.size >= count && builds.all { it.isCompleted } && id !in client.builder.getQueue()) {
+                    return builds
+                }
+                check(Instant.now() < deadline) { "Timed out waiting for $count builds of $id: $builds" }
+                Thread.sleep(500)
+            }
+        }
+
+        @Test fun createBuildDelete() {
+            client.createProject(fakeProject)
+            expect(listOf(id)) { client.getAllProjectIDs() }
+            expect(true) { client.existsProject(id) }
+            expect(fakeProject) { client.getProjectInfo(id) }
+            expect(setOf(id)) { containers.projects }
+
+            val build = awaitBuilds(1).single()
+            expect(BuildResult.FAILURE) { build.outcome }
+            expect(true) { build.buildEnded != null }
+            val log = client.builder.getBuildLog(id, build.number)
+            expect(true, log) { log.contains("shepherd-build vaadin-boot-example-gradle") }
+            expect(listOf(ProjectView(fakeProject, build))) { client.getAllProjects() }
+            expect(listOf(ProjectView(fakeProject, build))) { client.getAllProjects("mavi@vaadin.com") }
+            expect(listOf()) { client.getAllProjects("foo@bar.baz") }
+
+            fs.cacheFolder.getDockerCachePath(id).createDirectories()
+            client.deleteProject(id)
+            expect(listOf()) { client.getAllProjectIDs() }
+            expect(false) { client.existsProject(id) }
+            expect(setOf()) { containers.projects }
+            expect(false) { fs.cacheFolder.getDockerCachePath(id).exists() }
+            expect(listOf()) { jenkinsClient.getJobsOverview() }
+            client.deleteProject(id) // deleting a deleted project does nothing
+        }
+
+        @Test fun createProjectFailsIfItExists() {
+            fs.configFolder.projects.writeProjectJson(fakeProject)
+            assertThrows<IllegalArgumentException> { client.createProject(fakeProject) }
+        }
+
+        @Test fun updateProject() {
+            client.createProject(fakeProject)
+            awaitBuilds(1)
+
+            // the app has never run: any update builds it
+            client.updateProject(fakeProject.copy(description = "never ran"))
+            expect(true) { id in client.builder.getQueue() }
+            awaitBuilds(2)
+
+            client.restartContainers(id)
+            val started = client.getProjectInfo(id)
+            expect(started) { containers.running[id] }
+
+            // only the description changed: neither a restart nor a build
+            client.updateProject(started.copy(description = "new description"))
+            expect("new description") { client.getProjectInfo(id).description }
+            expect(started) { containers.running[id] }
+            expect(false) { id in client.builder.getQueue() }
+
+            // a runtime change restarts the container, without a build
+            val moreMemory = started.copy(runtime = ProjectRuntime(Resources(512, 1f)))
+            client.updateProject(moreMemory)
+            expect(moreMemory) { containers.running[id] }
+            expect(false) { id in client.builder.getQueue() }
+
+            // a build change rebuilds
+            client.updateProject(moreMemory.copy(build = BuildSpec(Resources(2048, 2f))))
+            expect(true) { id in client.builder.getQueue() }
+        }
+
+        @Test fun updateProjectCantChangeGitUrl() {
+            client.createProject(fakeProject)
+            assertThrows<IllegalArgumentException> {
+                client.updateProject(fakeProject.copy(gitRepo = GitRepo("https://github.com/mvysny/foo", "master")))
+            }
+        }
+
+        @Test fun getLastBuildsWithoutJenkinsJob() {
+            assertThrows<NoSuchProjectException> { client.builder.getLastBuilds(id) }
+            fs.configFolder.projects.writeProjectJson(fakeProject)
+            assertThrows<NoSuchProjectException> { client.builder.getLastBuilds(id) }
+        }
+
+        @Test fun runLogsAndMetrics() {
+            assertThrows<NoSuchProjectException> { client.getRunLogs(id) }
+            assertThrows<NoSuchProjectException> { client.getRunMetrics(id) }
+
+            fs.configFolder.projects.writeProjectJson(fakeProject)
+            containers.createProject(fakeProject)
+            expect("") { client.getRunLogs(id) }
+            expect(ResourcesUsage.zero) { client.getRunMetrics(id) }
+
+            client.restartContainers(id)
+            expect("Started vaadin-boot-example-gradle") { client.getRunLogs(id) }
+            expect(ResourcesUsage(128, 0.5f)) { client.getRunMetrics(id) }
+        }
+
+        @Test fun shutdown() {
+            try {
+                expect(false) { client.builder.isShuttingDown() }
+                client.builder.initiateShutdown()
+                expect(true) { client.builder.isShuttingDown() }
+                expect(true) { client.builder.isFullyShutDown() }
+            } finally {
+                jenkinsClient.cancelQuietDown()
+            }
+        }
+
+        @Test fun backend() {
+            expect("InMemory + Jenkins") { client.description }
+            expect(containers.features) { client.features }
+            expect("https://vaadin-boot-example-gradle.v-herd.app") { client.getMainDomainDeployURL(id) }
+            expect(jenkinsUrl) { client.getConfig().jenkins.url }
+            expect(setOf()) { client.builder.getCurrentlyBeingBuilt() }
+            client.close()
+        }
+
+        @Nested inner class Validate {
+            private fun expectRejected(project: Project, message: String) {
+                val ex = assertThrows<IllegalArgumentException> { client.createProject(project) }
+                expect(true, ex.message) { ex.message!!.contains(message) }
+                expect(listOf()) { client.getAllProjectIDs() }
+            }
+
+            @Test fun reservedId() {
+                expectRejected(fakeProject.copy(id = ProjectId("foo-admin")), "reserved")
+            }
+            @Test fun mainDomainAsAdditionalDomain() {
+                expectRejected(fakeProject.copy(publication = Publication(additionalDomains = setOf("v-herd.app"))), "must not contain the main domain")
+            }
+            @Test fun subdomainOfMainDomain() {
+                expectRejected(fakeProject.copy(publication = Publication(additionalDomains = setOf("foo.v-herd.app"))), "must not contain *.v-herd.app")
+            }
+            @Test fun privateRepo() {
+                expectRejected(fakeProject.copy(gitRepo = fakeProject2.gitRepo), "doesn't support private repositories")
+            }
+            @Test fun httpsOnCustomDomain() {
+                expectRejected(fakeProject.copy(publication = Publication(https = true, additionalDomains = setOf("foo.com"))), "doesn't support HTTPS on custom domains")
+            }
+            @Test fun httpsWithoutCustomDomainsIsIgnored() {
+                client.validate(fakeProject.copy(publication = Publication(https = true)))
+            }
+            @Test fun services() {
+                expectRejected(fakeProject.copy(additionalServices = setOf(Service(ServiceType.Postgres))), "only supports these service types")
+            }
+        }
+    }
+}

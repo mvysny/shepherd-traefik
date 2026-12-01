@@ -203,7 +203,8 @@ public data class Project(
      */
     public fun getPublishedURLs(client: ShepherdClient): List<String> {
         val additionalDomainProtocol = if (publication.https) "https" else "http"
-        return listOf(client.getMainDomainDeployURL(id)) + publication.additionalDomains.map { "$additionalDomainProtocol://$it" }
+        val mainDomainURL = if (publication.publishOnMainDomain) listOf(client.getMainDomainDeployURL(id)) else listOf()
+        return mainDomainURL + publication.additionalDomains.map { "$additionalDomainProtocol://$it" }
     }
 
     public fun resolveWebpage(): String = webpage ?: gitRepo.url

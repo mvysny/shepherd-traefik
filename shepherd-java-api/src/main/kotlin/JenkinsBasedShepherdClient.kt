@@ -220,7 +220,7 @@ public fun ShepherdClient.validate(updatedOrCreatedProject: Project) {
     require(features.supportsCustomDomains || updatedOrCreatedProject.publication.additionalDomains.isEmpty()) {
         "Current backend doesn't support custom domains"
     }
-    require(features.supportsHttpsOnCustomDomains || !updatedOrCreatedProject.publication.https) {
+    require(features.supportsHttpsOnCustomDomains || !updatedOrCreatedProject.publication.https || updatedOrCreatedProject.publication.additionalDomains.isEmpty()) {
         "Current backend doesn't support HTTPS on custom domains"
     }
     require(features.supportedServices.containsAll(updatedOrCreatedProject.additionalServices.map { it.type })) {

@@ -1,7 +1,5 @@
 package com.github.mvysny.shepherd.api
 
-import org.junit.jupiter.api.AfterAll
-import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import kotlin.test.expect
@@ -158,33 +156,17 @@ export BUILD_ENV_GREETING=&apos;it&apos;\&apos;&apos;s ok&apos;
         }
     }
 
-}
-
-class RealJenkinsTest {
-    companion object {
-        private lateinit var jenkins: JenkinsContainer
-        @BeforeAll @JvmStatic
-        fun startJenkins() {
-            jenkins = JenkinsContainer()
-            jenkins.start()
-        }
-        @AfterAll @JvmStatic
-        fun stopJenkins() {
-            jenkins.stop()
-        }
+    @Test fun needsProjectRebuild() {
+        expect(false) { SimpleJenkinsClient.needsProjectRebuild(fakeProject, fakeProject) }
+        expect(false) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(description = "new"), fakeProject) }
+        expect(false) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(runtime = ProjectRuntime(Resources(512, 1f))), fakeProject) }
+        expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(build = BuildSpec(Resources(2048, 2f))), fakeProject) }
+        expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(build = fakeProject.build.copy(buildEnv = mapOf("A" to "b"))), fakeProject) }
+        expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(gitRepo = fakeProject.gitRepo.copy(branch = "main")), fakeProject) }
+        expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(owner = ProjectOwner("Foo", "foo@bar.baz")), fakeProject) }
     }
 
-    private val client = SimpleJenkinsClient("http://localhost:${jenkins.firstMappedPort}")
-
-    @Test fun smoke() {
-        expect(setOf()) { client.getQueue() }
-        expect(setOf()) { client.getBuildExecutorStatus() }
-        expect(listOf()) { client.getJobsOverview() }
-        expect(false) { client.isQuietingDown() }
-    }
-
-    @Test fun testQuietDown() {
-        client.quietDown()
-        expect(true) { client.isQuietingDown() }
+    @Test fun freeStyleBuildPid() {
+        expect(ProjectId("vaadin-boot-example-gradle")) { FreeStyleBuild("vaadin-boot-example-gradle #15").pid }
     }
 }

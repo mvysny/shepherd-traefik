@@ -2,6 +2,9 @@ package com.github.mvysny.shepherd.api
 
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import java.time.Duration
+import java.time.Instant
 import kotlin.test.expect
 
 class ShepherdClientTest {
@@ -31,5 +34,49 @@ class ShepherdClientTest {
         @Test fun smoke() {
             println(HostMemoryUsageStats.getHostStats())
         }
+    }
+
+    @Test fun memoryUsageStatsToString() {
+        expect("256 Mb of 1024 Mb (25%)") { MemoryUsageStats(256, 1024).toString() }
+        expect("0 Mb of 0 Mb (0%)") { MemoryUsageStats(0, 0).toString() }
+    }
+
+    @Test fun resourcesUsage() {
+        expect("Memory: 128 MB; CPU: 0.5 cores") { ResourcesUsage(128, 0.5f).toString() }
+        assertThrows<IllegalArgumentException> { ResourcesUsage(-1, 0f) }
+        assertThrows<IllegalArgumentException> { ResourcesUsage(0, -1f) }
+    }
+
+    @Test fun build() {
+        val started = Instant.parse("2026-12-01T10:00:00Z")
+        val building = Build(3, Duration.ZERO, Duration.ofMinutes(5), started, BuildResult.BUILDING)
+        expect(false) { building.isCompleted }
+        expect(null) { building.buildEnded }
+        expect(true) { ProjectView(fakeProject, building).lastBuildOngoing }
+
+        val done = building.copy(duration = Duration.ofMinutes(4), outcome = BuildResult.SUCCESS)
+        expect(true) { done.isCompleted }
+        expect(Instant.parse("2026-12-01T10:04:00Z")) { done.buildEnded }
+        expect(false) { ProjectView(fakeProject, done).lastBuildOngoing }
+        expect(false) { ProjectView(fakeProject, null).lastBuildOngoing }
+    }
+
+    @Test fun publishedURLs() {
+        val client = FakeShepherdClient()
+        expect(listOf("https://vaadin-boot-example-gradle.v-herd.app")) { ProjectView(fakeProject, null).getPublishedURLs(client) }
+        expect(listOf("https://demo.jdbiorm.eu")) { fakeProject2.getPublishedURLs(client) }
+        val alsoOnMainDomain = fakeProject2.copy(publication = Publication(https = false, additionalDomains = setOf("demo.jdbiorm.eu")))
+        expect(listOf("https://jdbi-orm-vaadin-crud-demo.v-herd.app", "http://demo.jdbiorm.eu")) { alsoOnMainDomain.getPublishedURLs(client) }
+    }
+
+    @Test fun stats() {
+        val client = FakeShepherdClient().withFakeProject()
+        val stats = client.getStats()
+        expect(2) { stats.concurrentJenkinsBuilders }
+        expect(1) { stats.projectCount }
+        expect(ProjectMemoryStats.calculateQuota(client.getConfig(), listOf(client.getProjectInfo(fakeProject.id)))) { stats.projectMemoryStats }
+        expect(true, "${stats.diskUsage}") { stats.diskUsage.limitMb > 0 }
+        expect(setOf()) { stats.building }
+        expect(setOf()) { stats.buildQueue }
     }
 }

@@ -89,4 +89,59 @@ class FakeShepherdClientTest {
             }
         }
     }
+    @Nested inner class updateProject {
+        @Test fun smoke() {
+            val client = FakeShepherdClient().withFakeProject()
+            client.updateProject(fakeProject.copy(description = "new"))
+            expect("new") { client.getProjectInfo(fakeProject.id).description }
+        }
+        @Test fun `can't change git url`() {
+            val client = FakeShepherdClient().withFakeProject()
+            assertThrows<IllegalArgumentException> {
+                client.updateProject(fakeProject.copy(gitRepo = GitRepo("https://github.com/mvysny/foo", "master")))
+            }
+        }
+        @Test fun `fails on missing project`() {
+            assertThrows<NoSuchProjectException> { FakeShepherdClient().updateProject(fakeProject) }
+        }
+    }
+    @Test fun deleteProject() {
+        val client = FakeShepherdClient().withFakeProject()
+        client.deleteProject(fakeProject.id)
+        expect(listOf()) { client.getAllProjectIDs() }
+        expect(false) { client.existsProject(fakeProject.id) }
+    }
+    @Test fun getAllProjectsOfOwner() {
+        val client = FakeShepherdClient().withFakeProject()
+        expect(1) { client.getAllProjects("mavi@vaadin.com").size }
+        expect(listOf()) { client.getAllProjects("foo@bar.baz") }
+    }
+    @Test fun logsAndMetrics() {
+        val client = FakeShepherdClient().withFakeProject()
+        expect(true) { client.getRunLogs(fakeProject.id).contains("Vaadin is running in production mode") }
+        expect(true) { client.getRunMetrics(fakeProject.id).memoryMb in 64..256 }
+        assertThrows<NoSuchProjectException> { client.getRunLogs(ProjectId("foo")) }
+        assertThrows<NoSuchProjectException> { client.getRunMetrics(ProjectId("foo")) }
+    }
+    @Test fun builder() {
+        val client = FakeShepherdClient().withFakeProject()
+        val builder = client.builder
+        builder.build(fakeProject.id)
+        expect("Dummy build log") { builder.getBuildLog(fakeProject.id, 1) }
+        expect(listOf(1)) { builder.getLastBuilds(fakeProject.id).map { it.number } }
+        expect(setOf()) { builder.getCurrentlyBeingBuilt() }
+        expect(setOf()) { builder.getQueue() }
+        expect(false) { builder.isShuttingDown() }
+        builder.initiateShutdown()
+        expect(true) { builder.isFullyShutDown() }
+        assertThrows<NoSuchProjectException> { builder.getBuildLog(ProjectId("foo"), 1) }
+    }
+    @Test fun backend() {
+        FakeShepherdClient().use { client ->
+            expect("Fake") { client.description }
+            expect(true) { client.features.supportsPrivateRepos }
+            expect("https://foo.v-herd.app") { client.getMainDomainDeployURL(ProjectId("foo")) }
+            client.restartContainers(ProjectId("foo"))
+        }
+    }
 }
