@@ -353,3 +353,26 @@ new bullets in `R_nested_podman`.
 - **It does not prove**: an existing box's upgrade, the CPU cap's effect on a build's time, a build
   thrashing at its cap the way `R_memory_cap`'s did, or AppArmor and seccomp profiles narrower than
   unconfined.
+
+### shutdown — `shepherd-cli shutdown` waiting on the running build, not the queue
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `install`, the admin's image built on the dev
+box at `d61493c` and loaded, and only Jenkins and the admin brought up, `docker compose up -d
+jenkins shepherd`, since nothing here goes through Traefik. `testbed/hello-maven` was served from
+the VM by `git daemon` and registered with `shepherd-cli create`; Jenkins' state was read, and a
+build queued, through its REST API from inside `int_jenkins`, as `admin`.
+
+- **It waited for the running build**: started 3 s into build #1, it printed "Waiting for the
+  running build: hello" and returned within 2 s of the build's end, 115 s in, `SUCCESS`. Jenkins
+  stayed in quiet-down.
+- **It did not wait for the queue**: a build queued under quiet-down sat there as "Jenkins is about
+  to shut down"; `shutdown` returned within a second, naming it as still queued, and 30 s later it
+  had not started.
+- **Leaving quiet-down started it**: Jenkins' `cancelQuietDown`, and the queued build ran within a
+  second, `SUCCESS` in 35 s, the app restarted on it; `stats` read "Is shutting down: false".
+- **The wrapper took the caller's stdin**: run from a script fed to `bash -s` over SSH, `shutdown`
+  swallowed the script's remaining lines, since the wrapper passes `docker exec -i` whenever stdin
+  is not a terminal. `< /dev/null` kept them; the wrapper now hands stdin on only when an argument
+  is `-`, checked against a stub `docker` on the dev box, not yet on the testbed.
+- **It does not prove**: a reboot or an upgrade under quiet-down, nor whether Jenkins comes back
+  out of it (`safe-box-upgrade.md`); the web admin's *Shutdown* button.

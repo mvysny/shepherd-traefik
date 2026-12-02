@@ -6,6 +6,7 @@
 #   shepherd-cli stats
 #   shepherd-cli show -p PROJECT_ID > /root/PROJECT_ID.json
 #   shepherd-cli update -f - < /root/PROJECT_ID.json
+#   ssh root@BOX shepherd-cli create -f - < PROJECT_ID.json
 #
 # A file the CLI reads, as `create -f` and `update -f` do, goes in on stdin as `-f -`: the CLI runs in
 # the container, which sees none of the host's files.
@@ -14,17 +15,26 @@
 #   - A running int_shepherd, the admin's container from docker-compose.yaml.
 #   - The docker CLI with the daemon's socket: root on the box.
 #
-# WHY THE TTY DEPENDS ON THE CALLER
-#   At a terminal it allocates one, so Ctrl+C reaches the CLI: without one, Ctrl+C kills only this
-#   docker client, and a `shutdown` waiting on the build queue would keep running in the container.
+# WHY STDIN AND THE TTY DEPEND ON THE CALL
+#   At a terminal it allocates a TTY, so Ctrl+C reaches the CLI: without one, Ctrl+C kills only this
+#   docker client, and a `shutdown` waiting on a running build would keep running in the container.
 #   Otherwise it allocates none, since a TTY merges the CLI's stderr into its stdout and ends each line
-#   in CRLF, which would spoil `show > file`. It keeps stdin only when stdin carries something.
+#   in CRLF, which would spoil `show > file`. Away from a terminal it hands the CLI stdin only when an
+#   argument is `-`, a descriptor on stdin: handed always, it swallowed the rest of a script fed to
+#   `ssh BOX 'bash -s'`, every line after the first shepherd-cli call (design/testing.md → shutdown).
 set -euo pipefail
 
+reads_stdin=false
+for arg in "$@"; do
+  if [[ $arg == - || $arg == --file=- ]]; then
+    reads_stdin=true
+  fi
+done
+
 opts=()
-if [[ ! -t 0 ]]; then
-  opts=(-i)
-elif [[ -t 1 ]]; then
+if [[ -t 0 && -t 1 ]]; then
   opts=(-i -t)
+elif [[ $reads_stdin == true ]]; then
+  opts=(-i)
 fi
 exec docker exec "${opts[@]}" int_shepherd /opt/shepherd-cli/bin/shepherd-cli "$@"

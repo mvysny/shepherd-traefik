@@ -51,8 +51,8 @@ more to upgrade than apt reaches.
 
 - **Quiescing is Jenkins' quiet-down**: `shepherd-cli shutdown` and the web admin's *Shutdown*
   button both call it. `shutdown` returns once no build runs, so the script can wait on it; what
-  is queued stays queued, since quiet-down starts nothing from the queue. Tested against the fake
-  client only, not yet on the testbed.
+  is queued stays queued, since quiet-down starts nothing from the queue, and starts once Jenkins'
+  `cancelQuietDown` is called (`testing.md` → *shutdown*).
 - **Leaving quiet-down**: `SimpleJenkinsClient.cancelQuietDown` exists, no CLI verb calls it. After a
   reboot Jenkins starts without it **[unverified]**; after an upgrade with no reboot, the script has
   to cancel it.
