@@ -3,9 +3,6 @@ build
 .gradle
 .kotlin
 
-# The docker group's id for docker-compose.yaml, written on the box by installer/install
-installer/.env
-
 # Maven: testbed/hello-maven
 target
 

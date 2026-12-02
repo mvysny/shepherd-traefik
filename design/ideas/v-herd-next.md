@@ -40,8 +40,7 @@ once its projects have moved; nothing migrates from its install.
   changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). Rewritten
   2026-12-01 and run on the testbed (`testing.md` → *installer*): no prompts, each step only when
   its result is missing (the owner's rule), `config.json` written once with `hostDNS` from
-  `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist, the docker group's id handed to Compose in
-  `.env`; then Jenkins' image and password (`testing.md` → *jenkins*). Still to come: the admin's
+  `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then Jenkins' image and password (`testing.md` → *jenkins*). Still to come: the admin's
   image, the testbed's certificate,
   `googleSSOClientId`, `docker compose up -d` and the doctor; until then its closing block lists
   them as manual steps.

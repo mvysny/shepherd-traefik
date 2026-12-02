@@ -38,9 +38,11 @@ public data class ProjectId(public val id: String) : Comparable<ProjectId> {
     override fun compareTo(other: ProjectId): Int = id.compareTo(other.id)
 
     /**
-     * "admin" and anything ending with "-admin" is reserved and such projects can not be created.
+     * Whether the admin plane keeps this id from every project: `admin`, `admin-status`,
+     * `admintools`, `jenkins-admin`, any id beginning with `admin` or ending in `-admin`
+     * (D_admin_namespace in design/decisions.md).
      */
-    val isReserved: Boolean get() = id == "admin" || id.endsWith("-admin")
+    val isReserved: Boolean get() = id.startsWith("admin") || id.endsWith("-admin")
 }
 
 public object ProjectIdAsStringSerializer : KSerializer<ProjectId> {

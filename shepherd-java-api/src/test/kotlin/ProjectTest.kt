@@ -69,6 +69,14 @@ class ProjectIdTest {
         }
         expect(true, ex.message) { ex.message!!.contains("The ID must contain") }
     }
+    @Test fun `admin's namespace is reserved`() {
+        for (id in listOf("admin", "admin-status", "admintools", "jenkins-admin")) {
+            expect(true, id) { ProjectId(id).isReserved }
+        }
+        for (id in listOf("my-admin-demo", "sysadmin", "vaadin-boot-example-gradle")) {
+            expect(false, id) { ProjectId(id).isReserved }
+        }
+    }
 }
 
 class ProjectTest {

@@ -929,8 +929,7 @@ come, a status page or a build-log view, is reached over https as well, and so n
 the wildcard.
 
 - **`admin`, any id ending in `-admin`, and any id beginning with `admin` are refused**:
-  `jenkins-admin` as well as `admin-status` and `admintools`. Not yet built for the prefix:
-  `ProjectId.isReserved` checks only `admin` itself and the suffix.
+  `jenkins-admin` as well as `admin-status` and `admintools`.
 - **The admin checks it at its own entry point**, in `createProject` and in `validate()`, so the
   web admin and the CLI refuse alike. Nothing else is reserved.
 
