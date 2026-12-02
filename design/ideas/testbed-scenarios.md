@@ -1,99 +1,66 @@
 # Testbed scenarios still to run
 
-The testbed (`testbed/testbed`, `design/testing.md`) has run one scenario in this repo,
-*v2-install*, on 2026-12-01. This note lists the next ones in order, with what each needs and
-checks. A scenario's write-up moves into `design/testing.md` once it has run, and this note is
-deleted when the list is empty. Ported from shepherd2-dokku's `design/ideas/testbed-scenarios.md`,
-which was written for Dokku and its Ruby CLI; only the order and the kinds of check carry over.
+The testbed (`testbed/testbed`, `design/testing.md`) has run ten scenarios in this repo by
+2026-12-02, each written up in `testing.md`. This note lists the next ones in order, with what each
+needs and checks. A scenario's write-up moves into `design/testing.md` once it has run, and this
+note is deleted when the list is empty.
 
 ## Resuming in a fresh session
 
 - **The VM `shepherd2-tb` exists.** `testbed/testbed reset` takes it back to the `fresh` snapshot in
-  seconds; it was last left holding v2's install.
+  seconds.
 - **libvirt access**: the script re-runs itself under `sg libvirt` when the shell predates the
   owner's group membership, so nothing needs restarting.
+- **The admin under test is the working tree's**: its image built on the dev box and loaded into the
+  VM by install's closing step 1, and `docker-compose.yaml` given `shepherd2.test` and the
+  testbed's certificate by hand, as in `testing.md` → *deploy-endpoint*. A check reaches an app on
+  :443 with `--cacert`.
 - **Run a long install or build in the background with a log file**, and read the log when it ends.
 - **Room**: the dev box balloons to 30 GB of RAM; ask the owner for more disk rather than trimming a
-  scenario. The VM's 8 GB default holds a 3 GB build.
+  scenario. The VM's 8 GB default holds a 4 GB build.
 - **Stop the VM afterwards**: `virsh -c qemu:///system shutdown shepherd2-tb`; it holds 8 GB of the
   dev box.
 
-## A gap in the rig, before anything past the installer
+## 1. the build step, what's left
 
-- **How a check reaches an app is settled** (`D_wildcard_cert`, `testing.md` → *traefik-tls*): on
-  :443 with `--cacert` and the testbed's self-signed wildcard. Until the installer makes that
-  certificate, v2's labels ask a resolver with no challenge, so a check uses `curl -k`, and what
-  Traefik serves then is for scenario 1 to see.
-- **`Q_testbed_admin_image`: how the admin reaches the VM.** `push` copies `installer/` only;
-  `docker-compose.yaml` runs `mvysny/shepherd-java:latest` from Docker Hub, which is not this
-  working tree. Build the image on the dev box and `docker save | testbed ssh 'sudo docker load'`,
-  as a `push` option, or let the VM build it from a pushed tree? Whichever, the admin under test is
-  the working tree's. Once the admin's redeploy exists (`v-herd-next.md`), it is the answer: aimed
-  at the VM, it copies the working tree's build in and the VM builds the image, as the real box
-  does (`D_java_admin`).
+*build-step*, *podman-build* and *deploy-endpoint* covered the rest; what none of them ran:
 
-## 1. v2 end to end — superseded
+- **The buildpack pick** (`D_buildpack`): a root `package.json` beside `pom.xml` doesn't build Node;
+  a repo's `.env` overriding the pick.
+- **Runtime env vars** (`F_runtime_env`): one reaching the app, and a failed `docker run` reporting
+  its value as `***`.
+- **Measures** the disk one app takes, its image plus `cache-<id>` in podman's store, which the
+  box's sizing still lacks.
 
-The new stack ran end to end instead, an app polled, built under Jenkins and restarted by the admin
-(`testing.md` → *jenkins*), with the admin's image built on the dev box and loaded with
-`docker save | testbed/testbed ssh sudo docker load`, the first answer to `Q_testbed_admin_image`.
-What it left for later: the app and the admin's login page through Traefik on :443, which wait for
-Traefik's own layout and the testbed's certificate, and the app's memory and CPU limits.
-
-## 2. the herokuish build step
-
-`shepherd-build` runs herokuish now (`testing.md` → *build-step*). The trial's two apps,
-`karibu-helloworld-application` (Gradle) and `vaadin-boot-example-maven` (Maven), with the repo files
-the trial used, now through Jenkins rather than by hand.
-
-- **Checks**: `cache-<id>` created on the first build, warm on the second; `int_jenkins`'
-  `memory.max` and `cpu.max` at the box's build cap; the buildpack picked from `pom.xml` or
-  `build.gradle`, so a root `package.json` doesn't build Node, a repo's `.env` or `.buildpacks`
-  overriding the pick, and a repo with neither build file refused (`D_buildpack`); a canary
-  build-time variable in neither the image's configuration nor its files; `shepherd/<id>` running `/start web` on `PORT=8080`, reached through
-  Traefik by its port label (`features-to-preserve.md` → `F_port_contract`, `R_traefik`); a
-  runtime env var reaching the app, and a failed `docker run` reporting its value as `***`
-  (`F_runtime_env`).
-- **The timeout**: a build killed by Jenkins' 15-minute timeout leaves no `build-<id>` container
-  behind (`F_build_timeout`).
-- **Measures** the disk one app takes, image plus cache volume, which the box's sizing still lacks,
-  and each build's peak memory under its 3 GB cap.
-
-## 3. a project's life through the admin
+## 2. a project's life through the admin
 
 Create, save and delete through the host's `shepherd-cli` wrapper, the descriptor on stdin, then the
-same through the web admin. A save that
-changes only a runtime setting restarts the container and builds nothing; one that changes a
-build-time variable starts a build (`updateProject`). The descriptor lands in
-`/var/opt/shepherd/admin/projects/<id>.json`, mode 0600, and `/etc/shepherd` still holds
-`config.json` alone (`D_admin_state`); the README's recipe, `show` to a file, an edit of one runtime
-variable, `update -f -`, restarts the container and builds nothing. After delete: no container,
-no network, no Jenkins job, no `cache-<id>` volume. `deleteProject` today removes
-`/var/cache/shepherd/docker/<id>` instead, so this check fails until it learns the volume.
+same through the web admin. A save that changes only a runtime setting restarts the container and
+builds nothing; one that changes a build-time variable starts a build (`updateProject`). The
+descriptor lands in `/var/opt/shepherd/admin/projects/<id>.json`, mode 0600, and `/etc/shepherd`
+holds no project's file (`D_admin_state`); the README's recipe, `show` to a file, an edit of one
+runtime variable, `update -f -`, restarts the container and builds nothing. After delete: no
+container, no network, no Jenkins job, no `cache-<id>` volume in podman's store. This check fails
+today: `deleteProject` removes `/var/cache/shepherd/docker/<id>` (`CacheFolder`), while the cache
+is `cache-<id>` in the store inside `int_jenkins` (`D_rootless_build`), which a `docker volume rm`
+from the admin wouldn't reach either.
 
-## 4. uninstall, then install again
-
-From a box with one app, `uninstall` back to vanilla, checked against the box's inventory in
-`design/architecture.md`, then `install` again on the same VM, not a reset. Nothing of Shepherd's
-survives, `/etc/shepherd` and `/var/opt/shepherd` included (`D_admin_state`); the installer alone
-already passed that (`testing.md` → *installer*), and this run adds a box with an app, its
-`cache-<id>` volume among what goes.
-
-## 5. isolation, and what a container reaches
+## 3. isolation, and what an app's container reaches
 
 Two apps. From app A's container: app B's name doesn't resolve and its IP doesn't answer (done by
 hand on the 2026-11-19 trial; now on the installed box). Traefik, on the host's network, routes to
 both while on neither's network, and still does after `docker compose up -d --force-recreate
 traefik` (`D_network_per_project`, `R_traefik`). Then what `D_hosting_firewall` leaves open,
 measured: nothing answers on :8080 anywhere; a host service on `0.0.0.0` answers through A's
-gateway and one on `127.0.0.1` doesn't; the same from a build container.
+gateway and one on `127.0.0.1` doesn't. A build's reach is done (`testing.md` → *podman-build*).
 
-## 6. reboot
+## 4. reboot
 
 Reboot a box with apps on it: they come back by their restart policy; Traefik routes to every app
-again; Jenkins polls again; the admin answers; the doctor passes (`safe-box-upgrade.md`).
+again; Jenkins polls again; the admin answers; the doctor passes (`safe-box-upgrade.md`). A build
+after a reboot is done (`testing.md` → *podman-build*).
 
-## 7. the https rehearsal, waiting on the owner
+## 5. the https rehearsal, waiting on the owner
 
 `design/testing.md`'s level 3: the same VM, with Traefik's resolver doing DNS-01 against
 Cloudflare and pointed at Let's Encrypt **staging**. It needs v-herd.app's zone on Cloudflare and a
@@ -103,11 +70,12 @@ admin at `admin.v-herd.app` under the same certificate; all with `curl --resolve
 staging's root, since `.app` is HSTS-preloaded and staging is untrusted. Then `uninstall`, which
 deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it again.
 
-## 8. later, as the work lands
+## 6. later, as the work lands
 
 - **The installer's TLS** (`D_wildcard_cert`): every router, the admin's included, answers on :443
-  under the testbed's self-signed wildcard, checked with `--cacert`; no container carries a TLS
-  label; Traefik's log shows no ACME order and no `port is missing`.
+  under the testbed's self-signed wildcard, checked with `--cacert`, with the installer writing
+  what the testbed's runs wrote by hand; no container carries a TLS label; Traefik's log shows no
+  ACME order and no `port is missing`.
 - **The admin's login**: the seeded admin's random password (`D_admin_login`), and Google sign-in
   only on the real box, which alone has a certificate a browser trusts.
 - **Postgres** (`postgres-support.md`), **a private repo** (`private-repo-credentials.md`),
