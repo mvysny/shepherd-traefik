@@ -70,7 +70,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   copies from `installer/jenkins/` and loads (`D_rootless_build`).
 - **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: weekly, it prunes
   Docker's dangling images, and podman's store inside `int_jenkins`: the per-project caches and the
-  herokuish image.
+  herokuish image. Then it drops from `acme.json` the certificates of custom domains no project
+  lists, with Traefik stopped around the edit, and only when there is one (`D_custom_https`).
 - **`/usr/local/bin/shepherd-cli`**, a link to the installer's wrapper, which runs the admin's CLI
   inside `int_shepherd` with `docker exec`; a descriptor goes in on stdin, as `-f -`.
 

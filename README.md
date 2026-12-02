@@ -72,17 +72,12 @@ A record or a CNAME; until then Traefik logs `Unable to obtain ACME certificate 
 at every deploy on the box. After about ten days of that, Let's Encrypt pauses the name, and the
 log line then carries a link to Let's Encrypt's portal: open it once the DNS is right.
 
-A custom domain's certificate stays in `acme.json` after its project drops the domain, and Traefik
-keeps renewing it. To remove one, stop Traefik, which takes every app offline for those seconds,
-and edit the file:
-
-```bash
-$ cd /opt/shepherd-traefik/installer && docker compose stop traefik
-$ cd /var/opt/shepherd/tls-certificates
-$ jq --arg d demo.example.com '.custom_domains.Certificates |= map(select(.domain.main != $d))' acme.json > acme.json.new
-$ install -m 0600 acme.json.new acme.json && rm acme.json.new
-$ cd /opt/shepherd-traefik/installer && docker compose start traefik
-```
+A custom domain's certificate outlives the domain by up to a week. Traefik never drops a
+certificate from `acme.json`, so the weekly `shepherd-clearcache` drops those of the custom domains
+no project lists any more. Until then, Traefik still presents a dropped domain's certificate and
+renews it if it falls due. The run restarts Traefik when it drops one, which takes every app offline
+for that restart, about half a second; a week with no domain dropped restarts nothing. To drop them
+sooner, run `shepherd-clearcache` by hand, which also purges every project's build cache.
 
 # Maintenance & Troubleshooting
 
@@ -95,7 +90,7 @@ Run them as root.
 | Script | When you run it |
 |---|---|
 | `./install` | to provision a fresh box (see [Installation](#installation)); safe to run again, it only does what is missing |
-| `./shepherd-clearcache` | never by hand normally — `install` wires it as a weekly cron; run it manually if the disk fills |
+| `./shepherd-clearcache` | never by hand normally — `install` wires it as a weekly cron; run it manually if the disk fills, or to drop a removed custom domain's certificate now (see [https](#https)) |
 | `./uninstall` | to tear the box down. **Kills *all* Docker containers, not just Shepherd's** |
 
 `jenkins/shepherd-build` is **internal**: Jenkins' image carries it, every job runs it as

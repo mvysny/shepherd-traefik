@@ -977,6 +977,10 @@ the testbed VM with `traefik:v3.8` (3.8.0), an HTTP-01 resolver pointed at Pebbl
 - After its project was deleted, a custom domain's certificate stayed in `acme.json`, and Traefik
   still presented it for the name, the request answering 404. **[verified 2026-12-02, Traefik
   v3.8.0]**
+- An edit of `acme.json` while Traefik runs is undone: with `m1`'s certificate taken out of the
+  file, Traefik kept presenting it, and its next save, for a newly ordered name, wrote it back.
+  Taken out while Traefik was stopped, it was gone after the start, and the certificates left in
+  the file were presented with no order. **[verified 2026-12-02, Traefik v3.8.0]**
 - Recreated, Traefik presented the certificate it had stored, the same serial, without an order; a
   router that came back for a name with a stored certificate made no order either. **[verified
   2026-12-02, Traefik v3.8.0]**

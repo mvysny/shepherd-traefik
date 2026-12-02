@@ -566,6 +566,15 @@ build failed on a repo that doesn't exist. What Traefik and Let's Encrypt do is 
 - **Found on the way**: challtestsrv answers every AAAA query with `::1` unless told otherwise, and
   Pebble dialled that first: both first orders failed with `dial tcp [::1]:80: connect: connection
   refused` until the default was cleared.
+- **Re-run 2026-12-02, the weekly cleanup**, on a fresh install with Pebble: `alpha` with
+  `demo.custom.test` and `m1.custom.test`, `beta` with `m2.custom.test` and later `m3.custom.test`.
+  An edit of `acme.json` while Traefik ran was undone at its next save (`R_traefik_acme`). Then
+  `alpha` dropped `m1` and took `m2` from `beta`, and `shepherd-clearcache` dropped `m1`'s
+  certificate alone, in 1.6 s for the whole script: `demo.custom.test`, polled every 0.2 s, failed
+  twice while Traefik restarted. `m2`, `m3` and `demo` kept theirs, presented with no order, and
+  the file stayed 0600 root. Run again, it dropped nothing and left Traefik running. Deleting
+  `beta` freed `m3`, which the next run dropped. A descriptor that doesn't parse stops the drop:
+  checked on the dev box, not the VM.
 - **It does not prove**: Let's Encrypt itself, a real domain's DNS, or :80 through the hosting
   firewall (level 4); a renewal, which `R_traefik_acme` has from the source alone; a domain behind
-  Cloudflare's proxy with https on; the cleanup in `README.md` → *https*.
+  Cloudflare's proxy with https on; the cleanup's restart with requests in flight.

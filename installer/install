@@ -30,7 +30,8 @@
 # WHAT IT CREATES
 # ---------------
 # uninstall removes all of it, and the packages stay:
-# - the packages docker.io, docker-buildx and docker-compose-v2;
+# - the packages docker.io, docker-buildx and docker-compose-v2, and jq, which shepherd-clearcache
+#   edits Traefik's acme.json with;
 # - /etc/docker/daemon.json, and the Docker network admin.int;
 # - the images shepherd-runtime, on the herokuish image it is pinned to (D_buildpack), and
 #   shepherd-jenkins, built from jenkins/ (D_docker_traefik);
@@ -55,9 +56,9 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 [[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$INSTALLER_DIR" ]] \
   || die "run it from $INSTALLER_DIR: the links it makes point there"
 
-# --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit ---------
+# --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit; jq --------
 missing=()
-for package in docker.io docker-buildx docker-compose-v2; do
+for package in docker.io docker-buildx docker-compose-v2 jq; do
   # shellcheck disable=SC2016  # ${Status} is dpkg-query's format, not a shell variable
   dpkg-query -W -f '${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || missing+=("$package")
 done

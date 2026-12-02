@@ -1,12 +1,14 @@
 #!/bin/bash
-set -e -o pipefail
+set -euo pipefail
 
 # shepherd-clearcache
 # ===================
-# Purges Docker's dangling images, and from Jenkins' rootless podman every project's build cache,
-# its cache-<id> volume, with every image no build is running on. Takes no arguments and reads no env
-# variables. Safe to run repeatedly; a build after a purge is simply a cold build, and pulls the
-# herokuish image again. A volume or image a build is using right now stays until the next run.
+# The box's weekly housekeeping. Purges Docker's dangling images, and from Jenkins' rootless podman
+# every project's build cache, its cache-<id> volume, with every image no build is running on. Then
+# drops from Traefik's acme.json the certificates of custom domains no project lists any more,
+# restarting Traefik if it dropped one. Takes no arguments and reads no env variables. Safe to run
+# repeatedly; a build after a purge is simply a cold build, and pulls the herokuish image again. A
+# volume or image a build is using right now stays until the next run.
 #
 # USAGE
 # -----
@@ -22,6 +24,15 @@ set -e -o pipefail
 # But the purge cadence IS the cache's effective lifetime: a nightly purge would
 # defeat the caching it exists to protect, so don't move this to cron.daily.
 # See `D_buildpack` in design/decisions.md.
+#
+# WHY THE CERTIFICATES ARE DROPPED HERE
+# -------------------------------------
+# Traefik renews every certificate in acme.json and drops none, so a custom domain taken off its
+# project would be renewed for as long as its DNS reaches the box. Traefik holds the certificates in
+# memory and writes the file back itself, so an edit sticks only while Traefik is stopped, and that
+# takes every app offline for those seconds: hence once a week, and only when there is a certificate
+# to drop, never at the moment a project drops a domain. A domain one project drops and another lists
+# keeps its certificate. See `D_custom_https` in design/decisions.md.
 
 # delete all dangling images.
 # use `docker system df` to check how much disk space docker uses.
@@ -33,4 +44,48 @@ if [[ "$(docker inspect -f '{{.State.Running}}' int_jenkins 2>/dev/null)" == tru
   docker exec -u jenkins int_jenkins podman system prune --all --volumes --force
 else
   echo "int_jenkins is not running: the build caches stay until the next run"
+fi
+
+# --- The certificates of custom domains no project lists ----------------------------------------------
+readonly ACME=/var/opt/shepherd/tls-certificates/acme.json
+readonly PROJECTS=/var/opt/shepherd/admin/projects
+# A custom_domains certificate every name of which some project lists, $listed holding them all.
+# shellcheck disable=SC2016  # $listed is jq's variable, not the shell's
+readonly LISTED='([.domain.main] + (.domain.sans // [])) | all(ascii_downcase | IN($listed[]))'
+
+# Every custom domain of every project's descriptor, lowercased, as a JSON array.
+listed_domains() {
+  local descriptors=("$PROJECTS"/*.json)
+  if [[ ! -e "${descriptors[0]}" ]]; then echo '[]'; return; fi
+  jq -s '[.[].publication.additionalDomains // [] | .[] | ascii_downcase] | unique' "${descriptors[@]}"
+}
+
+restart_traefik=''
+# Leaves Traefik running however the edit ends, and no half-written file behind.
+finish() {
+  rm -f "$ACME.new"
+  if [[ -n "$restart_traefik" ]]; then docker start int_traefik >/dev/null; fi
+}
+
+if [[ -s "$ACME" ]]; then
+  # A descriptor that doesn't parse lists nothing, which would drop its domains' certificates.
+  if ! listed="$(listed_domains)"; then
+    echo "a descriptor in $PROJECTS did not parse: the certificates stay until the next run"
+  elif ! stale="$(jq -r --argjson listed "$listed" \
+      ".custom_domains.Certificates // [] | .[] | select(($LISTED) | not) | .domain.main" "$ACME")"; then
+    echo "$ACME did not parse: the certificates stay until the next run"
+  elif [[ -n "$stale" ]]; then
+    echo "dropping the certificates of custom domains no project lists: ${stale//$'\n'/ }"
+    trap finish EXIT
+    if [[ "$(docker inspect -f '{{.State.Running}}' int_traefik 2>/dev/null)" == true ]]; then
+      docker stop int_traefik >/dev/null
+      restart_traefik=1
+    fi
+    # Read again: Traefik may have written the file between the check and its stop. 0600, or
+    # Traefik refuses the file.
+    (umask 077 && jq --argjson listed "$listed" \
+      "if .custom_domains.Certificates then .custom_domains.Certificates |= map(select($LISTED)) else . end" \
+      "$ACME" > "$ACME.new")
+    mv "$ACME.new" "$ACME"
+  fi
 fi

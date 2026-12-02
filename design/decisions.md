@@ -465,6 +465,9 @@ and Google sign-in first run on a box with a real zone.
   serves plain http and there is no https router: the setting for a domain behind a proxy that
   terminates TLS itself, such as Cloudflare's. Traefik's own challenge router outranks the
   redirect, so a validation request never meets it (`R_traefik_acme`).
+- **The weekly `shepherd-clearcache` drops the certificate of every custom domain no project lists
+  any more**, Traefik stopped around the edit, and only when there is one to drop. A domain that
+  moved to another project keeps its certificate.
 
 **A wildcard reaches only names in our own zone** (`R_tls_wildcard`), and DNS-01 for a domain we
 don't own would need its owner's DNS token on the box. HTTP-01 needs only the record the domain
@@ -475,7 +478,12 @@ one rule make one certificate for both, and one name whose DNS points elsewhere 
 (`R_traefik_acme`). **302, not 301**: a browser keeps a permanent redirect, and would still send the
 domain to https after its owner turned https off. **A resolver of its own is an account of its
 own**, so the custom domains' failures and orders never count against the wildcard's renewals
-(`R_le_rate_limits`).
+(`R_le_rate_limits`). **The cleanup is ours because Traefik never does it**: it renews every
+certificate in `acme.json` and drops none, so a domain taken off its project would be renewed every
+sixty days while its DNS still reached the box, and fail once a day after, forever
+(`R_traefik_acme`). **And it is weekly because it needs Traefik stopped**: Traefik keeps the
+certificates in memory and writes the file back from them, so an edit made while it runs is undone
+at its next save (`R_traefik_acme`), and a stopped Traefik is every app offline.
 
 Why not HTTP-01 for the apps as well, a certificate per `<id>.v-herd.app`: `D_wildcard_cert`
 answers that; custom domains are a handful, and no wildcard of ours can reach them. Why not
@@ -483,7 +491,9 @@ TLS-ALPN-01, which needs only :443: it fails behind a proxy that terminates TLS,
 anyway, for the plain-http domains. Why not `default_shepherd` on a custom domain's router: it
 does DNS-01 against our zone, which proves no name outside it. Why not hold a domain back until its DNS reaches the box: the admin can't tell from DNS alone,
 since a domain behind a proxy resolves to the proxy, and an owner may register the project first
-and set the record after.
+and set the record after. Why not drop a certificate the moment its project drops the domain, from
+the admin: any owner's save would then stop Traefik for every app on the box, at any hour, for a
+certificate that costs nothing by waiting a week.
 
 The cost. **A domain whose DNS doesn't reach the box is ordered again at every routing change on
 the box**, any project's deploy, restart, create or delete, since Traefik remembers no failure and
@@ -491,9 +501,10 @@ retries on no timer (`R_traefik_acme`). Let's Encrypt holds that to five failure
 further orders for that name alone, and after 1,152 failures in a row pauses the name for the
 account, about ten days at that rate; from then on its order fails with a link to Let's Encrypt's
 portal, which someone opens once the DNS is right (`R_le_rate_limits`). **A certificate outlives its
-domain**: Traefik renews every certificate in `acme.json` and drops none, so a domain taken off its
-project, or deleted with it, is renewed every sixty days while its DNS still reaches the box, and
-fails once a day after (`R_traefik_acme`); `README.md` → *https* has the cleanup. **Until its order
+domain by up to a week**: until the next weekly run, Traefik still presents it for the name and
+renews it if it falls due. **That run takes every app offline while Traefik restarts**: half a
+second on the idle testbed, not yet tried with requests in flight; a week with no domain dropped
+restarts nothing (`design/testing.md` → *custom-https*). **Until its order
 succeeds, a domain is served the box's default certificate**, which no browser accepts for it: under
 an HSTS-preloaded TLD such as `.app`, the domain cannot be opened at all until then.
 
