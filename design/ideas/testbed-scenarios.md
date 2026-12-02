@@ -4,22 +4,7 @@ The testbed (`testbed/testbed`, `design/testing.md`) has run the scenarios `test
 This note lists the next ones in order, with what each needs and checks. A scenario's write-up moves into `design/testing.md` once it has run, and this
 note is deleted when the list is empty.
 
-## 1. the https rehearsal, waiting on the owner's token
-
-`design/testing.md`'s level 3: the same VM, with Traefik's resolver doing DNS-01 against
-Cloudflare and pointed at Let's Encrypt **staging**. v-herd.app's zone is on Cloudflare since
-2026-12-02; what it waits on is the token, Zone:Read and DNS:Edit on that zone, in
-`~/.config/shepherd/cloudflare-token` on the dev box, which `TESTBED_DOMAIN=v-herd.app testbed/testbed
-install` carries to the VM as `install-box` does to a box (`D_wildcard_cert`). Staging is
-`testbed/testbed install`'s own, on every test box; `install` run alone on the VM goes back to
-production, so every re-run goes through `testbed/testbed install`. Checks: `.env` naming staging's directory; one
-order,
-for `*.v-herd.app`; a new app answers with that certificate and triggers no order of its own; the
-admin at `admin.v-herd.app` under the same certificate; all with `curl --resolve … :443:<vm>` and
-staging's root, since `.app` is HSTS-preloaded and staging is untrusted. Then `uninstall`, which
-deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it again.
-
-## 2. later, as the work lands
+## Next, as the work lands
 
 - **The fixes since the last run, at the next**: `jenkins_home` 0700 with `nobody` unable to read
   a job's `config.xml`; the web admin's delete leaving no `workspace/<id>`; the stats above the

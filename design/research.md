@@ -923,6 +923,10 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
 - With two routers inheriting the resolver and the pair `shepherd2.test`, `*.shepherd2.test`,
   Traefik attempted one ACME order, for the pair, not one per router. **[verified 2026-12-01,
   Traefik v3.8]**
+- With the pair issued and stored, a router that appeared later and inherited the entrypoint's
+  resolver and domains was served that certificate, the same serial, and Traefik ordered nothing:
+  `acme.json` stayed byte for byte the same. **[verified 2026-12-02, Traefik v3.8.0, Let's Encrypt
+  staging]**
 - A certificate resolver "requests certificates for a set of domain names inferred from routers"
   ([ACME](https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/)).
   **[docs, read 2026-12-01]**
@@ -1006,6 +1010,10 @@ the testbed VM with `traefik:v3.8` (3.8.0), an HTTP-01 resolver pointed at Pebbl
   **[verified 2026-12-02, Traefik v3.8.0]**
 - A `redirectscheme` middleware without `permanent` answered 302, path and query kept. **[verified
   2026-12-02, Traefik v3.8.0]**
+- A DNS-01 order that succeeded logged nothing at the default log level, from the account's
+  registration to the stored certificate; nor did a restart that presented the stored certificate.
+  The entrypoint's pair was in `acme.json` 28 s after the first router to inherit it appeared, the
+  admin's container started. **[verified 2026-12-02, Traefik v3.8.0, Let's Encrypt staging]**
 
 ## R_tls_wildcard — Let's Encrypt wildcards
 
@@ -1014,6 +1022,15 @@ the testbed VM with `traefik:v3.8` (3.8.0), an HTTP-01 resolver pointed at Pebbl
   ([challenge types](https://letsencrypt.org/docs/challenge-types/)). **[docs]**
 - A `*.example.com` certificate does not cover the apex `example.com`, which has to be requested as a
   second name on the same certificate. **[docs]**
+- Staging, asked by Traefik v3.8.0 for `v-herd.app` with `*.v-herd.app` as its SAN, issued one
+  certificate holding both names: RSA 4096, with Traefik's `keyType` left at its default, valid 64
+  days, its `notBefore` an hour before the order. **[verified 2026-12-02, Let's Encrypt staging]**
+- Staging's chain that day: the leaf from `(STAGING) Dastardly Durum YR1`, and at the next order
+  from `(STAGING) Ersatz Emmer YR2`; that intermediate under `(STAGING) Yonder Yam Root YR`, which
+  the served chain carries cross-signed by `(STAGING) Pretend Pear X1`. Pretend Pear X1, from
+  [letsencrypt-stg-root-x1.pem](https://letsencrypt.org/certs/staging/letsencrypt-stg-root-x1.pem)
+  (SHA-256 `E7:05:70:A9:…:02:91:21:98`), was enough on its own for `curl --cacert` and `openssl
+  verify` to accept it. **[verified 2026-12-02, Let's Encrypt staging]**
 
 ## R_le_rate_limits — Let's Encrypt's limits, for a name that keeps failing validation
 
@@ -1111,6 +1128,11 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
 - "The environment variable names can be suffixed by `_FILE` to reference a file instead of a
   value" (lego's Cloudflare page), so `CF_DNS_API_TOKEN_FILE` names a file holding the token.
   **[docs — lego, 2026-12-02]**
+- With `CF_DNS_API_TOKEN_FILE` and `CF_ZONE_API_TOKEN_FILE` naming one file, one token with
+  Zone:Read and DNS:Edit on the one zone, Traefik v3.8.0's lego ordered `v-herd.app` and
+  `*.v-herd.app` over DNS-01 at Cloudflare, and Cloudflare's nameservers answered no TXT record at
+  `_acme-challenge.v-herd.app` afterwards. **[verified 2026-12-02, Traefik v3.8.0, Let's Encrypt
+  staging]**
 - lego's `godaddy` provider page carries GoDaddy's own warning: "GoDaddy has recently (2024-04)
   updated the account requirements … Management and DNS APIs: Limited to accounts with 10 or more
   domains and/or an active Discount Domain Club plan"

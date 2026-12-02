@@ -32,6 +32,9 @@
 # CERT being the box's self-signed wildcard, copied out once with
 # `testbed/testbed ssh sudo cat /var/opt/shepherd/tls-certificates/testbed.crt > CERT` — never `-k`,
 # never an /etc/hosts line, and never a `.app` name, which browsers force to https.
+# The https rehearsal, TESTBED_DOMAIN=v-herd.app, is checked the same way with curl, CERT being Let's
+# Encrypt staging's root, `(STAGING) Pretend Pear X1`, from
+# https://letsencrypt.org/certs/staging/letsencrypt-stg-root-x1.pem.
 #
 # LEASES
 #   create, reset, install, ssh and destroy run only for the session that holds the VM's lease;

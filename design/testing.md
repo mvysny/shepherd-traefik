@@ -33,7 +33,7 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    on the VM (*custom-https*). Everything that can be tested before Hetzner is tested here.
 3. **The https rehearsal, before go-live**: the same VM, with Traefik issuing the wildcard for
    v-herd.app's Cloudflare zone against Let's Encrypt **staging**, where `testbed/testbed install`
-   points every test box (`D_wildcard_cert`). DNS-01 never
+   points every test box (`D_wildcard_cert`, *https-rehearsal*). DNS-01 never
    contacts the box, so a VM behind NAT issues as well as the real box does. It needs the zone on
    Cloudflare and a token for it, which stays on the VM. Staging's certificates are untrusted, and
    all of `.app` is on the browsers' HSTS preload list, so its checks run with `curl`, never in a
@@ -689,3 +689,44 @@ then `install` alone on the box, with no knob and with a bad one.
 - **A directory that isn't https stopped `install`** before anything ran, naming the value.
 - **It does not prove**: an order from staging, which needs v-herd.app's token (the https
   rehearsal).
+
+### https-rehearsal — v-herd.app's wildcard from Let's Encrypt staging, over Cloudflare DNS-01
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `TESTBED_DOMAIN=v-herd.app testbed/testbed
+install` at `82102b3`, with the dev box's Cloudflare token, Zone:Read and DNS:Edit on v-herd.app's
+zone; then `uninstall` and the same install again. Every check ran from the dev box with `curl
+--resolve <name>:443:<vm>` and staging's root, `(STAGING) Pretend Pear X1`, as `--cacert`
+(`testbed/testbed`'s header has where it comes from); the zone was read at Cloudflare's own
+nameservers with `dig`. The app was `demo`, registered with `shepherd-cli create` on a repo that
+doesn't exist, its image `shepherd-runtime` with a perl server on `$PORT`, tagged `shepherd/demo`
+and started with `shepherd-cli restart`, as in *custom-https*. What Traefik, lego and Let's Encrypt
+did is research: bullets in `R_tls_wildcard`, `R_traefik_tls`, `R_traefik_acme` and `R_dns_api`.
+
+- **The token reached the box and Traefik ordered at once**: in 228 s, `install` wrote
+  `/etc/shepherd/traefik/cloudflare-token`, 0400 root in a 0700 folder, the dev box's 53 bytes, and
+  `.env` named `default_shepherd` and staging's directory. Once the admin's router was up, Traefik
+  registered a staging account and stored one certificate in `acme.json`, 0600 root, within about a
+  minute. Traefik's log stayed empty throughout.
+- **One order, for both names**: the leaf `CN=v-herd.app`, SANs `*.v-herd.app` and `v-herd.app`,
+  issued by `(STAGING) Dastardly Durum YR1` and served with its chain; `curl` and `openssl verify`
+  accepted it against Pretend Pear X1 alone. No `_acme-challenge` TXT record was left in the zone.
+- **The admin at `admin.v-herd.app`** answered 200 under that certificate, verified; without the
+  root, `curl` refused it, `unable to get local issuer certificate`. A name no router has got a
+  verified 404.
+- **A new app took the wildcard and ordered nothing**: `demo` got the admin's labels, none for TLS,
+  and answered `hello from demo` at `demo.v-herd.app` under the same serial. A minute later
+  `acme.json` was byte for byte the same, its mtime the order's, Traefik's log empty and the zone
+  without a challenge record.
+- **A restart of Traefik** presented the stored certificate, the same serial, with `acme.json`
+  unchanged and no log line.
+- **`uninstall` took the certificate and the token**: no `/var/opt/shepherd`, no `/etc/shepherd`,
+  no `.env`, no container and no image were left.
+- **The reinstall ordered again**: in 165 s, the token written again from the push, a new staging
+  account, and a new certificate for the same pair 28 s after `int_shepherd` started, with a new
+  serial, from `(STAGING) Ersatz Emmer YR2`. The admin answered 200, verified, and the zone held no
+  challenge record.
+- **It does not prove**: production's issuance, a browser trusting the certificate, and Google
+  sign-in (level 4); DNS pointing at the box, since every check resolved the name by hand; a
+  renewal, which `R_traefik_acme` has from the source alone; a failed order, as with a revoked or
+  under-scoped token; a custom domain on v-herd.app, whose HTTP-01 Let's Encrypt can't reach behind
+  the VM's NAT.
