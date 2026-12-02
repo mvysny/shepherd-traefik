@@ -36,9 +36,10 @@
 # - the images shepherd-runtime and the herokuish image it is pinned to (D_buildpack), and
 #   shepherd-jenkins, built from jenkins/ (D_docker_traefik);
 # - /var/opt/shepherd: jenkins_home, tls-certificates, and admin, the admin's state (D_admin_state);
-# - /etc/shepherd/config.json, the box-wide settings (D_admin_state), and
-#   /etc/shepherd/jenkins/admin-password, the password of Jenkins' one account, random, which Jenkins
-#   and the admin both read;
+# - /etc/shepherd/config.json, the box-wide settings (D_admin_state); in /etc/shepherd/jenkins,
+#   admin-password, the password of Jenkins' one account, and deploy-token, which Jenkins' build step
+#   shows the admin's /jenkins/ endpoints (D_deploy_endpoint): both random, both read by Jenkins and
+#   the admin;
 # - .env beside this script, which docker-compose.yaml reads the docker group's id from;
 # - the links /etc/cron.weekly/shepherd-clearcache and /usr/local/bin/shepherd-cli.
 set -euo pipefail
@@ -133,20 +134,25 @@ if [[ "$(cat "$INSTALLER_DIR/.env" 2>/dev/null || true)" != "$env_file" ]]; then
   printf '%s\n' "$env_file" > "$INSTALLER_DIR/.env"
 fi
 
-# --- Jenkins: the password of its one account, and its image. The folder is mounted into Jenkins at
-# /run/secrets, where casc.yaml reads the password at every start, so a deleted file and a re-run make
-# a new password, which both containers pick up at their restart. Owned by uid 1000, Jenkins', and read
-# by the admin as root. The image is built from jenkins/ when missing; refreshing it is
-# `docker compose build --pull jenkins`, never a re-run ----------------------------------------------------
-mkdir_once /etc/shepherd/jenkins 0700 1000
-if [[ ! -s /etc/shepherd/jenkins/admin-password ]]; then
-  log "writing a random /etc/shepherd/jenkins/admin-password"
-  tmp=$(mktemp /etc/shepherd/jenkins/.admin-password.XXXXXX)  # renamed into place, never half-written
+# --- Jenkins: the password of its one account, the token its build step shows the admin, and its
+# image. The folder is mounted into Jenkins at /run/secrets, where casc.yaml reads the password at
+# every start and shepherd-build the token at every build. A deleted file and a re-run make a new
+# secret: a password counts once both containers restart, a token at the next build. Owned by uid
+# 1000, Jenkins', and read by the admin as root. The image is built from jenkins/ when missing;
+# refreshing it is `docker compose build --pull jenkins`, never a re-run ----------------------------------
+secret_once() {  # NAME
+  local file="/etc/shepherd/jenkins/$1" tmp
+  [[ -s "$file" ]] && return
+  log "writing a random $file"
+  tmp=$(mktemp "/etc/shepherd/jenkins/.$1.XXXXXX")  # renamed into place, never half-written
   head -c 30 /dev/urandom | base64 -w0 | tr '+/' '-_' > "$tmp"
   chown 1000 "$tmp"
   chmod 0400 "$tmp"
-  mv "$tmp" /etc/shepherd/jenkins/admin-password
-fi
+  mv "$tmp" "$file"
+}
+mkdir_once /etc/shepherd/jenkins 0700 1000
+secret_once admin-password
+secret_once deploy-token
 if ! docker image inspect shepherd-jenkins >/dev/null 2>&1; then
   log "building shepherd-jenkins"
   docker compose -f "$INSTALLER_DIR/docker-compose.yaml" build --pull jenkins

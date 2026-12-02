@@ -72,8 +72,8 @@ credential for SMTP. So the decision above cannot ride on the publisher v2 alrea
    and keeps `mailer` out of Jenkins' `installer/jenkins/plugins.txt`. It needs to
    remember the last build it mailed per project, the first state of its own the admin keeps beside
    the descriptor; a restart must neither re-mail nor skip.
-2. **The build step calls the admin on failure**: `shepherd-build`'s exit trap runs a
-   `shepherd-cli notify` verb in the admin's container, as it runs `shepherd-cli restart` today.
+2. **The build step calls the admin on failure**: `shepherd-build`'s exit trap calls a `notify`
+   endpoint under the admin's `/jenkins/`, as it deploys through one today (`D_deploy_endpoint`).
    Stateless, but blind to whatever fails before the step runs, the clone among them, and to a
    timeout kill unless the trap fires on Jenkins' signal **[unverified]**.
 3. **Jenkins keeps its publisher, over a relay that needs no mailbox credential**: the Workspace

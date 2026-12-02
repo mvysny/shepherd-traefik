@@ -1,7 +1,7 @@
 #!/bin/bash
 # shepherd-cli — the admin's CLI, run from the host: hands every argument to the shepherd-cli inside
 # the int_shepherd container and exits with its status. `install` links it as
-# /usr/local/bin/shepherd-cli, and shepherd-build calls it from beside itself, inside Jenkins.
+# /usr/local/bin/shepherd-cli.
 #
 #   shepherd-cli stats
 #   shepherd-cli show -p PROJECT_ID > /root/PROJECT_ID.json
@@ -12,7 +12,7 @@
 #
 # PREREQUISITES
 #   - A running int_shepherd, the admin's container from docker-compose.yaml.
-#   - The docker CLI with the daemon's socket: root on the box, or Jenkins.
+#   - The docker CLI with the daemon's socket: root on the box.
 #
 # WHY THE TTY DEPENDS ON THE CALLER
 #   At a terminal it allocates one, so Ctrl+C reaches the CLI: without one, Ctrl+C kills only this

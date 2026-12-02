@@ -66,7 +66,7 @@ inside 15 minutes.
 | `F_runtime_env` | Per-project runtime env vars | `runtime.envVars` in the descriptor and the form, **but `calculateDockerRunCommand` passes none of them** | `-e` per variable, plus `PORT=8080` for `/start web`, which no variable may set; written, not yet run on the testbed | 🔧 |
 | `F_network_isolation` | No app reaches another app's ports | a network per project, Traefik on each (`D_network_per_project`); on the trial neither app reached the other (`v-herd-next.md`) | unchanged, but Traefik on the host's network instead of on each (`D_network_per_project`); what a container reaches beyond the apps stays open (`D_hosting_firewall`) | ✅ |
 | `F_postgres` | Optional per-project Postgres | the name `shepherd_<id>_psql` reserved and killed on delete, never started; `ClientFeatures` lists no service | `postgres-support.md` | 🔧 |
-| `F_restart` | Restart one app on demand | `shepherd-cli restart`, also how `shepherd-build` hands over | unchanged | ✅ |
+| `F_restart` | Restart one app on demand | `shepherd-cli restart`, also how `shepherd-build` hands over | `shepherd-cli restart`; `shepherd-build` hands over through the admin's `/jenkins/` endpoints instead (`D_deploy_endpoint`) | ✅ |
 
 **`F_runtime_env` is silently broken in v2.** The form saves the variables, `updateProject` sees the
 run command unchanged and restarts nothing, and the app never gets them. None of v2's hosted apps

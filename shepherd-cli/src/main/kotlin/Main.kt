@@ -148,21 +148,6 @@ enum class Command(val argName: String) {
     },
 
     /**
-     * The `build-limits` command: every build's memory in MB, its CPUs and its minutes,
-     * [Config.buildResources] and [Config.buildTimeoutMinutes], on one line for `shepherd-build`:
-     *
-     * ```
-     * 4096 4.0 15
-     * ```
-     */
-    BuildLimits("build-limits") {
-        override fun run(args: Args, client: ShepherdClient) {
-            val config = client.getConfig()
-            println("${config.buildResources.memoryMb} ${config.buildResources.cpu} ${config.buildTimeoutMinutes}")
-        }
-    },
-
-    /**
      * The `restart` command, restarts given project containers.
      */
     Restart("restart") {

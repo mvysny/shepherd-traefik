@@ -1,7 +1,8 @@
 #!/bin/bash
-# shepherd-build — Jenkins' build step: builds the project checked out in the current directory
-# into the image shepherd/PROJECT_ID, then has the admin restart the project. Internal: Jenkins
-# runs it after a poll finds a new commit; nobody runs it by hand on a live box.
+# shepherd-build — Jenkins' build step: builds the project checked out in the current directory,
+# then hands the built app to the admin, which makes it the image shepherd/PROJECT_ID and restarts
+# the project. Internal: Jenkins runs it after a poll finds a new commit; nobody runs it by hand on
+# a live box.
 #
 #   shepherd-build PROJECT_ID
 #
@@ -13,9 +14,9 @@
 #                     the buildpack through herokuish's env dir, and no image.
 #
 # The build's memory, CPUs and minutes are config.json's buildResources and buildTimeoutMinutes,
-# the same for every project, which the admin prints through `shepherd-cli build-limits` at each
-# build, so an edit to config.json applies at the next build. A box with fewer CPUs than that gets
-# all of its own: Docker refuses a --cpus above the host's CPU count.
+# the same for every project, which the admin answers at /jenkins/build-limits at each build, so an
+# edit to config.json applies at the next build. A box with fewer CPUs than that gets all of its
+# own: Docker refuses a --cpus above the host's CPU count.
 #
 # WHY THE TIME LIMIT RUNS INSIDE THE BUILD CONTAINER
 #   `timeout` wraps herokuish's /build, so at the deadline the build's processes die and the
@@ -23,11 +24,17 @@
 #   JOB_TIMEOUT_MINUTES, kills only this script and the docker client, which forwards the signal to
 #   the container's PID 1, which ignores it: the build would run on until Jenkins escalates to KILL.
 #
+# WHY THE SLUG GOES THROUGH A FILE
+#   The built /app is written to a tar file before it is uploaded, never piped into curl: from a
+#   pipe, curl holds the whole body in memory, and it would upload an empty or cut-off tar after a
+#   failed `docker cp`. From a file, curl sends its length, so an upload cut short fails.
+#
 # PREREQUISITES
 #   - The image shepherd-runtime, which `install` builds from runtime/Dockerfile.
-#   - A running int_shepherd: its CLI gives the build's caps and restarts the project, through the
-#     shepherd-cli beside this script.
-#   - The docker CLI with the daemon's socket, tar, nproc and awk.
+#   - A running int_shepherd at http://int_shepherd:8080 on admin.int: its /jenkins/ endpoints give
+#     the build's caps and deploy the built app (shepherd-web's JenkinsServlet). They take the token
+#     /run/secrets/deploy-token, which docker-compose.yaml mounts from /etc/shepherd/jenkins.
+#   - The docker CLI with the daemon's socket, curl, tar, nproc and awk.
 #
 # The repo builds with a buildpack, never with a Dockerfile, and names no cache of its own: the
 # platform names it, cache-PROJECT_ID. Why, and why the app runs on shepherd-runtime rather than on
@@ -37,22 +44,29 @@ set -euo pipefail
 readonly JAVA_BUILDPACK='https://github.com/heroku/heroku-buildpack-java#v84'
 readonly GRADLE_BUILDPACK='https://github.com/heroku/heroku-buildpack-gradle#v51'
 readonly RUNTIME_IMAGE='shepherd-runtime'
+readonly ADMIN_URL='http://int_shepherd:8080/jenkins'
 
 die() { printf 'shepherd-build: %s\n' "$*" >&2; exit 1; }
 
-shepherd_cli="$(dirname -- "${BASH_SOURCE[0]}")/shepherd-cli"
 id="${1:-}"
 [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,52}[a-z0-9]$ ]] ||
   die "'$id' is not a project id: at most 54 lowercase alphanumerics and '-', alphanumeric at both ends"
 
-limits="$("$shepherd_cli" build-limits </dev/null)"
+token="$(< /run/secrets/deploy-token)" || die "no /run/secrets/deploy-token; install writes it into /etc/shepherd/jenkins"
+# One of the admin's endpoints, PATH under $ADMIN_URL; its answer, or its error, goes to stdout.
+admin() {  # PATH [CURL_ARGS...]
+  local path="$1"
+  shift
+  curl --fail-with-body -sS -H "Authorization: Bearer $token" "$@" "$ADMIN_URL/$path"
+}
+
+limits="$(admin build-limits)" || die "the admin's build-limits failed: $limits"
 read -r mem_mb cpus minutes <<< "$limits"
 [[ "$mem_mb" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ && "$minutes" =~ ^[0-9]+$ ]] ||
-  die "shepherd-cli build-limits printed '$limits', not 'MEMORY_MB CPUS MINUTES'"
+  die "the admin's build-limits answered '$limits', not 'MEMORY_MB CPUS MINUTES'"
 mem="${mem_mb}m"
 cpus="$(awk -v want="$cpus" -v host="$(nproc)" 'BEGIN { print (want > host ? host : want) }')"
 build="build-$id"
-slug="slug-$id"
 
 # /start in the runtime image must be the build's own herokuish, so the build reads its image off it.
 herokuish="$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' "$RUNTIME_IMAGE" 2>/dev/null)" ||
@@ -74,14 +88,17 @@ else
   die "no pom.xml, build.gradle or build.gradle.kts, and no buildpack named in .env or .buildpacks"
 fi
 
-envdir="$(mktemp -d)"
+# The env dir and the slug; never in the checkout, which the next build streams in whole.
+tmp="$(mktemp -d)"
+envdir="$tmp/env"
+mkdir "$envdir"
 cleanup() {
-  docker rm -f "$build" "$slug" >/dev/null 2>&1 || true
-  rm -rf "$envdir"
+  docker rm -f "$build" >/dev/null 2>&1 || true
+  rm -rf "$tmp"
 }
 trap cleanup EXIT
-# A build Jenkins aborted may have left its containers behind.
-docker rm -f "$build" "$slug" >/dev/null 2>&1 || true
+# A build Jenkins aborted may have left its container behind.
+docker rm -f "$build" >/dev/null 2>&1 || true
 
 # Build-time config vars: one file per variable in herokuish's env dir.
 while IFS= read -r var; do
@@ -113,13 +130,8 @@ if (( rc != 0 )); then
   die "the build of $id failed (exit $rc); shepherd/$id is unchanged"
 fi
 
-# The built /app moves onto the runtime image through tar run as root, which keeps its owner,
-# herokuishuser; `docker cp -a` into the container would make every file root's, and /start then
-# exits 8.
-echo "Moving the app onto $RUNTIME_IMAGE"
-docker cp "$build:/app" - | docker run -i --name "$slug" --user root "$RUNTIME_IMAGE" tar -x -C /
-docker commit --change 'CMD ["/start","web"]' "$slug" "shepherd/$id:latest" >/dev/null
-echo "Built shepherd/$id"
-
-echo "Restarting $id"
-"$shepherd_cli" restart -p "$id"
+# The slug: the built /app as a tar, its owner, herokuishuser, kept. The admin unpacks it onto
+# shepherd-runtime, commits shepherd/$id and restarts the project, and answers once that is done.
+docker cp "$build:/app" - > "$tmp/slug.tar"
+echo "Deploying $id: $(du -h "$tmp/slug.tar" | cut -f1) to the admin"
+admin "projects/$id/slug" -T "$tmp/slug.tar" || die "the admin failed to deploy $id"

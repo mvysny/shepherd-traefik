@@ -1,4 +1,4 @@
-# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads; and the PaaS products surveyed before building on it
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout; and the PaaS products surveyed before building on it
 
 What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
 is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
@@ -787,6 +787,15 @@ a plain-http entrypoint, and an HTTP/1.1 client and backend in stdlib Python.
 - Neither the component nor Vaadin's servlet limits a file's size by default. **[docs]**
 - In a Spring Boot app, Spring's own multipart limits, 1 MB a file and 10 MB a request, still apply
   to a multipart upload. **[docs]**
+
+## R_jetty_idle_timeout — Jetty's idle timeout and a request whose handler is at work
+
+- A Jetty connector's idle timeout is 30 s unless set: `AbstractConnector._idleTimeout = 30000`.
+  **[src, Jetty 12.1.15]**
+- Vaadin Boot 13.8 creates a plain `ServerConnector` and sets no idle timeout on it. **[src]**
+- A servlet that read a 5 MB request body whole, then slept 3 s without reading or writing, answered
+  200 under a 500 ms idle timeout: the timeout cuts a stalled read or write, not a handler at work.
+  **[verified 2026-12-02, Jetty 12.1.15]**
 
 ## R_traefik_tls — Traefik's TLS: entrypoint defaults, a certificate from a file, and HSTS
 

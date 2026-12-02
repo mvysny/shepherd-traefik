@@ -20,8 +20,8 @@ replace any app's code" (the handoff below). What this one keeps that the host i
 - `docker compose build --pull jenkins` stays the upgrade path (`safe-box-upgrade.md`), and podman
   comes from Debian's archive inside the image, so it is upgraded with it.
 
-**Jenkins clones and builds the slug; the admin deploys it** (the owner, 2026-12-02, `Q_handoff`):
-"an intuitive understanding of Jenkins's responsibilities is to git clone and build the slug".
+**Jenkins clones and builds the slug; the admin deploys it**: decided, and landed on today's
+Docker build (`D_deploy_endpoint`).
 
 ## What `int_jenkins` needs instead of the socket (measured)
 
@@ -100,7 +100,7 @@ Under podman, what changes:
   what Jenkins and its one build use together: Jenkins' JVM sat at 280 MB, so a build gets about
   3.7 GB of the 4096.
 - **The admin applies it**, `docker update --memory X --memory-swap X --cpus Y int_jenkins`, when
-  the build's first step calls the endpoint, in place of today's `shepherd-cli build-limits`.
+  the build's first step calls `/jenkins/build-limits`, which today only answers the numbers.
   Not once at the admin's start: `docker compose up -d` after `docker compose build --pull jenkins`
   recreates `int_jenkins` uncapped while the admin keeps running. Not in `docker-compose.yaml`:
   Compose can't read `config.json`, and a copy in `.env` would be the fact in two places. A live
@@ -117,37 +117,21 @@ Under podman, what changes:
 
 ## The slug's road
 
-`shepherd-build` splits at the slug. Jenkins' half runs the build container with `bash -c 'tar -xi
--C /tmp && /build >&2 && tar -c -C / app'`: the build log on stderr, the slug on stdout, its owners
-`herokuishuser` because the tar is made inside the container (rootless `podman cp` would write
-`0/0`). The admin's half is today's: `docker run -i --user root shepherd-runtime tar -x -C / app`,
-`docker commit`, restart. Extracting only `app/` keeps a crafted slug off `/start` and `setuidgid`.
-Spiked end to end, both halves, with the admin's run by hand.
+**The handover landed first on today's Docker build** (2026-12-02, `D_deploy_endpoint`): the
+build step uploads the slug to the admin's `/jenkins/projects/<id>/slug` with a token, through a
+file, and the admin unpacks `app/` onto `shepherd-runtime`, commits and restarts; it reads its caps
+from `/jenkins/build-limits`. Jenkins no longer calls into the admin's container. Under podman, what
+changes:
 
-The socket's other job goes too: `shepherd-cli restart` is a `docker exec` into `int_shepherd`.
-So Jenkins needs an authenticated road to the admin on `admin.int`, an HTTP endpoint, which deploys
-and restarts. Its token can live beside Jenkins' password in `/etc/shepherd/jenkins`, which Jenkins
-mounts at `/run/secrets` and the admin reads under `/etc/shepherd`. The endpoint answers when the
-container is up, so the job still fails when the deploy does.
-
-`Q_slug_transport`, the owner's two shapes:
-
-- **Ephemeral, over HTTP**: the slug is the request body (`curl --data-binary @-`), the admin pipes
-  it into `docker run -i … tar -x`. Nothing on disk; about 210 MB over `admin.int` per build.
-- **HTTP plus the host's filesystem**: Jenkins writes `/var/opt/shepherd/slugs/<id>.tar` (read-write
-  in Jenkins, read-only in the admin), then calls the endpoint with the id alone. The last slug
-  stays: a redeploy without a rebuild, and something to look at when a deploy fails; 200 to 300 MB
-  of disk per project, and a folder for `install` and `uninstall` to keep symmetric.
-
-## Why not hand the admin the checkout
-
-The admin would run today's Docker build and Jenkins would only poll: one engine, the build's own
-cap, the default bridge, no AppArmor profile. Rejected by the owner (2026-12-02): it breaks the
-mental image of Jenkins as the one that clones and builds.
+- **The slug is made inside the build container**: `bash -c 'tar -xi -C /tmp && /build >&2 && tar
+  -c -C / app'`, the build log on stderr, the slug on stdout into the file, its owners
+  `herokuishuser` because the tar is made inside the container (rootless `podman cp` would write
+  `0/0`), in place of today's `docker cp`. Spiked end to end, with the admin's half run by hand.
+- **The token starts to matter against the build itself**, which reaches `admin.int` from Jenkins'
+  network namespace (*What it costs*); today's build, on the default bridge, doesn't.
 
 ## Open questions
 
-- `Q_slug_transport`: above.
 - `Q_narrower_profiles`: an AppArmor profile that confines (docker-default plus `userns,` and the
   mounts podman needs) and a seccomp profile that is Docker's default plus namespace creation,
   rather than two `unconfined`s. Worth a spike only if the idea is taken.
@@ -157,7 +141,7 @@ mental image of Jenkins as the one that clones and builds.
 ## On graduation
 
 If taken: `D_docker_traefik` (the socket cost resolved), `D_buildpack` (where the build runs, the
-slug's road), `D_quota` (what the cap covers), `D_admin_state` (the token, a slugs folder if any),
-`architecture.md`'s inventory, wiring and flows, `AGENTS.md`'s module map (`shepherd-build` split).
+slug made inside it), `D_quota` (what the cap covers), `D_deploy_endpoint` (the token against the
+build), `architecture.md`'s inventory and flows.
 `R_nested_podman` and `testing.md`'s *nested-podman* are already where they belong. The host idea
 loses its point once this lands, so it is deleted with a why-not, or the other way round.

@@ -6,15 +6,19 @@ import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ProjectRuntime
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
+import com.github.mvysny.shepherd.api.exec
 import com.github.mvysny.shepherd.api.execSecret
+import java.io.InputStream
 import java.util.EnumSet
 
 /**
  * Interacts with the [Shepherd-Traefik](https://github.com/mvysny/shepherd-traefik) system running via Docker+Traefik.
  * @property hostDNS the main/default DNS domain where Shepherd is running, e.g. `v-herd.app`.
+ * @property runtimeImage the image every app runs on, with herokuish's `/start` (`installer/runtime`).
  */
 public class TraefikDockerRuntimeContainerSystem(
-    public val hostDNS: String
+    public val hostDNS: String,
+    public val runtimeImage: String = "shepherd-runtime",
 ) : RuntimeContainerSystem {
     private val ProjectId.dockerNetworkName: String get() = "${id}.shepherd"
     private val ProjectId.dockerContainerName: String get() = "shepherd_${id}"
@@ -104,19 +108,25 @@ public class TraefikDockerRuntimeContainerSystem(
             DockerClient.killIfExists(project.id.dockerPostgresContainerName)
         }
 
-        // start the project via the `docker` command.
         // @todo if the project now uses a database, start the database as well.
-        //
-        // Because `updateProjectConfig()` also needs to know the script parameters, it's probably better
-        // to have shepherd-java-api handle everything. However, if Jenkins needs to call
-        // shepherd-java-api, it needs to have stuff on classpath and java installed. Turns out,
-        // Java is installed along with Jenkins (since Jenkins runs on Java), and jq is not -
-        // and we would need jq to parse shepherd json config file. Therefore,
-        // it's easier to use shepherd-cli to restart the project.
 
         // start the main project container. Runtime env vars may hold secrets, which a failure
         // message must not carry.
         execSecret(calculateDockerRunCommand(project), calculateDockerRunCommand(project, redactEnv = true))
+    }
+
+    override fun importSlug(id: ProjectId, slug: InputStream) {
+        val container = "slug-${id.id}"
+        DockerClient.rmForce(container) // left behind by a deploy that died
+        try {
+            // A root tar keeps the files' owner, herokuishuser: `docker cp -a` into the container
+            // would make every file root's, and /start then exits 8. Extracting only app/ keeps a
+            // crafted slug off /start and setuidgid.
+            exec(listOf("docker", "run", "-i", "--name", container, "--user", "root", runtimeImage, "tar", "-x", "-C", "/", "app"), slug)
+            exec("docker", "commit", "--change", """CMD ["/start","web"]""", container, "${id.dockerImageName}:latest")
+        } finally {
+            DockerClient.rmForce(container)
+        }
     }
 
     override fun getRunLogs(id: ProjectId): String =

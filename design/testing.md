@@ -269,5 +269,4 @@ What `timeout` and Docker did is research: new bullets in `R_resource_limits`.
 - **A normal build is untouched**: `hello-maven` under the 15-minute limit and the 4096 MB, 4-CPU
   cap built in 42 s, committed its image and called the restart; the app answered `marker=dotenv`.
 - **It does not prove**: the deadline under a Jenkins job, Jenkins' 60-minute backstop firing,
-  `shepherd-cli build-limits` from the real admin, or the CPU clamp on a box with fewer CPUs than
-  the cap.
+  the caps as the real admin answers them, or the CPU clamp on a box with fewer CPUs than the cap.

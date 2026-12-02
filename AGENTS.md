@@ -49,7 +49,7 @@ Every fact lives in exactly one of these; the others link to it.
 - `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `shepherd-build` (Jenkins' build step), `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-traefik-connect-networks`.
 - `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
-- `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in.
+- `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in; and `JenkinsServlet`, Javalin under `/jenkins/`, which the build step calls.
 - `Dockerfile` — the admin's image, `mvysny/shepherd-java`, which `docker-compose.yaml` runs.
 - `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, with `installer/` pushed in; `hello-maven`, the smallest app on the repo contract.
 

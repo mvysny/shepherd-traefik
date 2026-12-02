@@ -5,6 +5,7 @@ import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
+import java.io.InputStream
 import java.util.EnumSet
 
 /**
@@ -35,6 +36,14 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
     override fun restartProject(project: Project) {
         check(project.id in projects) { "${project.id} doesn't exist" }
         running[project.id] = project
+    }
+
+    /** Each project's last slug [importSlug] took, read whole. */
+    val slugs: MutableMap<ProjectId, ByteArray> = mutableMapOf()
+
+    override fun importSlug(id: ProjectId, slug: InputStream) {
+        check(id in projects) { "$id doesn't exist" }
+        slugs[id] = slug.readBytes()
     }
 
     override fun getRunLogs(id: ProjectId): String = "Started ${id.id}"

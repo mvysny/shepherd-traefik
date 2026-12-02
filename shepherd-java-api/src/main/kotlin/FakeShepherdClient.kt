@@ -1,8 +1,10 @@
 package com.github.mvysny.shepherd.api
 
+import java.io.InputStream
 import java.time.Duration
 import java.time.Instant
 import java.util.EnumSet
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.*
 import kotlin.random.Random
 
@@ -130,6 +132,16 @@ public class FakeShepherdClient @JvmOverloads constructor(
 
     override fun getConfig(): Config = cfg
     override fun restartContainers(id: ProjectId) {}
+
+    /**
+     * Each project's last slug that [deploy] took, read whole.
+     */
+    public val deployedSlugs: MutableMap<ProjectId, ByteArray> = ConcurrentHashMap()
+
+    override fun deploy(id: ProjectId, slug: InputStream) {
+        descriptors.requireProjectExists(id)
+        deployedSlugs[id] = slug.readBytes()
+    }
     override fun getMainDomainDeployURL(id: ProjectId): String = "https://${id.id}.${cfg.hostDNS}"
 
     override fun close() {}

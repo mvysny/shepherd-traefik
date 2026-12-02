@@ -3,6 +3,7 @@ package com.github.mvysny.shepherd.api
 import com.github.mvysny.shepherd.api.containers.RuntimeContainerSystem
 import org.slf4j.LoggerFactory
 import java.io.FileNotFoundException
+import java.io.InputStream
 import kotlin.io.path.readText
 
 /**
@@ -41,6 +42,12 @@ public class JenkinsBasedShepherdClient(
     override fun getConfig(): Config = fs.loadConfig()
     override fun restartContainers(id: ProjectId) {
         containerSystem.restartProject(descriptors.getProjectInfo(id))
+    }
+
+    override fun deploy(id: ProjectId, slug: InputStream) {
+        val project = descriptors.getProjectInfo(id)
+        containerSystem.importSlug(id, slug)
+        containerSystem.restartProject(project)
     }
 
     override fun getMainDomainDeployURL(id: ProjectId): String = containerSystem.getMainDomainDeployURL(id)

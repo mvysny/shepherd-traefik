@@ -437,9 +437,9 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
 `additionalAdmins`.
 
 - **Three Gradle modules at this repo's root**: `shepherd-java-api`, the library whose
-  `ShepherdClient` drives Jenkins and Docker; `shepherd-web`, the Vaadin web admin; and
-  `shepherd-cli`, the same library from a shell, which is the operator's tool and the call that
-  deploys at the end of every build. They were copied from shepherd-java-client at its `b92c65a`
+  `ShepherdClient` drives Jenkins and Docker; `shepherd-web`, the Vaadin web admin, which also
+  answers the build step's calls (`D_deploy_endpoint`); and `shepherd-cli`, the same library from
+  a shell, the operator's tool. They were copied from shepherd-java-client at its `b92c65a`
   on 2026-12-01, without its history, and lost the Kubernetes backend in the same pass.
 - **The descriptor is the source of truth**: `/var/opt/shepherd/admin/projects/<id>.json`, written
   by the admin, with Docker and Jenkins converged onto it (`D_admin_state`).
@@ -465,19 +465,19 @@ either writes a browser UI with sign-in and ownership from scratch or goes witho
 Vaadin app, which suits Vaadin the company** and the Vaadiners who use it. **One repo describes the
 box**: the naming contract (`shepherd_<id>`, `shepherd/<id>`, `<id>.shepherd`) is written twice, in
 the installer's Bash and in the admin's Kotlin, and the two call each other — every Jenkins job the
-admin creates runs `shepherd-build` from `shepherdHome`, and `shepherd-build` ends in
-`shepherd-cli restart` — so a change to either side lands in one commit (`D_docker_traefik`). **The
+admin creates runs `shepherd-build` from `shepherdHome`, and `shepherd-build` ends by handing the
+built app to the admin's `/jenkins/` endpoint — so a change to either side lands in one commit
+(`D_docker_traefik`). **The
 library stops being published** for the same reason: its scope is one box, and reuse by anybody
 else is doubtful. **One deployment needs no configuration surface**: a knob nobody turns is a code
 path nobody drills, so a value becomes configurable only when someone else wants to run the box.
 
 **In a container, the admin is wired like the rest of the box**: Traefik routes it by its labels,
 as it routes every app, and serves it https under the same wildcard; it reaches Jenkins as
-`jenkins:8080` on `admin.int`, with no port published; the build step calls it back with
-`docker exec int_shepherd shepherd-cli restart`; and the host carries nothing but Docker. The CLI
-reaches the operator's PATH anyway, as `installer/shepherd-cli`, a wrapper that `docker exec`s it,
-linked into `/usr/local/bin` the way the cache purge is linked into cron; the build step calls the
-same wrapper, so the `docker exec` line is written once. It costs the CLI the host's files: a
+`jenkins:8080` on `admin.int`, with no port published; the build step calls it back on the same
+network, at `int_shepherd:8080` (`D_deploy_endpoint`); and the host carries nothing but Docker. The
+CLI reaches the operator's PATH anyway, as `installer/shepherd-cli`, a wrapper that `docker exec`s
+it, linked into `/usr/local/bin` the way the cache purge is linked into cron. It costs the CLI the host's files: a
 descriptor goes in on stdin, as `-f -`. Isolation plays no part: the admin is trusted, and the
 Docker socket makes it root on the box wherever it runs.
 
@@ -637,8 +637,8 @@ on promise, and nothing in Docker sums the promises or refuses the one that does
 - **One build cap for every project** (the owner, 2026-12-02): `buildResources` in `config.json`,
   4 GB and 4 CPUs as `install` writes it; a project can't ask for more or less. "That's also how
   Heroku used to work: unconfigurable caps for projects I think". `shepherd-build` asks the admin
-  for it at each build, through `shepherd-cli build-limits`, so an edit to `config.json` applies
-  at the next build. A box with fewer CPUs than the cap gives a build all of its own, since Docker
+  for it at each build, at `/jenkins/build-limits` (`D_deploy_endpoint`), so an edit to
+  `config.json` applies at the next build. A box with fewer CPUs than the cap gives a build all of its own, since Docker
   refuses a `--cpus` above the host's count.
 - **The sum is read from the descriptors**, the source of truth Docker is converged onto, so a
   project counts from its registration, before its first build has made a container.
@@ -673,7 +673,7 @@ The cost. **The quota holds on the operator's path only as far as their discipli
 lapse shows only in the host's memory, since the quota counts descriptors. **The build cap is
 claimed box-wide whether a build needs it or not**: raising it for one hungry project raises it for
 all, and lowers what every project's runtime may claim. **A build needs the admin up**: it reads
-its cap through the admin's CLI before it starts, as it restarts the app through it after.
+its cap from the admin before it starts, as it hands the app over after (`D_deploy_endpoint`).
 **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**, the `numExecutors` in
 `installer/jenkins/casc.yaml`: the quota trusts the config, and nothing reads the number off
 Jenkins.
@@ -702,6 +702,60 @@ reach the jobs already there. Why not a deadline per project: the same answer as
 The cost. **A build that genuinely needs longer fails**, every time, until the operator raises the
 deadline for every project. **Two timers**, the build's and Jenkins' backstop, which the config's
 ceiling keeps in order.
+
+## D_deploy_endpoint — Why does the build step hand the built app to the admin over HTTP, with a token, rather than through the admin's CLI or a shared folder?
+
+**Jenkins clones and builds; the admin deploys** (the owner, 2026-12-02). The build step reaches the
+admin at `http://int_shepherd:8080/jenkins/` on `admin.int`: `GET build-limits` for the build's caps
+and deadline (`D_quota`, `D_build_timeout`), and `PUT projects/<id>/slug` with the built `/app` as a
+tar. The admin unpacks it as root in a container from `shepherd-runtime`, `app/` alone, commits that
+as `shepherd/<id>`, restarts the project on it, and answers once the container is up; the job fails
+with the admin's error in its log when the deploy does (`curl --fail-with-body`). The endpoints are
+Javalin in a servlet beside Vaadin's, `JenkinsServlet`, the way Vaadin Boot documents REST.
+
+- **Every request carries a token** (the owner, 2026-12-02), `/etc/shepherd/jenkins/deploy-token`,
+  random, which `install` writes beside Jenkins' password: Jenkins reads it under `/run/secrets` at
+  every build, the admin under `/etc/shepherd` at every request. **`admin.int` is not private from
+  the two sides that matter**: Traefik routes every path on the admin's port to the internet unless
+  told otherwise, and a build that runs in Jenkins' own network namespace, as rootless podman inside
+  Jenkins would run it, reaches `admin.int` itself. Without the token, anyone on the internet or any
+  project's build would replace any app's code, and the replacement would start with that project's
+  runtime env vars, secrets included.
+- **Traefik leaves `/jenkins` out**: the admin's router rule is `Host(…) && !PathPrefix(/jenkins)`
+  (`installer/docker-compose.yaml`), so a leaked token isn't open to the whole internet.
+- **The slug reaches curl through a file**, in the build step's temp folder: from a pipe, curl holds
+  the whole body in memory, about 210 MB for a Vaadin app, and would upload an empty or cut-off tar
+  after a failed `docker cp`. From a file it sends the length, so an upload cut short fails at Jetty
+  rather than deploying a short tar. The file lives one build, never in the checkout, which the next
+  build streams in whole.
+- **The request stays open through the commit and the restart**: Jetty's idle timeout cuts a stalled
+  read or write, not a handler at work (`R_jetty_idle_timeout`).
+
+**It is a road to the admin that needs no Docker socket**: the build step's one call into the
+admin's container was `docker exec int_shepherd shepherd-cli`, so the deploy no longer stands
+between Jenkins and giving the socket up. **The deploy lives where the app's container is run**: the
+image's name and the commit sit in `TraefikDockerRuntimeContainerSystem` beside the `docker run`
+that starts it, so the build step no longer names `shepherd/<id>`. **Extracting `app/` alone** keeps
+a crafted slug off the runtime image's `/start` and `setuidgid`.
+
+Why not the CLI through `docker exec`, until 2026-12-02: it needs the Docker socket in Jenkins, and
+a JVM start per call. Why not a slugs folder, `/var/opt/shepherd/slugs/<id>.tar` with the id alone
+over HTTP: the last slug is kept already, as the top layer `docker commit` gives `shepherd/<id>`,
+and a redeploy without a rebuild is that image's restart. Moving a slug onto a new `shepherd-runtime`
+isn't a use either: a slug runs only on the herokuish that built it, so a pin bump rebuilds
+(`D_buildpack`). The folder would be a second copy of every app, 200 to 300 MB each; a folder and two
+mounts for `install` and `uninstall`; and a file nobody removes, since the admin mounts it read-only
+and Jenkins never hears that a project was deleted. Why not leave the endpoint open on `admin.int`,
+the owner's first thought: the token bullet. Why not hand the admin the checkout, the admin building
+and Jenkins only polling: one engine and the build's own cap, but it breaks the picture of Jenkins as
+the one that clones and builds (the owner, 2026-12-02).
+
+The cost. **A build needs the admin up at both ends**: a deploy that meets the admin restarting
+fails, and the next commit or the *Build* button retries it. **The slug crosses `admin.int` once
+per build**, and sits on Jenkins' disk for the build's last minute. **A second web framework in the
+admin**, Javalin beside Vaadin, for two routes. **Whoever holds the token deploys any project**:
+Jenkins holds it, so a hole in Jenkins replaces any app's code, which the Docker socket Jenkins
+still holds for the build already allows, and more (`D_docker_traefik`).
 
 ## D_admin_namespace — Why are project ids beginning with `admin` or ending in `-admin` reserved?
 

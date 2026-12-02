@@ -137,4 +137,10 @@ class FakeShepherdClientTest {
             client.restartContainers(ProjectId("foo"))
         }
     }
+    @Test fun deploy() {
+        val client = FakeShepherdClient().withFakeProject()
+        client.deploy(fakeProject.id, "slug".byteInputStream())
+        expect("slug") { client.deployedSlugs[fakeProject.id]!!.decodeToString() }
+        assertThrows<NoSuchProjectException> { client.deploy(ProjectId("foo"), "slug".byteInputStream()) }
+    }
 }

@@ -196,6 +196,16 @@ class RealJenkinsTest {
             expect(ResourcesUsage(128, 0.5f)) { client.getRunMetrics(id) }
         }
 
+        @Test fun deploy() {
+            assertThrows<NoSuchProjectException> { client.deploy(id, "slug".byteInputStream()) }
+
+            fs.stateFolder.projects.writeProjectJson(fakeProject)
+            containers.createProject(fakeProject)
+            client.deploy(id, "slug".byteInputStream())
+            expect("slug") { containers.slugs[id]!!.decodeToString() }
+            expect(fakeProject) { containers.running[id] }
+        }
+
         @Test fun shutdown() {
             try {
                 expect(false) { client.builder.isShuttingDown() }

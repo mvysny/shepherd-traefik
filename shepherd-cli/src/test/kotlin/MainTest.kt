@@ -104,10 +104,6 @@ class MainTest {
         assertContains(run("stats"), "Registered projects: 1", "Backend system: Fake", "Max concurrent build jobs: 2", "Every build's cap: Memory: 4096 MB; CPU: 4.0 cores; 15 minutes", "Is shutting down: false")
     }
 
-    @Test fun buildLimits() {
-        expect("4096 4.0 15\n") { run("build-limits") }
-    }
-
     @Test fun restart() {
         assertContains(run("restart", "-p", id.id), "Restarting ProjectId(id=vaadin-boot-example-gradle)", "Restarted ")
     }

@@ -5,6 +5,7 @@ import com.github.mvysny.shepherd.api.Config
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ResourcesUsage
+import java.io.InputStream
 
 /**
  * Runtime container system which is capable of running project docker containers.
@@ -54,6 +55,16 @@ public interface RuntimeContainerSystem {
      * should simply be started.
      */
     public fun restartProject(project: Project)
+
+    /**
+     * Makes [slug] the project's app, which the next [restartProject] runs. The slug is a tar of
+     * the built `app/` folder, as `docker cp <build-container>:/app -` writes it; anything outside
+     * `app/` is ignored. Blocks until [slug] is read to its end.
+     *
+     * The project exists, but the main container may not be running or not even created yet.
+     * @throws com.github.mvysny.shepherd.api.ExecException if the slug isn't a tar holding `app/`.
+     */
+    public fun importSlug(id: ProjectId, slug: InputStream)
 
     /**
      * Retrieves the run logs of the project's main container (the app itself); a service container's

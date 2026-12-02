@@ -135,12 +135,15 @@ public class CacheFolder(
  * the admin only reads it.
  * @property jenkinsPasswordFile the password of Jenkins' one account, random, written by the installer.
  * Jenkins reads the same file (`installer/jenkins/casc.yaml`), so it is the password's only copy.
+ * @property deployTokenFile the token Jenkins' build step shows the admin's `/jenkins/` endpoints,
+ * random, written by the installer beside [jenkinsPasswordFile]; Jenkins reads the same file.
  */
 public class LocalFS(
     public val configFile: Path = Path("/etc/shepherd/config.json"),
     public val stateFolder: StateFolder = StateFolder(),
     public val cacheFolder: CacheFolder = CacheFolder(),
     public val jenkinsPasswordFile: Path = Path("/etc/shepherd/jenkins/admin-password"),
+    public val deployTokenFile: Path = Path("/etc/shepherd/jenkins/deploy-token"),
 ) {
     public fun loadConfig(): Config = Config.load(configFile)
 }

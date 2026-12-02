@@ -238,6 +238,11 @@ Jenkins runs in the same private Docker network as the Web Admin, which talks to
 `/etc/shepherd/jenkins/admin-password`. Jenkins reads that file too, at every start, so a new
 password is the file deleted, `sudo ./install` run again, and `docker restart int_jenkins int_shepherd`.
 
+Jenkins talks back the same way: each build fetches its caps from the Web Admin and hands it the
+built app at `http://int_shepherd:8080/jenkins/`, with the token in
+`/etc/shepherd/jenkins/deploy-token`. Both sides read the token at each use, so a new one is the
+file deleted and `sudo ./install` run again, with no restart. Traefik doesn't route `/jenkins/`.
+
 ## Jenkins' own UI
 
 Jenkins publishes no port and has no route, so reach its UI through an SSH tunnel to its address on

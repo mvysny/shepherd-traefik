@@ -85,6 +85,14 @@ internal object DockerClient {
     }
 
     /**
+     * Kills and removes the container at once, with no grace period: `docker rm -f`. Does nothing if
+     * no such container exists.
+     */
+    fun rmForce(containerName: String) {
+        exec("docker", "rm", "-f", containerName)
+    }
+
+    /**
      * The main process inside the container will receive SIGTERM, and after a grace period, SIGKILL.
      * The grace period is 10 seconds for Linux containers. Then, the container is removed.
      * If the container exists but is stopped, it is merely removed.

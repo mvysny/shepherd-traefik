@@ -2,6 +2,7 @@ package com.github.mvysny.shepherd.api
 
 import java.io.Closeable
 import java.io.File
+import java.io.InputStream
 import java.time.Duration
 import java.time.Instant
 import java.util.EnumSet
@@ -122,6 +123,15 @@ public interface ShepherdClient : Closeable {
      * Fails if the project doesn't exist.
      */
     public fun restartContainers(id: ProjectId)
+
+    /**
+     * Deploys a finished build: [slug], a tar of the built `app/` folder, becomes the image
+     * `shepherd/<id>` on `shepherd-runtime`, then the project restarts on it. Blocks until the new
+     * container is started.
+     * @throws NoSuchProjectException if the project doesn't exist.
+     * @throws ExecException if the slug isn't a tar holding `app/`, or Docker fails.
+     */
+    public fun deploy(id: ProjectId, slug: InputStream)
 
     /**
      * Returns the URL on the main domain where the project is deployed, e.g. `https://pid.v-herd.app`.

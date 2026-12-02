@@ -10,6 +10,7 @@ import org.zeroturnaround.exec.MessageLoggers
 import org.zeroturnaround.exec.ProcessExecutor
 import org.zeroturnaround.exec.ProcessResult
 import java.io.IOException
+import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import java.nio.file.Files
@@ -38,11 +39,23 @@ internal fun exec(vararg command: String): String = exec(command.toList(), comma
 internal fun execSecret(command: List<String>, shownCommand: List<String>): String =
     exec(command, shownCommand, MessageLoggers.NOP)
 
-private fun exec(command: List<String>, shownCommand: List<String>, messageLogger: MessageLogger): String {
-    val result: ProcessResult = ProcessExecutor().command(command)
+/**
+ * Runs [command] as [exec] does, with [stdin] piped into the command's standard input up to its end.
+ *
+ * Example: `exec(listOf("docker", "run", "-i", "shepherd-runtime", "tar", "-x", "-C", "/"), slug)`
+ * @throws ExecException if the command fails
+ */
+internal fun exec(command: List<String>, stdin: InputStream): String =
+    exec(command, command, MessageLoggers.DEBUG, stdin)
+
+private fun exec(command: List<String>, shownCommand: List<String>, messageLogger: MessageLogger, stdin: InputStream? = null): String {
+    val executor = ProcessExecutor().command(command)
         .setMessageLogger(messageLogger)
         .readOutput(true)
-        .execute()
+    if (stdin != null) {
+        executor.redirectInput(stdin)
+    }
+    val result: ProcessResult = executor.execute()
     if (result.exitValue != 0) {
         throw ExecException(shownCommand, result.exitValue, result.outputString())
     }

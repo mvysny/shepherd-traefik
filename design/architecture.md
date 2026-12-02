@@ -28,10 +28,12 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   too (`R_traefik`). It runs `shepherd-jenkins`, built on the box from `installer/jenkins/`:
   upstream's `lts-jdk21`, the plugins `plugins.txt` names, and `casc.yaml`, applied at every start,
   so nothing set in its UI survives a restart. Its one account's password is
-  `/etc/shepherd/jenkins/admin-password`, mounted at `/run/secrets` (`D_single_operator`).
+  `/etc/shepherd/jenkins/admin-password`, mounted at `/run/secrets` (`D_single_operator`), beside
+  `deploy-token`, which its build step shows the admin (`D_deploy_endpoint`).
 - **`int_shepherd`**: the admin, from an image the box builds itself, serving the web admin on 8080
-  behind Traefik at `admin.v-herd.app`, with the CLI inside (`D_java_admin`). It holds the Docker
-  socket.
+  behind Traefik at `admin.v-herd.app`, with the CLI inside (`D_java_admin`). On the same port,
+  `/jenkins/` answers Jenkins' build step on `admin.int`, token required, and Traefik's router
+  leaves it out (`D_deploy_endpoint`). It holds the Docker socket.
 - **`admin.int`**: the network of Jenkins and the admin; no app ever joins it
   (`D_network_per_project`).
 - **`shepherd-runtime`**: the image every app runs on, built on the box from
@@ -49,7 +51,7 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   (`D_quota`), Jenkins' address and
   user, `hostDNS`, Google sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
   `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
-  `jenkins/admin-password` there.
+  `jenkins/admin-password` there, and the build step's token from `jenkins/deploy-token`.
 - **`/var/opt/shepherd`**: Jenkins' home; Traefik's certificates; and `admin`, the admin's state,
   root-only and mounted read-write into `int_shepherd` at the same path: the descriptors in
   `projects/`, the user registry `users.json` (`D_admin_state`). The admin writes each file
@@ -73,9 +75,10 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   labels, logs and stats).
 - In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
   swap in fakes through `Services.newFake()`.
-- The build step is a script Jenkins runs, not admin code: it reaches the admin only through the
-  installer's `shepherd-cli` wrapper beside it, which `docker exec`s the CLI in `int_shepherd` as the
-  operator's link does: `build-limits` for its caps, `restart -p <id>` at the end. Jenkins sees
+- The build step is a script Jenkins runs, not admin code: it reaches the admin only over HTTP, at
+  `http://int_shepherd:8080/jenkins/` with the token, which `shepherd-web`'s `JenkinsServlet`
+  answers: `build-limits` for its caps, the slug's upload at the end, which
+  `ShepherdClient.deploy()` imports and restarts the project on (`D_deploy_endpoint`). Jenkins sees
   the installer at the host's path.
 
 ## Flows
@@ -89,12 +92,13 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
    with `cache-<id>` mounted and that cap as its memory and CPU limits, and `/build` cut after
    `buildTimeoutMinutes` (`D_build_timeout`); the buildpack the repo names, or else the one the build step picks for its
    `pom.xml` or `build.gradle`, compiles it; a repo with neither is refused (`D_buildpack`).
-3. The built `/app` streams out of the build container into a container from `shepherd-runtime`,
-   which unpacks it as root, owners kept; that container is committed as `shepherd/<id>` with
-   `/start web` as its command, and both are removed.
-4. `shepherd-build` asks the admin to restart the project; the admin stops and removes
-   `shepherd_<id>`, creates `<id>.shepherd` if the weekly prune took it, then starts the container
-   again from the new image on that network, with `PORT=8080`,
+3. The built `/app` comes out of the build container as a tar, the slug, into a file, and the build
+   container is removed; `shepherd-build` uploads the slug to the admin's
+   `/jenkins/projects/<id>/slug` and waits for its answer (`D_deploy_endpoint`).
+4. The admin unpacks the slug's `app/` as root, owners kept, in a container from `shepherd-runtime`,
+   commits it as `shepherd/<id>` with `/start web` as its command, and removes it. Then it stops and
+   removes `shepherd_<id>`, creates `<id>.shepherd` if the weekly prune took it, then starts the
+   container again from the new image on that network, with `PORT=8080`,
    the runtime env vars, memory and CPU limits, and Traefik's labels: the `https` entrypoint, the
    `Host` rule, and port 8080, which the image does not expose (`R_traefik`).
 5. Traefik sees the new container and routes `<id>.v-herd.app` to it.

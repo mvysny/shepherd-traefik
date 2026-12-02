@@ -75,7 +75,8 @@ services:
     volumes:
       # All Jenkins data - projects, config, plugins - is stored here
       - /var/opt/shepherd/jenkins_home:/var/jenkins_home
-      # The admin account's password, which casc.yaml reads as ${admin-password}; `install` writes it.
+      # The admin account's password, which casc.yaml reads as ${admin-password}, and the token
+      # shepherd-build shows the admin, deploy-token; `install` writes both.
       - /etc/shepherd/jenkins:/run/secrets:ro
       # So that Jenkins jobs can issue docker commands
       - /var/run/docker.sock:/var/run/docker.sock
@@ -114,7 +115,8 @@ services:
       - admin.int
     labels:
       - "traefik.http.routers.admin_shepherd.entrypoints=https"
-      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.mydomain.me`)"
+      # /jenkins/ is Jenkins' alone, on admin.int: Traefik answers it with a 404 (D_deploy_endpoint).
+      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.mydomain.me`) && !PathPrefix(`/jenkins`)"
       - "traefik.http.routers.admin_shepherd.tls=true"
       - "traefik.http.routers.admin_shepherd.tls.certresolver=default_shepherd"
       - "traefik.http.routers.admin_shepherd.tls.domains[0].main=mydomain.me"
