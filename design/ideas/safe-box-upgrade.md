@@ -57,7 +57,8 @@ more to upgrade than apt reaches.
   reboot Jenkins starts without it **[unverified]**; after an upgrade with no reboot, the script has
   to cancel it.
 - **A reboot brings everything back**: the apps by `--restart always`, Traefik, Jenkins and the
-  admin by `restart: always` in `docker-compose.yaml`.
+  admin by `restart: always` in `docker-compose.yaml`; run on the testbed, every app answering
+  within 34 s and Jenkins polling again (`testing.md` → *reboot*).
 - **The apps' JDKs are out of apt's reach.** Each app carries the JDK its buildpack installed at
   build time (`R_herokuish`), and Jenkins rebuilds only on a new commit, so a JDK fix such as
   Java4Shell's reaches an app only when its repo moves, or when someone rebuilds it. A "rebuild

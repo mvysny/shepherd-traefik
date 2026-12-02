@@ -62,7 +62,7 @@ inside 15 minutes.
 | `F_` | Feature | v2 today | v-herd-next | |
 |---|---|---|---|---|
 | `F_run_limits` | Runtime memory and CPU per app | `docker run -m … --cpus …` from the descriptor (`TraefikDockerRuntimeContainerSystem`) | unchanged | ✅ |
-| `F_keep_alive` | Restart on crash and after a host reboot | `--restart always`; Traefik, Jenkins and the admin `restart: always` | unchanged | ✅ |
+| `F_keep_alive` | Restart on crash and after a host reboot | `--restart always`; Traefik, Jenkins and the admin `restart: always` | unchanged; a reboot brought every container back (`testing.md` → *reboot*) | ✅ |
 | `F_runtime_env` | Per-project runtime env vars | `runtime.envVars` in the descriptor and the form, **but `calculateDockerRunCommand` passes none of them** | `-e` per variable, plus `PORT=8080` for `/start web`, which no variable may set; written, not yet run on the testbed | 🔧 |
 | `F_network_isolation` | No app reaches another app's ports | a network per project, Traefik on each (`D_network_per_project`); on the trial neither app reached the other (`v-herd-next.md`) | unchanged, but Traefik on the host's network instead of on each (`D_network_per_project`); what a container reaches beyond the apps stays open (`D_hosting_firewall`) | ✅ |
 | `F_postgres` | Optional per-project Postgres | the name `shepherd_<id>_psql` reserved and killed on delete, never started; `ClientFeatures` lists no service | `postgres-support.md` | 🔧 |
@@ -113,7 +113,7 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 | `F_uninstall` ⁿᵉʷ | Tear the box down, symmetric with `install` | `uninstall`; keeps `/etc/shepherd`; its `docker system prune -a -f` leaves named volumes | removes everything but the packages, `/etc/shepherd` and the admin's state included (`D_admin_state`); podman's store with every `cache-<id>`, the AppArmor profile, and Postgres' volumes once they exist. Run on the testbed after builds of three projects (`testing.md` → *podman-build*), not yet on a real box. Keeping the projects is `uninstall-keeps-projects.md` | 🧪 |
 | `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the same script, which also prunes podman's store inside `int_jenkins`, every `cache-<id>` and image no build is using; no per-project purge (`D_buildpack`). Run on the testbed (`testing.md` → *podman-build*) | 🧪 |
 | `F_safe_reboot` ⁿᵉʷ | Wait until no build runs before a reboot | `shepherd-cli shutdown` and the admin's *Shutdown* button: Jenkins' quiet-down, then a wait on the build **queue**, not on the running build | `shutdown` waits on the running build, not the queue; run on the testbed (`testing.md` → *shutdown*). The upgrade around it is `safe-box-upgrade.md` | 🧪 |
-| `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unneeded: on the host's network Traefik has no attachments to lose (`D_network_per_project`); the script is gone, and a forced recreate kept every route (`testbed-scenarios.md`) | ✂️ done |
+| `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unneeded: on the host's network Traefik has no attachments to lose (`D_network_per_project`); the script is gone, and a forced recreate and a reboot kept every route (`testing.md` → *isolation*, *reboot*) | ✂️ done |
 
 ## Proposed drops
 
@@ -125,7 +125,7 @@ Say so if any of these is wrong:
   (`D_single_operator`). The first-run wizard became `casc.yaml`, plugin updates a rebuild of the
   image, and the UI an SSH tunnel.
 - **Traefik's API on :8080** (`--api.insecure=true`, published on the host): decided and gone
-  (`D_hosting_firewall`); nothing answers on :8080 (`testbed-scenarios.md`).
+  (`D_hosting_firewall`); nothing answers on :8080 (`testing.md` → *isolation*).
 - **`F_apex_domain`'s toggle**, `publishOnMainDomain`, if `Q_custom_https` drops custom domains.
 - **The containerd snapshotter and `/var/cache/shepherd/docker`**: both serve `docker build`'s local
   cache export only (`v-herd-next.md`).

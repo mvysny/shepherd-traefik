@@ -76,6 +76,18 @@ trimmed.
   contract, so a builder is tried in a minute rather than with a cold Vaadin build. Its `pom.xml`
   header says what it is, `hello.Main` what its page tells a check. The owner's Vaadin apps stay
   the realistic run.
+- **Until the installer writes TLS (`D_wildcard_cert`), a run gives the box its certificate by
+  hand**: a self-signed wildcard for `shepherd2.test` from `openssl` in `tls-certificates`, named
+  as the default certificate in a file Traefik's file provider reads, `--entrypoints.https.http.tls=true`,
+  `mydomain.me` replaced, and the admin's router left with `tls=true` alone. The admin under test
+  is the working tree's, its image built on the dev box and loaded into the VM.
+- **Repos come from `git daemon` on the VM**: copies of `testbed/hello-maven` under `/srv/git`,
+  committed to in place, served by a systemd unit so that they survive a reboot, and cloned by
+  Jenkins at `git://<admin.int's gateway>/<name>`.
+- **The web admin is driven from the dev box's headless browser**, through an SSH tunnel to
+  `int_shepherd`'s address on `admin.int`, port 8080: Traefik's router wants
+  `Host: admin.shepherd2.test`, which the browser does not send without an `/etc/hosts` line. That
+  address can change at a reboot (*reboot*).
 - **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `README.md` asks of a Shepherd box, and a
   test VM gets no less (the owner, 2026-12-01): one 4 GB build beside Jenkins, Traefik, the admin
   and a handful of apps. `TESTBED_*` sizes the VM at `create`; `reset` keeps the size the snapshot
@@ -381,3 +393,129 @@ build queued, through its REST API from inside `int_jenkins`, as `admin`.
   is `-`, checked against a stub `docker` on the dev box, not yet on the testbed.
 - **It does not prove**: a reboot or an upgrade under quiet-down, nor whether Jenkins comes back
   out of it (`safe-box-upgrade.md`); the web admin's *Shutdown* button.
+- **2026-12-02, in *reboot***: the new wrapper on the testbed. `create -f -` took its descriptor
+  from a pipe over SSH; a script fed to `bash -s` was not tried.
+
+### build-step-jenkins — the buildpack's pick, runtime variables and a Vaadin build, under Jenkins
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`, from the branch that became `d61493c`:
+`install` in 3 min 53 s, then
+the testbed's hand configuration and the working tree's admin (*The testbed*), with Traefik on the
+host's network by the compose file itself. The projects, registered with `shepherd-cli create`:
+`hello` (`testbed/hello-maven`, the runtime variable `GREETING`), `node` (the same plus a root
+`package.json`), `bp` (plus `BUILDPACK_URL=…heroku-buildpack-java#v83` in its `.env`), `karibu`
+(karibu-helloworld-application with `R_vaadin_builds`' `stage` task, its `.env` deleted) and
+`ghost` (no repo, a canary in a runtime variable). *project-life* and *isolation* ran on the same
+install. What Docker did is research: new bullets in `R_run_image` and `R_cache_volume`.
+
+- **The build file picks the buildpack**: `node` built on `heroku-buildpack-java#v84` "for
+  pom.xml", logged "Java app detected" and no Node or npm line, and answered `marker=dotenv`, its
+  `package.json` in `/app`.
+- **A repo's own buildpack wins**: `bp` logged "Buildpack: the one the repo names", herokuish
+  fetched `heroku-buildpack-java#v83`, and the app answered.
+- **Runtime variables reach the app, and nothing prints them**: `hello` answered
+  `greeting=hi-runtime`. `ghost`'s build failed at its clone, and `shepherd-cli restart -p ghost`
+  then failed on "pull access denied for shepherd/ghost", its command line reading
+  `-e GREETING=*** -e TESTBED_SECRET=***`; the canary was in neither the CLI's output nor the
+  admin's log, only in the 0600 descriptor.
+- **The Vaadin app built cold**, but for the herokuish image already in podman's store:
+  `heroku-buildpack-gradle#v51` "for build.gradle", 4 min 50 s, Gradle's own 1 min 34 s, a 290 MB
+  slug; it ran in production mode at 176 MiB of its 512.
+- **What an app costs on disk**: deleting `life` (*project-life*), a `hello-maven` app, freed
+  318 MB, its 34 MB build cache included; `cache-karibu` held 1268 MB after its one build; the
+  herokuish image takes 1.06 GB in podman's store. Every rebuild leaves the previous image
+  dangling until the weekly prune, a delete or not (`R_run_image`).
+- **It does not prove**: a Node or Python app, which no pin covers; a Vaadin app on Maven under
+  Jenkins; a cold build that also pulls the herokuish image.
+
+### project-life — a project created, updated and deleted, through the CLI and the web admin
+
+**Run 2026-12-02**, on *build-step-jenkins*' install: `life` through the CLI and `web` through the
+web admin from the dev box's browser, each from `testbed/hello-maven`. Its last two checks, the
+build-time canary against the app's image and the web admin's delete, ran later that day in
+*reboot*, on `26f9f63`'s admin with *reboot*'s slug fix, `web` registered again through the CLI.
+What Jenkins did is research: new bullets in `R_jenkins_image`.
+
+- **Through the CLI**: `create -f -` wrote `life.json` 0600 root; `/etc/shepherd` held
+  `config.json` and `jenkins/` only. README's recipe, `show` to a file, `GREETING` edited and
+  `update -f -`, replaced the container with no build, and the page read `greeting=v2`; a new
+  description changed nothing. A build-time `MAVEN_CUSTOM_OPTS` started build #2, and the page read
+  `marker=buildenv`: the build-time variable won over the repo's `.env`. Delete took 4.7 s and left
+  no container, network, image, `cache-life` (its folder gone from podman's store), descriptor or
+  Jenkins job.
+- **Through the web admin**: the form created `web`, 0600, which built and answered
+  `greeting=web1`; a runtime edit restarted it with no build, `greeting=web2`; a build-time
+  `VAADIN_OFFLINE_KEY` canary started build #2, whose log showed `+ shepherd-build web` and no
+  canary.
+- **Three bugs found, fixed in `d61493c`**: Jenkins printed every `+ export BUILD_ENV_…=value` into
+  the build log, a licence key's included (`R_jenkins_image`); the job's script now starts
+  `#!/bin/sh -e` and traces only the `shepherd-build` line. The web admin's project list failed
+  whole, with Vaadin's "uses a scheme that is not considered safe", once one project's home page
+  was a `git://` URL; such a page is shown as text now. Delete left `shepherd/<id>` behind, which a
+  project registered later under the same id would have run; it goes with the project now.
+- **The build-time canary stays out of the app**: after build #2, started by the web admin's edit,
+  `docker save` of `shepherd/web`, 11 files, held no canary, nor did the app's environment or the
+  build's log. It sits in `web.json`, 0600 root, and in the job's `config.xml`, which Jenkins
+  writes 0644 under a 0755 `jenkins_home`: `nobody` on the host read it.
+- **The web admin's delete**, confirmed in its dialog, took about 3 s and reported "Project web
+  deleted successfully"; it left no container, network, image, `cache-web` (its folder gone from
+  podman's store), descriptor or Jenkins job. **Left behind**: the job's workspace,
+  `workspace/web`, 364 KB, the last checkout with its `.env` (`R_jenkins_image`); and the stats
+  above the list, which counted 3 projects until a reload.
+- **It does not prove**: a second user, who should see only their own projects; a delete during a
+  build; custom domains.
+
+### isolation — app to app, app to admin, and Traefik on the host's network
+
+**Run 2026-12-02**, on *build-step-jenkins*' install, with `hello` and `node` running: probes from
+inside `hello`'s container, from the host and from the dev box. What Docker and Traefik did is
+research: new bullets in `R_bridge`, `R_address_pools` and `R_traefik`.
+
+- **An app reaches no other app, nor the admin**: from `hello`'s container, `node`'s name did not
+  resolve and its IP timed out at 6 s; `int_shepherd`'s name did not resolve and its IP timed out;
+  `hello`'s own IP answered.
+- **Traefik, on the host's network and joined to none, routed every app**: `hello`, `node` and the
+  admin answered 200 on :443 under the testbed's certificate, and again after
+  `docker compose up -d --force-recreate traefik` gave it a new container. Its log stayed empty,
+  with no `port is missing` for itself under `traefik.enable=false`. An app has no router on :80:
+  404.
+- **The host listens where it should**: :22, :80, :443 and `git daemon`'s :9418, and on loopback
+  only otherwise. :8080 refused from the dev box, from the host's loopback, and from `hello` at its
+  gateway and at the host's address.
+- **What an app does reach on the host**, from `hello` at its gateway: a server on `0.0.0.0`
+  answered 200, one on `127.0.0.1` refused; sshd answered with its banner; `node` answered through
+  Traefik, `--cacert` verified.
+- **Docker took every network from the third pool**: `docker0` and each project's a `/24` of
+  `10.99.0.0/16`, none from the `172.17.0.0/12` and `192.168.0.0/16` pools listed before it.
+- **It does not prove**: the cloud metadata endpoint or the hosting firewall (level 4), an app with
+  a Postgres of its own, or a build's network (*podman-build*).
+
+### reboot — a box with apps on it, rebooted
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`, at `26f9f63`: `install`, then the testbed's
+hand configuration and the working tree's admin (*The testbed*). `hello` and `second`, each
+`testbed/hello-maven` with a `GREETING` of its own, were registered with `shepherd-cli create -f -`;
+their first builds took 1 min 46 s, the herokuish image's pull into podman's store included, and
+55 s. Then `systemctl reboot`. What Docker, Traefik and Jenkins did is research: new bullets in
+`R_processes`, `R_traefik`, `R_run_image` and `R_jenkins_image`.
+
+- **Every container came back by its restart policy**: Docker started all five 27 s after the
+  reboot command, as the boot's 15 s ended, with the same IDs. On :443, under the testbed's
+  certificate, `hello` answered at 30 s, `second` at 31 s and the admin at 34 s.
+- **Traefik routed them again with nothing reattached**, from the host's network, and logged
+  nothing after the boot.
+- **Not every address held**: each app kept its own on its own network, but `int_jenkins` and
+  `int_shepherd` swapped theirs on `admin.int`. Everything on the box reaches them by name.
+- **The build side came back**: the AppArmor profile was loaded at boot and `int_jenkins` ran
+  under it, podman's run directory empty on its tmpfs. A commit at 12:15:31 UTC, after the reboot,
+  started `hello`'s build #2 "by an SCM change" at 12:18:07, 35 s on the warm cache, and the page
+  then read `marker=rebooted`; `second`, with no commit, was not rebuilt.
+- **The admin answered**: `shepherd-cli stats` and `list`, and the web admin's sign-in.
+- **Found, then fixed**: Traefik logged `service "slug-hello" error: port is missing` at every
+  deploy, for the admin's short-lived slug container, which carries no Traefik label
+  (`R_traefik`). The admin now runs it under `traefik.enable=false`. The first try hid the app as
+  well: `docker commit` kept the label, `web`'s image carried it, and Traefik answered 404 for
+  `web` (`R_run_image`). The commit now turns it back on and `RealDockerTest` checks the image's
+  label; the next deploy left Traefik's log empty, and `web` answered.
+- **It does not prove**: a reboot during a build, or under `shutdown`'s quiet-down
+  (`safe-box-upgrade.md`); the doctor, which does not exist yet.

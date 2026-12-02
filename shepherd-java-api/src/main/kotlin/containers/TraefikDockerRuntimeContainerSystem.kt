@@ -137,9 +137,13 @@ public class TraefikDockerRuntimeContainerSystem(
         try {
             // A root tar keeps the files' owner, herokuishuser: `docker cp -a` into the container
             // would make every file root's, and /start then exits 8. Extracting only app/ keeps a
-            // crafted slug off /start and setuidgid.
-            exec(listOf("docker", "run", "-i", "--name", container, "--user", "root", runtimeImage, "tar", "-x", "-C", "/", "app"), slug)
-            exec("docker", "commit", "--change", """CMD ["/start","web"]""", container, "${id.dockerImageName}:latest")
+            // crafted slug off /start and setuidgid. traefik.enable=false: Traefik sees every container,
+            // and logged `port is missing` for this portless one at each deploy. An image keeps its
+            // container's labels, so the commit turns it back on for the app.
+            exec(listOf("docker", "run", "-i", "--name", container, "--user", "root", "--label", "traefik.enable=false",
+                runtimeImage, "tar", "-x", "-C", "/", "app"), slug)
+            exec("docker", "commit", "--change", """CMD ["/start","web"]""", "--change", "LABEL traefik.enable=true",
+                container, "${id.dockerImageName}:latest")
         } finally {
             DockerClient.rmForce(container)
         }

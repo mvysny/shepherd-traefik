@@ -110,6 +110,8 @@ class RealDockerTest {
         slug.inputStream().use { system.importSlug(sid, it) }
         expect(false) { DockerClient.containerExists("slug-${sid.id}") }
         expect("""["/start","web"]""") { exec("docker", "image", "inspect", "-f", "{{json .Config.Cmd}}", "shepherd/${sid.id}:latest").trim() }
+        // the slug container's traefik.enable=false would hide the app from Traefik
+        expect("true") { exec("docker", "image", "inspect", "-f", """{{index .Config.Labels "traefik.enable"}}""", "shepherd/${sid.id}:latest").trim() }
 
         system.restartProject(slugProject)
         expect(true) { system.isProjectRunning(sid) }

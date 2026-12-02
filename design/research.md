@@ -171,6 +171,17 @@ for consistency; a marker already says where a claim came from, so the prose doe
   `docker cp -a - CONTAINER:/` writes every file from that tar as 0:0. Piped into `tar -x` run
   as root in a container from the run image, the owners stay. **[verified 2026-12-01, Docker
   29.1.3, containerd image store]**
+- `docker commit` keeps the container's labels, those `docker run --label` gave it included, and a
+  container run from the image carries them: an image committed from a container run with
+  `traefik.enable=false` gave an app that Traefik did not route. `--change 'LABEL
+  traefik.enable=true'` on the commit replaced the value. **[verified 2026-12-02, Docker 29.1.3]**
+- A commit to a tag another image holds leaves that image dangling, and `docker rmi` of the tag
+  removes only the newest: a `hello-maven` app's first image outlived its rebuild and the
+  project's delete. **[verified 2026-12-02, Docker 29.1.3, containerd image store]**
+- Deleting a `hello-maven` app, its image, container and 34 MB build cache, freed 318 MB: the
+  image's layer is 221 MB unpacked, and containerd's content store keeps a 77 MB compressed blob
+  of it besides. `docker system df -v` called the image's unique size 472 MB, which overstates.
+  **[verified 2026-12-02, Docker 29.1.3, containerd image store]**
 
 ## R_cache_volume — The herokuish cache, and what the Heroku buildpacks keep in it
 
@@ -256,6 +267,9 @@ for consistency; a marker already says where a claim came from, so the prose doe
   prune, leaving a decoy directory holding only `_logs`. **[unverified]**
 - Nothing garbage-collects a cache volume: unlike a BuildKit mount cache it has no TTL and no GC
   policy, and grows until it is removed. **[unverified]**
+- After one cold build, under rootless podman: karibu-helloworld-application's cache held 1268 MB,
+  `testbed/hello-maven`'s 34 MB; the herokuish image took 1.06 GB of the same store. **[verified
+  2026-12-02]**
 
 ## R_build_cache — What a warm herokuish cache saves
 
@@ -704,6 +718,10 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
 - A cloud VPS answers on `169.254.169.254`, its metadata address, which every app container can
   then reach; the 2026-09-11 probe ran on a KVM VM with no metadata service, so it could not show
   this. **[unverified]**
+- Re-run with one network per app: from an app's container, another app's name did not resolve and
+  its IP timed out at 6 s, and so did the admin's on its own network; at its gateway, a host server
+  on `0.0.0.0` answered 200, one on `127.0.0.1` refused, and sshd answered with its banner.
+  **[verified 2026-12-02, Docker 29.1.3, Ubuntu 26.04]**
 - A container re-created from its definition loses the networks that `docker network connect`
   attached to it. **[unverified]**
 - "Docker and ufw use firewall rules in ways that make them incompatible with each other": traffic
@@ -731,6 +749,10 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
 - Enlarging `default-address-pools` in `/etc/docker/daemon.json` lifts the ceiling: `172.16.0.0/12`
   at size 24 is 4096 networks. **[unverified]**
 - The daemon reads the pools at start, so a change takes a daemon restart. **[unverified]**
+- With `default-address-pools` listing `172.17.0.0/12` at size 16, `192.168.0.0/16` at 20 and
+  `10.99.0.0/16` at 24, in that order, `docker0` and every network got a `/24` of `10.99.0.0/16`,
+  the last pool listed, and none came from the first two; why is not known. **[verified 2026-12-02,
+  Docker 29.1.3]**
 
 ## R_processes — Restart policies, and a Docker daemon restart under `live-restore`
 
@@ -744,6 +766,12 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   (`YY.MM.x`), not for major (`YY.MM`) daemon upgrades", and restores containers only if daemon
   options such as bridge IP addresses did not change
   ([live restore](https://docs.docker.com/engine/daemon/live-restore/)). **[docs, read 2026-12-01]**
+- At a reboot, Docker started every container under `restart: always` as the boot ended, all five
+  within the same second, each with the ID it had before and `RestartCount` still 0. **[verified
+  2026-12-02, Docker 29.1.3]**
+- A container's address can change at a reboot: of the two containers on one user-defined
+  network, each came back with the other's, while an app alone on its network kept its own.
+  **[verified 2026-12-02, Docker 29.1.3]**
 
 ## R_bind_mount — A bind-mounted file, and an edit that replaces it
 
@@ -771,6 +799,14 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   Traefik v3.8]**
 - Traefik's own container, on the host's network, drew the same error for itself. **[verified
   2026-12-01, Traefik v3.8]**
+- `traefik.enable=false` on its own container ended it, and so it did on a short-lived container
+  from `shepherd-runtime` that drew it otherwise at each deploy. **[verified 2026-12-02, Traefik
+  v3.8]**
+- With no `--api` flag nothing listens on :8080, the API's default port. **[verified 2026-12-02,
+  Traefik v3.8]**
+- Traefik as a Compose service on the host's network kept every route through
+  `docker compose up -d --force-recreate`, and through a reboot of the box, after which it routed
+  each app again as Docker restarted it and logged nothing. **[verified 2026-12-02, Traefik v3.8]**
 - **The Docker provider routes a container that carries no Traefik label**, under a rule made from
   its Compose service and project: Traefik's own container on `admin.int` got the router
   `traefik-installer@docker`, ``Host(`traefik-installer`)``, and `int_jenkins` labelled only
@@ -1080,6 +1116,15 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
 - Ubuntu 26.04's archive has no Jenkins: `apt-cache policy jenkins` shows no candidate. It comes
   from pkg.jenkins.io's own apt repository or as the `.war`. **[verified 2026-12-02, Ubuntu
   26.04]**
+- A freestyle job's shell step runs its script under `sh -xe` unless the script starts with `#!`,
+  so every line is traced into the build log, an `export` of a secret included; a script starting
+  `#!/bin/sh -e` traced only what it `set -x` for. **[verified 2026-12-02, `lts-jdk21`]**
+- Jenkins writes a job's `config.xml` 0644. **[verified 2026-12-02, `lts-jdk21`]**
+- Deleting a job through `doDelete` keeps its workspace on the built-in node: `workspace/<job>`,
+  the last checkout, stayed after the job was gone. **[verified 2026-12-02, `lts-jdk21`]**
+- A job's SCM poll resumed after a reboot of the box restarted Jenkins' container: a commit after
+  it started a build "by an SCM change" within the poll's 5 minutes. **[verified 2026-12-02,
+  `lts-jdk21`]**
 
 ## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
 

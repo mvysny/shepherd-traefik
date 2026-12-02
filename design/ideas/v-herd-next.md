@@ -59,7 +59,7 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the build step**, herokuish on rootless podman inside `int_jenkins`, picking the buildpack:
   written, and run under Jenkins on the testbed;
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
-  (`R_traefik`): written, and run on the testbed (`testbed-scenarios.md`);
+  (`R_traefik`): written, and run on the testbed (`testing.md` → *build-step-jenkins*);
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
 
