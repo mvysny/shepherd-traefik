@@ -107,7 +107,7 @@ mkdir_once() {  # PATH MODE [OWNER]
   install "${opts[@]}" "$1"
 }
 mkdir_once /var/opt/shepherd 0755
-mkdir_once /var/opt/shepherd/jenkins_home 0755 1000  # Jenkins runs as uid 1000
+mkdir_once /var/opt/shepherd/jenkins_home 0700 1000  # Jenkins runs as uid 1000; jobs hold build-time secrets
 mkdir_once /var/opt/shepherd/podman 0700 1000        # Jenkins' rootless podman store
 mkdir_once /var/opt/shepherd/tls-certificates 0700   # Traefik's acme.json holds the certificate's key
 mkdir_once /var/opt/shepherd/admin 0700              # descriptors with env vars, password hashes

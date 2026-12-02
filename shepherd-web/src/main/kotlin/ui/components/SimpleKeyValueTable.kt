@@ -54,9 +54,21 @@ open class SimpleKeyValueTable : KComposite() {
 
 fun (@VaadinDsl HasComponents).simpleKeyValueTable(block: (@VaadinDsl SimpleKeyValueTable).() -> Unit = {}) = init(SimpleKeyValueTable(), block)
 
-fun (@VaadinDsl HasComponents).shepherdStatsTable() {
-    val stats = Bootstrap.getClient().getStats()
-    simpleKeyValueTable {
+/**
+ * The box's stats: the project count, the memory quota, the host's memory and disk, and the builder's
+ * state. Empty until [refresh], which the owning route calls wherever it reloads its own content:
+ *
+ * ```
+ * override fun beforeEnter(event: BeforeEnterEvent) {
+ *     stats.refresh()
+ * }
+ * ```
+ */
+class ShepherdStatsTable : SimpleKeyValueTable() {
+    /** Fetches the stats anew and shows them in place of what the table showed. */
+    fun refresh() {
+        removeAll()
+        val stats = Bootstrap.getClient().getStats()
         addRow("Project Count", stats.projectCount.toString())
         addRow("Project Runtime Quota", stats.projectMemoryStats.projectRuntimeQuota.toString())
         addRow("Host OS: Memory", stats.hostMemoryStats.memory.toString())
@@ -78,6 +90,8 @@ fun (@VaadinDsl HasComponents).shepherdStatsTable() {
         })
     }
 }
+
+fun (@VaadinDsl HasComponents).shepherdStatsTable(block: (@VaadinDsl ShepherdStatsTable).() -> Unit = {}) = init(ShepherdStatsTable(), block)
 
 class ProjectQuickDetailsTable(project: Project? = null) : SimpleKeyValueTable() {
     init {

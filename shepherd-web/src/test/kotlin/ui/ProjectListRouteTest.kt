@@ -16,6 +16,7 @@ import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ProjectView
 import com.github.mvysny.shepherd.web.AbstractAppTest
 import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.ui.components.ShepherdStatsTable
 import com.vaadin.flow.component.UI
 import com.vaadin.flow.component.button.Button
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog
@@ -65,6 +66,8 @@ class ProjectListRouteTest : AbstractAppTest() {
             UI.getCurrent().page.reload()
             val grid = _get<Grid<ProjectView>>()
             grid.expectRows(3)
+            val stats = { _get<ShepherdStatsTable>().element.textRecursively }
+            expect(true, stats()) { stats().contains("Project Count3") }
             grid._clickRenderer(2, "trash")
             expect(true, _get<ConfirmDialog>()._getText()) { _get<ConfirmDialog>()._getText().contains("Delete project zz-doomed?") }
             _get<ConfirmDialog>()._fireConfirm()
@@ -72,6 +75,8 @@ class ProjectListRouteTest : AbstractAppTest() {
             expectNotifications("Project zz-doomed deleted successfully")
             expect(false) { Bootstrap.getClient().existsProject(doomed) }
             _get<Grid<ProjectView>>().expectRows(2)
+            // the stats as well as the grid: the route is reused, not rebuilt
+            expect(true, stats()) { stats().contains("Project Count2") }
         } finally {
             Bootstrap.getClient().deleteProject(doomed)
         }

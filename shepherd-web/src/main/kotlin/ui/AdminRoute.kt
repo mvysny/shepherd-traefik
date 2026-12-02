@@ -6,6 +6,7 @@ import com.github.mvysny.karibudsl.v10.onClick
 import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v10.verticalLayout
 import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.ui.components.ShepherdStatsTable
 import com.github.mvysny.shepherd.web.ui.components.shepherdStatsTable
 import com.vaadin.flow.component.html.Span
 import com.vaadin.flow.router.PageTitle
@@ -20,6 +21,7 @@ import jakarta.annotation.security.RolesAllowed
 @PageTitle("Admin")
 class AdminRoute : KComposite() {
     private lateinit var status: Span
+    private lateinit var stats: ShepherdStatsTable
 
     private val layout = ui {
         verticalLayout {
@@ -27,7 +29,7 @@ class AdminRoute : KComposite() {
 
             status = span("")
 
-            shepherdStatsTable()
+            stats = shepherdStatsTable()
 
             button("Shut Down") {
                 onClick {
@@ -43,6 +45,7 @@ class AdminRoute : KComposite() {
     }
 
     private fun refresh() {
+        stats.refresh()
         val builder = Bootstrap.getClient().builder
         if (builder.isShuttingDown()) {
             val building = builder.getCurrentlyBeingBuilt()

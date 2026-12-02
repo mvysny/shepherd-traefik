@@ -1122,6 +1122,9 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
 - Jenkins writes a job's `config.xml` 0644. **[verified 2026-12-02, `lts-jdk21`]**
 - Deleting a job through `doDelete` keeps its workspace on the built-in node: `workspace/<job>`,
   the last checkout, stayed after the job was gone. **[verified 2026-12-02, `lts-jdk21`]**
+- A POST to the job's `doWipeOutWorkspace` just before removed it, and nothing was left under
+  `workspace/`; on a job never built it answered with success too. **[verified 2026-12-02,
+  `lts-jdk21`]**
 - A job's SCM poll resumed after a reboot of the box restarted Jenkins' container: a commit after
   it started a build "by an SCM change" within the poll's 5 minutes. **[verified 2026-12-02,
   `lts-jdk21`]**

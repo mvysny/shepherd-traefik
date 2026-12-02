@@ -202,12 +202,17 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
     }
 
     /**
-     * Deletes Jenkins job for given project. Does nothing if the job doesn't exist - logs
-     * a warning log instead.
+     * Deletes Jenkins job for given project, and its workspace, the last checkout. Does nothing if
+     * the job doesn't exist - logs a warning log instead.
      *
      * All ongoing builds of the project are automatically canceled.
      *
      * The function returns only after all the builds are canceled and the project is deleted.
+     *
+     * ## Implementation notes
+     * The workspace is wiped first, while the job can still name it: Jenkins' delete keeps it
+     * (`R_jenkins_image`). A build caught checking out at that moment may write a few files back
+     * before the delete cancels it.
      */
     fun deleteJobIfExists(id: ProjectId) {
         if (!hasJob(id)) {
@@ -216,6 +221,7 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
         }
 
         log.info("Deleting Jenkins job ${id.jenkinsJobName}. This also cancels all ongoing builds of this project.")
+        post("job/${id.jenkinsJobName}/doWipeOutWorkspace")
         // deletes the job (=project in Jenkins terminology), canceling any ongoing builds of this job.
         post("job/${id.jenkinsJobName}/doDelete/api/json")
     }

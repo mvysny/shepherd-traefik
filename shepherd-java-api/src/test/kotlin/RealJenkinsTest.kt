@@ -123,6 +123,9 @@ class RealJenkinsTest {
             expect(listOf(ProjectView(fakeProject, build))) { client.getAllProjects("mavi@vaadin.com") }
             expect(listOf()) { client.getAllProjects("foo@bar.baz") }
 
+            val workspace = "/var/jenkins_home/workspace/${id.id}"
+            expect(0, "no $workspace") { jenkins.execInContainer("test", "-d", "$workspace/.git").exitCode }
+
             containers.buildCaches += id
             client.deleteProject(id)
             expect(listOf()) { client.getAllProjectIDs() }
@@ -130,6 +133,8 @@ class RealJenkinsTest {
             expect(setOf()) { containers.projects }
             expect(setOf()) { containers.buildCaches }
             expect(listOf()) { jenkinsClient.getJobsOverview() }
+            // Jenkins' own delete keeps the workspace, the last checkout
+            expect("") { jenkins.execInContainer("ls", "/var/jenkins_home/workspace").stdout.trim() }
             client.deleteProject(id) // deleting a deleted project does nothing
         }
 

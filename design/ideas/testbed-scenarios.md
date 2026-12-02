@@ -23,6 +23,9 @@ deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it
   label; Traefik's log shows no ACME order and no `port is missing`.
 - **The admin's login**: the seeded admin's random password (`D_admin_login`), and Google sign-in
   only on the real box, which alone has a certificate a browser trusts.
+- **`project-life`'s three fixes, at the next run**: `jenkins_home` 0700 with `nobody` unable to
+  read a job's `config.xml`; the web admin's delete leaving no `workspace/<id>`; the stats above
+  the list counting one project fewer after it.
 - **Postgres** (`postgres-support.md`), **a private repo** (`private-repo-credentials.md`),
   **build-failure mail** (`build-failure-notifications.md`), **the upgrade script and the doctor**
   (`safe-box-upgrade.md`), the doctor also after a reboot (`testing.md` → *reboot*): each note ends
@@ -32,12 +35,5 @@ deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it
 
 - **A rebuild's old image waits a week** for the prune: about 300 MB for a `hello-maven` app, more
   for a Vaadin one. The admin could remove it once the new container runs.
-- **Build-time values sit in plain text** in each job's `config.xml`, which Jenkins writes 0644
-  under the 0755 `jenkins_home` `install` makes, so every local user on the box reads them
-  (`testing.md` → *project-life*). `jenkins_home` at 0700 would hold them to Jenkins' uid and root.
-- **A deleted project's Jenkins workspace stays**: `workspace/<id>`, its last checkout with the
-  repo's `.env`, against `architecture.md`'s delete flow, under which a project registered later
-  starts with nothing of this one's. The admin could wipe it (`doWipeOutWorkspace`) before deleting
-  the job.
-- **The project list's stats go stale after a delete**, still counting the deleted project until a
-  reload: `ProjectListRoute` reloads its grid at every navigation, its stats only when it is built.
+- **Build-time values sit in plain text** in each job's `config.xml`, readable by Jenkins' uid and
+  root now that `install` makes `jenkins_home` 0700 (`testing.md` → *project-life*).

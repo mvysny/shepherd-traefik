@@ -25,6 +25,7 @@ import com.github.mvysny.shepherd.web.host
 import com.github.mvysny.shepherd.web.security.getCurrentUser
 import com.github.mvysny.shepherd.web.ui.components.FormDialog
 import com.github.mvysny.shepherd.web.ui.components.ProjectQuickDetailsTable
+import com.github.mvysny.shepherd.web.ui.components.ShepherdStatsTable
 import com.github.mvysny.shepherd.web.ui.components.confirmDialog
 import com.github.mvysny.shepherd.web.ui.components.iconButtonColumn
 import com.github.mvysny.shepherd.web.ui.components.shepherdStatsTable
@@ -50,13 +51,14 @@ import jakarta.annotation.security.PermitAll
 @PageTitle("Projects")
 @PermitAll
 class ProjectListRoute : KComposite(), BeforeEnterObserver {
+    private lateinit var stats: ShepherdStatsTable
     private lateinit var projectGrid: Grid<ProjectView>
 
     private val layout = ui {
         verticalLayout {
             setSizeFull()
 
-            shepherdStatsTable()
+            stats = shepherdStatsTable()
 
             horizontalLayout {
                 button("Create New Project") {
@@ -106,6 +108,7 @@ class ProjectListRoute : KComposite(), BeforeEnterObserver {
     // Loaded on every navigation, not once in the constructor: the router reuses this instance when
     // navigating to the list from the list itself, as deleteProject() does.
     override fun beforeEnter(event: BeforeEnterEvent) {
+        stats.refresh()
         val user = getCurrentUser()
         val ownerEmail = if (user.isAdmin) null else user.email
         projectGrid.setItems(Bootstrap.getClient().getAllProjects(ownerEmail))

@@ -456,12 +456,15 @@ What Jenkins did is research: new bullets in `R_jenkins_image`.
 - **The build-time canary stays out of the app**: after build #2, started by the web admin's edit,
   `docker save` of `shepherd/web`, 11 files, held no canary, nor did the app's environment or the
   build's log. It sits in `web.json`, 0600 root, and in the job's `config.xml`, which Jenkins
-  writes 0644 under a 0755 `jenkins_home`: `nobody` on the host read it.
+  writes 0644 under a 0755 `jenkins_home`: `nobody` on the host read it. `install` makes
+  `jenkins_home` 0700 since, not yet run on the testbed.
 - **The web admin's delete**, confirmed in its dialog, took about 3 s and reported "Project web
   deleted successfully"; it left no container, network, image, `cache-web` (its folder gone from
   podman's store), descriptor or Jenkins job. **Left behind**: the job's workspace,
   `workspace/web`, 364 KB, the last checkout with its `.env` (`R_jenkins_image`); and the stats
-  above the list, which counted 3 projects until a reload.
+  above the list, which counted 3 projects until a reload. Both fixed since: the delete wipes the
+  workspace first, which `RealJenkinsTest` checks, and the stats reload with the list, which its
+  Karibu test checks; neither yet run on the testbed.
 - **It does not prove**: a second user, who should see only their own projects; a delete during a
   build; custom domains.
 
