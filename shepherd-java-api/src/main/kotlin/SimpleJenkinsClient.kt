@@ -67,13 +67,8 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
 
     internal fun getJobXml(project: Project): String {
         val emailNotificationSendTo = project.emailNotificationSendTo.joinToString(" ")
-        val envVars = mutableListOf(
-            "export BUILD_MEMORY=${project.build.resources.memoryMb}m",
-            "export BUILD_CPUS=${project.build.resources.cpu}"
-        )
-        project.build.buildEnv.forEach { (name, value) ->
-            envVars.add("export BUILD_ENV_$name=${value.shellQuoted()}")
-        }
+        val command = project.build.buildEnv.map { (name, value) -> "export BUILD_ENV_$name=${value.shellQuoted()}" } +
+                "$shepherdHome/shepherd-build ${project.id.id}"
         val credentials = if (project.gitRepo.credentialsID == null) {
             ""
         } else {
@@ -126,8 +121,7 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.Shell>
-      <command>${envVars.joinToString("\n").escapeXml()}
-${shepherdHome}/shepherd-build ${project.id.id.escapeXml()}</command>
+      <command>${command.joinToString("\n").escapeXml()}</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>
   </builders>
@@ -325,8 +319,6 @@ ${shepherdHome}/shepherd-build ${project.id.id.escapeXml()}</command>
          */
         fun needsProjectRebuild(newProject: Project, oldProject: Project): Boolean =
             newProject.build.buildEnv != oldProject.build.buildEnv ||
-                    // also this: if e.g. build memory increases from 1024 to 2048, we want a full rebuild: the old project might have failed to build because there was not enough memory
-                    newProject.build.resources.memoryMb != oldProject.build.resources.memoryMb ||
                     newProject.gitRepo != oldProject.gitRepo ||
                     // if the project fails to build, new owner needs to know.
                     newProject.owner != oldProject.owner

@@ -14,6 +14,7 @@ import com.github.mvysny.karibudsl.v10.h3
 import com.github.mvysny.karibudsl.v10.init
 import com.github.mvysny.karibudsl.v10.integerField
 import com.github.mvysny.karibudsl.v10.onClick
+import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v10.textField
 import com.github.mvysny.karibudsl.v10.trimmingConverter
 import com.github.mvysny.karibudsl.v10.verticalLayout
@@ -156,18 +157,8 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         h3("Build") {
             colspan = 2
         }
-        integerField("How much memory the build needs, in MB. 3072MB is a good default: a Vaadin build runs Node. If the build log says the build ran out of memory, increase this value.") {
-            setId("buildResourcesMemoryMb")
-            bind(binder)
-                .withValidator(SerializablePredicate { it == null || it <= config.maxProjectBuildResources.memoryMb }, "Can not be larger than ${config.maxProjectBuildResources.memoryMb}")
-                .bind(MutableProject::buildResourcesMemoryMb)
-        }
-        bigDecimalField("Max CPU cores to use. 1 means 1 CPU core to be used. 2.0 is a good default.") {
-            setId("buildResourcesCpu")
-            isEnabled = isAdmin
-            bind(binder)
-                .withValidator(SerializablePredicate { it == null || it <= config.maxProjectBuildResources.cpu.toBigDecimal() }, "Can not be larger than ${config.maxProjectBuildResources.cpu}")
-                .bind(MutableProject::buildResourcesCpu)
+        span("Every build gets ${config.buildResources}, the same for every project.") {
+            colspan = 2
         }
         namedVarSetField("Optional build-time environment variables, for what the repo must not commit, such as the Vaadin licence key VAADIN_OFFLINE_KEY. The buildpack sees them during the build; the app's image never holds them. Settings the repo can commit belong in its own .env file.") {
             setId("buildEnv")

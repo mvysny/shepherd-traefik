@@ -16,9 +16,9 @@ class ConfigTest {
                 "memoryMb": 512,
                 "cpu": 1
         },
-        "maxProjectBuildResources": {
-                "memoryMb": 2500,
-                "cpu": 2
+        "buildResources": {
+                "memoryMb": 4096,
+                "cpu": 4
         },
         "jenkins": {
           "url": "http://localhost:8080/jenkins",
@@ -26,9 +26,9 @@ class ConfigTest {
         }
 }
 """)
-        expect(JenkinsConfig("http://localhost:8080/jenkins", "jenkins-admin")) {
-            Config.load(temp.toPath()).jenkins
-        }
+        val config = Config.load(temp.toPath())
+        expect(JenkinsConfig("http://localhost:8080/jenkins", "jenkins-admin")) { config.jenkins }
+        expect(Resources(4096, 4f)) { config.buildResources }
         temp.delete()
     }
 
@@ -38,7 +38,7 @@ class ConfigTest {
         temp.writeText("""{
         "memoryQuotaMb": 14102, "concurrentJenkinsBuilders": 1,
         "maxProjectRuntimeResources": { "memoryMb": 512, "cpu": 1 },
-        "maxProjectBuildResources": { "memoryMb": 3072, "cpu": 2 },
+        "buildResources": { "memoryMb": 4096, "cpu": 4 },
         "jenkins": { "url": "http://jenkins:8080", "username": "admin", "password": "admin" }
 }
 """)

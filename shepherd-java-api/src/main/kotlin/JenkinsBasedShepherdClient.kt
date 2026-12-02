@@ -192,18 +192,12 @@ public fun ShepherdClient.validate(updatedOrCreatedProject: Project) {
     // other values like ProjectID, resource values being 0 or greater, git URL being a valid git URL are
     // validated in their respective data classes.
 
-    // 1. check the max runtime+build memory+cpu usage
+    // 1. check the max runtime memory+cpu usage; every build gets Config.buildResources
     require(updatedOrCreatedProject.runtime.resources.memoryMb <= config.maxProjectRuntimeResources.memoryMb) {
         "A project can ask for max ${config.maxProjectRuntimeResources.memoryMb} Mb of runtime memory but it asked for ${updatedOrCreatedProject.runtime.resources.memoryMb} Mb"
     }
     require(updatedOrCreatedProject.runtime.resources.cpu <= config.maxProjectRuntimeResources.cpu) {
         "A project can ask for max ${config.maxProjectRuntimeResources.cpu} runtime CPUs but it asked for ${updatedOrCreatedProject.runtime.resources.cpu} CPUs"
-    }
-    require(updatedOrCreatedProject.build.resources.memoryMb <= config.maxProjectBuildResources.memoryMb) {
-        "A project can ask for max ${config.maxProjectBuildResources.memoryMb} Mb of build memory but it asked for ${updatedOrCreatedProject.build.resources.memoryMb} Mb"
-    }
-    require(updatedOrCreatedProject.build.resources.cpu <= config.maxProjectBuildResources.cpu) {
-        "A project can ask for max ${config.maxProjectBuildResources.cpu} runtime CPUs but it asked for ${updatedOrCreatedProject.build.resources.cpu} CPUs"
     }
 
     // 2. Check memory quota

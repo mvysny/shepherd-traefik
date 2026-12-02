@@ -15,7 +15,9 @@ import kotlin.io.path.inputStream
  * @property concurrentJenkinsBuilders how many builds Jenkins runs at once: its executors, which
  * `installer/jenkins/casc.yaml` sets. Nothing reads them off Jenkins, so the two must agree by hand.
  * @property maxProjectRuntimeResources how much memory+cpu a project can ask for its runtime.
- * @property maxProjectBuildResources how much memory+cpu a project can ask for its build.
+ * @property buildResources the memory and CPUs of every build, the same for every project: a project
+ * can't ask for more or less. `shepherd-build` reads it at each build's start, through `shepherd-cli
+ * build-resources`, so an edit takes effect at the next build.
  * @property jenkins where Jenkins is and whom the admin signs in as; the password is
  * [LocalFS.jenkinsPasswordFile].
  * @property hostDNS where Shepherd is running: apps are published at `https://PROJECTID.hostDNS`.
@@ -28,7 +30,7 @@ public data class Config(
     val memoryQuotaMb: Int,
     val concurrentJenkinsBuilders: Int,
     val maxProjectRuntimeResources: Resources,
-    val maxProjectBuildResources: Resources,
+    val buildResources: Resources,
     val jenkins: JenkinsConfig = JenkinsConfig(),
     val hostDNS: String = "v-herd.app",
     val googleSSOClientId: String? = null,

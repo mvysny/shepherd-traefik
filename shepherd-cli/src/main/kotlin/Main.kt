@@ -1,4 +1,5 @@
 import com.github.mvysny.shepherd.api.Build
+import com.github.mvysny.shepherd.api.Config
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ShepherdClient
@@ -141,7 +142,23 @@ enum class Command(val argName: String) {
             println("Jenkins:")
             println("   Building: ${client.builder.getCurrentlyBeingBuilt()}; Queue: ${client.builder.getQueue()}")
             println("   Max concurrent build jobs: ${stats.concurrentJenkinsBuilders}")
+            println("   Every build's cap: ${stats.buildResources}")
             println("   Is shutting down: ${client.builder.isShuttingDown()}")
+        }
+    },
+
+    /**
+     * The `build-resources` command: every build's memory in MB and its CPUs, [Config.buildResources],
+     * on one line for `shepherd-build` to read:
+     *
+     * ```
+     * 4096 4.0
+     * ```
+     */
+    BuildResources("build-resources") {
+        override fun run(args: Args, client: ShepherdClient) {
+            val resources = client.getConfig().buildResources
+            println("${resources.memoryMb} ${resources.cpu}")
         }
     },
 

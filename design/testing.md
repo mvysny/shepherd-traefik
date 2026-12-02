@@ -72,7 +72,7 @@ trimmed.
   header says what it is, `hello.Main` what its page tells a check. The owner's Vaadin apps stay
   the realistic run.
 - **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `README.md` asks of a Shepherd box, and a
-  test VM gets no less (the owner, 2026-12-01): one 3 GB build beside Jenkins, Traefik, the admin
+  test VM gets no less (the owner, 2026-12-01): one 4 GB build beside Jenkins, Traefik, the admin
   and a handful of apps. `TESTBED_*` sizes the VM at `create`; `reset` keeps the size the snapshot
   was taken with, so another size is `destroy` and `create`.
 
@@ -224,3 +224,33 @@ Traefik and Compose did is research: new bullets in `R_jenkins_image`, `R_traefi
 - **It does not prove**: Traefik's own layout on the host's network, routing or TLS to an app, the
   build timeout firing, a private repo, the weekly rebuild of the image, or a plugin whose newest
   version needs a newer core than the image's (`safe-box-upgrade.md`).
+
+### nested-podman — a build on rootless podman inside `shepherd-jenkins`, without the socket
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`, after `install`: the spike of
+`ideas/podman-in-jenkins.md`. An image `FROM shepherd-jenkins` added podman, `uidmap`, `passt` and a
+subuid range for `jenkins`, and ran by hand as `int_jenkins` on `admin.int`, with Compose's mounts
+but neither the socket nor the host's `docker`; a stand-in `int_shepherd` (the JDK's `jwebserver`)
+answered on 8080 beside it. The herokuish image went into podman's store by `docker save`, with no
+second pull. Each probe ran `podman` as `jenkins` through `docker exec`. What Docker, AppArmor and
+podman did is research: `R_nested_podman`.
+
+- **It runs, under four relaxations of `int_jenkins`** and none of `--privileged` or an added
+  capability: `seccomp=unconfined`; a host AppArmor profile with `userns,`; `systempaths=unconfined`;
+  `/dev/net/tun`. Inside the image, `newuidmap` and `newgidmap` carry file capabilities instead of
+  setuid. Dropping seccomp's, the system paths' or the device failed the run, and so did
+  `docker-default` in the profile's place. AppArmor `unconfined` in its place worked after a
+  reboot of the VM, Ubuntu's own `podman` and `crun` profiles attaching inside the container, but
+  on the first boot a podman process missed them.
+- **The whole build ran**: `hello-maven` built by herokuish on nested podman in 50 s cold and 21 s
+  warm; the slug left on stdout as a tar made inside the build container, and Docker on the host
+  unpacked its `app/` onto `shepherd-runtime`, committed it in 9 s, and the app answered
+  `marker=dotenv`.
+- **The build's cap is gone**: `--memory` and `--cpus` were silently ignored. A cap on
+  `int_jenkins` as a whole held, and its OOM kill took the allocation, not Jenkins.
+- **The build reaches `admin.int`**: the stand-in admin by name and address, and Jenkins' own 8080
+  until pasta's guest mapping was turned off; a build on the default bridge, as today, reached none.
+- **It does not prove**: a run under a Jenkins job, a Gradle or Vaadin build, the OOM kill order
+  under `--oom-score-adj` with Jenkins competing, an AppArmor or seccomp profile narrower than
+  unconfined, the admin's side of the slug's handoff, or `install` and `uninstall` laying the
+  AppArmor profile down and taking it away.

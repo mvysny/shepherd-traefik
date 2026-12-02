@@ -64,6 +64,7 @@ fun (@VaadinDsl HasComponents).shepherdStatsTable() {
         addRow("Host OS: Disk Space", stats.diskUsage.toString())
         addRow("Backend System", Bootstrap.getClient().description)
         addRow("Builder: Max # of concurrent builds", stats.concurrentJenkinsBuilders.toString())
+        addRow("Builder: Every build's cap", stats.buildResources.toString())
         val builder = Bootstrap.getClient().builder
         addRow("Builder: Stats", buildString {
             val shuttingDown = builder.isShuttingDown()
@@ -95,7 +96,6 @@ class ProjectQuickDetailsTable(project: Project? = null) : SimpleKeyValueTable()
         addRow("Git", "${project.gitRepo.url} (${project.gitRepo.branch})")
         addRow("Owner", project.owner.toString())
         addRow("Runtime Max Resources", project.runtime.resources.toString())
-        addRow("Build Max Resources", project.build.resources.toString())
         addRow("Services", project.additionalServices.joinToString { it.type.toString() })
         row("Published At") { publishedURLsAsVerticalLayout(project) }
     }

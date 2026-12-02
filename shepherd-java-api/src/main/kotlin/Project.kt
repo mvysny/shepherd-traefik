@@ -85,8 +85,6 @@ public data class Resources(
     public companion object {
         @JvmStatic
         public val defaultRuntimeResources: Resources = Resources(memoryMb = 256, cpu = 1f)
-        @JvmStatic
-        public val defaultBuildResources: Resources = Resources(memoryMb = 3072, cpu = 2f)
     }
 
     override fun toString(): String = "Memory: $memoryMb MB; CPU: $cpu cores"
@@ -94,9 +92,8 @@ public data class Resources(
 
 /**
  * How the project builds: `installer/shepherd-build` runs a buildpack over its checkout
- * (`D_buildpack` in `design/decisions.md`).
- * @property resources the build container's caps, exported to `shepherd-build` as `BUILD_MEMORY` and
- * `BUILD_CPUS`.
+ * (`D_buildpack` in `design/decisions.md`), capped at [Config.buildResources], the same for every
+ * project.
  * @property buildEnv build-time config vars for what a repo must not commit, such as
  * `VAADIN_OFFLINE_KEY`; what it can commit goes in its own `.env`. Each reaches the buildpack as
  * `BUILD_ENV_<name>` in the Jenkins job, then a file in herokuish's env dir, and lands in no image.
@@ -104,7 +101,6 @@ public data class Resources(
  */
 @Serializable
 public data class BuildSpec @JvmOverloads constructor(
-    val resources: Resources,
     val buildEnv: Map<String, String> = mapOf()
 ) {
     init {
@@ -202,7 +198,7 @@ public data class Project(
     val gitRepo: GitRepo,
     val owner: ProjectOwner,
     val runtime: ProjectRuntime,
-    val build: BuildSpec,
+    val build: BuildSpec = BuildSpec(),
     val publication: Publication = Publication(),
     val additionalServices: Set<Service> = setOf(),
     var additionalAdmins: Set<String>? = null,

@@ -199,9 +199,9 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
     "memoryMb": 512,
     "cpu": 1
   },
-  "maxProjectBuildResources": {
-    "memoryMb": 3072,
-    "cpu": 2
+  "buildResources": {
+    "memoryMb": 4096,
+    "cpu": 4
   },
   "jenkins": {
     "url": "http://jenkins:8080",
@@ -214,13 +214,16 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
 ```
 
 The `memoryQuotaMb` is the memory available both for project runtime and for project builds.
-Every project's runtime memory + the build memory is guaranteed by Shepherd; if a project would be created
+Every project's runtime memory + one build's `buildResources` memory is guaranteed by Shepherd; if a project would be created
 that overflows this quota, the project creation is prohibited. Calculate the quota value
 as follows: take the total host machine memory, subtract memory for Jenkins (a 256mb heap, about 500mb
 in all), for Traefik and the Web Admin, and finally subtract memory for OS usage (say 200mb).
 
 Additional configuration options:
 
+* `buildResources`: every build's memory and CPUs, the same for every project; a project can't ask for
+  more or less. Each build reads it afresh, so an edit applies at the next build. A box with fewer CPUs
+  than `cpu` gives a build all of its own.
 * `hostDNS`: where Shepherd is running; apps are published at `https://PROJECTID.hostDNS`.
 * `googleSSOClientId` (Shepherd-Web only): enable Google SSO login and use this client ID. See [vaadin-google-oauth](https://mvysny.github.io/vaadin-google-oauth/) for more details.
 * `ssoOnlyAllowEmailsEndingWith` (Shepherd-Web only): if not null, only e-mails ending with this string are allowed. Example: `@vaadin.com`. If null or empty, all e-mails are allowed.
@@ -278,12 +281,6 @@ The CLI sees the container's files, not the host's: hand it a descriptor on stdi
       "memoryMb": 256,
       "cpu": 1.0
     }
-  },
-  "build": {
-    "resources": {
-      "memoryMb": 3072,
-      "cpu": 2.0
-    }
   }
 }
 ```
@@ -315,10 +312,6 @@ A more complex example:
     }
   },
   "build": {
-    "resources": {
-      "memoryMb": 3072,
-      "cpu": 2.0
-    },
     "buildEnv": {
       "VAADIN_OFFLINE_KEY": "q3984askdjalkd9823"
     }

@@ -38,7 +38,7 @@ public interface ShepherdClient : Closeable {
      *
      * Fails if the project json config file already exists. Blocks until the project is created.
      * @throws IllegalArgumentException if the updated project memory or CPU requirements would overflow the
-     * available memory or configured max values (see [getConfig] and [Config.maxProjectRuntimeResources]/[Config.maxProjectBuildResources]).
+     * available memory or configured max values (see [getConfig] and [Config.maxProjectRuntimeResources]).
      */
     public fun createProject(project: Project)
 
@@ -60,7 +60,7 @@ public interface ShepherdClient : Closeable {
      * Blocks until the update is fully completed.
      * @param project the new project information.
      * @throws IllegalArgumentException if the updated project memory or CPU requirements would overflow the
-     * available memory or configured max values (see [getConfig] and [Config.maxProjectRuntimeResources]/[Config.maxProjectBuildResources]).
+     * available memory or configured max values (see [getConfig] and [Config.maxProjectRuntimeResources]).
      * @throws NoSuchProjectException if the project doesn't exist.
      */
     public fun updateProject(project: Project)
@@ -290,6 +290,7 @@ public data class Build(
 /**
  * Runtime statistics, both of Shepherd and of the host machine.
  * @property concurrentJenkinsBuilders [Config.concurrentJenkinsBuilders]
+ * @property buildResources [Config.buildResources]
  * @property projectCount number of projects registered to Shepherd
  * @property projectMemoryStats the project quota
  * @property hostMemoryStats the memory stats of the host machine
@@ -299,6 +300,7 @@ public data class Build(
  */
 public data class Stats(
     val concurrentJenkinsBuilders: Int,
+    val buildResources: Resources,
     val projectCount: Int,
     val projectMemoryStats: ProjectMemoryStats,
     val hostMemoryStats: HostMemoryUsageStats,
@@ -316,6 +318,7 @@ public data class Stats(
             val buildQueue = builder.getQueue()
             return Stats(
                 config.concurrentJenkinsBuilders,
+                config.buildResources,
                 projects.size,
                 projectQuota,
                 HostMemoryUsageStats.getHostStats(),
@@ -328,11 +331,13 @@ public data class Stats(
 }
 
 /**
- * The project quotas. Every project specifies how much memory it needs for building and for runtime;
- * Shepherd must make sure that this doesn't exceed the memory available on the host machine.
+ * The project quotas. Every project specifies how much memory it needs at runtime, and every build
+ * gets [Config.buildResources]; Shepherd must make sure that this doesn't exceed the memory available
+ * on the host machine.
  * @property projectRuntimeQuota project runtime memory: sum of project runtime [Resources.memoryMb] vs how much memory is available for the project runtime.
- * @property totalQuota memory available both for project runtime and for project builds.
- * Calculated as a sum of all project runtime memory usage + top x build memory usage, where x is [Config.concurrentJenkinsBuilders].
+ * @property totalQuota memory available both for project runtime and for project builds: the sum of
+ * every project's runtime memory, plus [Config.buildResources] for each build that can run at once,
+ * [Config.concurrentJenkinsBuilders] but never more than there are projects.
  * [MemoryUsageStats.limitMb] equals to [Config.memoryQuotaMb]
  */
 public data class ProjectMemoryStats(
@@ -342,11 +347,8 @@ public data class ProjectMemoryStats(
     public companion object {
         public fun calculateQuota(config: Config, projects: List<Project>): ProjectMemoryStats {
             val projectRuntimeMemoryMb = projects.sumOf { it.runtime.resources.memoryMb }
-            val mostBuildMemIntensiveProjects = projects
-                .sortedBy { it.build.resources.memoryMb }
-                .takeLast(config.concurrentJenkinsBuilders)
-            val projectBuildMemoryUsageMb =
-                mostBuildMemIntensiveProjects.sumOf { it.build.resources.memoryMb }
+            val concurrentBuilds = minOf(projects.size, config.concurrentJenkinsBuilders)
+            val projectBuildMemoryUsageMb = concurrentBuilds * config.buildResources.memoryMb
             val totalUsageMb = projectRuntimeMemoryMb + projectBuildMemoryUsageMb
             val totalQuota = config.memoryQuotaMb
             val totalRuntimeQuota = totalQuota - projectBuildMemoryUsageMb

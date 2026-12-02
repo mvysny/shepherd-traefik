@@ -25,9 +25,10 @@
 #
 # ENVIRONMENT
 #   TESTBED_NAME       the VM's libvirt name. Default shepherd2-tb.
-#   TESTBED_CPUS       vCPUs. Default 4: a build is capped at 2, and apps run beside it.
+#   TESTBED_CPUS       vCPUs. Default 4, which is also a build's cap, so a build may take the whole
+#                      VM.
 #   TESTBED_MEMORY_MB  RAM. Default 8192, the least README.md asks of a Shepherd box: one build's
-#                      3 GB beside Jenkins, Traefik, the admin and a handful of apps.
+#                      4 GB beside Jenkins, Traefik, the admin and a handful of apps.
 #   TESTBED_DISK_GB    the disk's virtual size. Default 40; it is a qcow2 overlay on the image, so the
 #                      host pays only for what the VM writes.
 #   TESTBED_SSH_KEY    the public key the VM's `ubuntu` user accepts. Default ~/.ssh/id_ed25519.pub.

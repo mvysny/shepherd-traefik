@@ -52,9 +52,7 @@ class SimpleJenkinsClientTest {
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.Shell>
-      <command>export BUILD_MEMORY=3072m
-export BUILD_CPUS=2.0
-/opt/shepherd-traefik/installer/shepherd-build vaadin-boot-example-gradle</command>
+      <command>/opt/shepherd-traefik/installer/shepherd-build vaadin-boot-example-gradle</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>
   </builders>
@@ -127,9 +125,7 @@ export BUILD_CPUS=2.0
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.Shell>
-      <command>export BUILD_MEMORY=3072m
-export BUILD_CPUS=2.0
-export BUILD_ENV_VAADIN_OFFLINE_KEY=&apos;q3984askdjalkd9823&apos;
+      <command>export BUILD_ENV_VAADIN_OFFLINE_KEY=&apos;q3984askdjalkd9823&apos;
 export BUILD_ENV_GREETING=&apos;it&apos;\&apos;&apos;s ok&apos;
 /opt/shepherd-traefik/installer/shepherd-build jdbi-orm-vaadin-crud-demo</command>
       <configuredLocalRules/>
@@ -160,7 +156,6 @@ export BUILD_ENV_GREETING=&apos;it&apos;\&apos;&apos;s ok&apos;
         expect(false) { SimpleJenkinsClient.needsProjectRebuild(fakeProject, fakeProject) }
         expect(false) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(description = "new"), fakeProject) }
         expect(false) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(runtime = ProjectRuntime(Resources(512, 1f))), fakeProject) }
-        expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(build = BuildSpec(Resources(2048, 2f))), fakeProject) }
         expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(build = fakeProject.build.copy(buildEnv = mapOf("A" to "b"))), fakeProject) }
         expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(gitRepo = fakeProject.gitRepo.copy(branch = "main")), fakeProject) }
         expect(true) { SimpleJenkinsClient.needsProjectRebuild(fakeProject.copy(owner = ProjectOwner("Foo", "foo@bar.baz")), fakeProject) }

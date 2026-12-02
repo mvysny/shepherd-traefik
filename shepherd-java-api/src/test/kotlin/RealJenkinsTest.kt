@@ -165,7 +165,7 @@ class RealJenkinsTest {
             expect(false) { id in client.builder.getQueue() }
 
             // a build change rebuilds
-            client.updateProject(moreMemory.copy(build = BuildSpec(Resources(2048, 2f))))
+            client.updateProject(moreMemory.copy(build = BuildSpec(mapOf("GREETING" to "hi"))))
             expect(true) { id in client.builder.getQueue() }
         }
 

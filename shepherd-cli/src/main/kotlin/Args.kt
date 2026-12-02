@@ -35,7 +35,7 @@ data class Args(
             val createSubcommand = CreateSubcommand()
             val updateSubcommand = UpdateSubcommand()
             val buildLogSubcommand = BuildLogSubcommand()
-            parser.subcommands(ListProjectSubcommand(), ShowProjectSubcommand(), LogsSubcommand(), createSubcommand, deleteSubcommand, MetricsSubcommand(), updateSubcommand, BuildsSubcommand(), buildLogSubcommand, StatsSubcommand(), RestartSubcommand(), ShutDownSubcommand())
+            parser.subcommands(ListProjectSubcommand(), ShowProjectSubcommand(), LogsSubcommand(), createSubcommand, deleteSubcommand, MetricsSubcommand(), updateSubcommand, BuildsSubcommand(), buildLogSubcommand, StatsSubcommand(), BuildResourcesSubcommand(), RestartSubcommand(), ShutDownSubcommand())
             val parserResult = parser.parse(args)
             val commandName = parserResult.commandName.takeUnless { it == parser.programName }
             val cmd = Command.entries.firstOrNull { it.argName == commandName }
@@ -86,6 +86,9 @@ class BuildLogSubcommand: Subcommand(Command.BuildLog.argName, "Prints the build
     override fun execute() {}
 }
 class StatsSubcommand: Subcommand(Command.Stats.argName, "Prints Shepherd runtime statistics.") {
+    override fun execute() {}
+}
+class BuildResourcesSubcommand: Subcommand(Command.BuildResources.argName, "Prints every build's memory in MB and its CPUs, on one line, for shepherd-build.") {
     override fun execute() {}
 }
 class RestartSubcommand: Subcommand(Command.Restart.argName, "Restarts containers of given project.") {

@@ -100,13 +100,6 @@ data class MutableProject(
     @field:NotNull
     var envVars: Set<NamedVar>,
     @field:NotNull
-    @field:Min(64)
-//    @field:Max(3096)  // defined in Config.maxProjectBuildResources
-    var buildResourcesMemoryMb: Int,
-    @field:NotNull
-    @field:DecimalMin("0.1")
-    var buildResourcesCpu: BigDecimal,
-    @field:NotNull
     var buildEnv: Set<NamedVar>,
 
     var publishOnMainDomain: Boolean,
@@ -131,8 +124,6 @@ data class MutableProject(
             runtimeMemoryMb = Resources.defaultRuntimeResources.memoryMb,
             runtimeCpu = Resources.defaultRuntimeResources.cpu.toBigDecimal(),
             envVars = setOf(),
-            buildResourcesMemoryMb = Resources.defaultBuildResources.memoryMb,
-            buildResourcesCpu = Resources.defaultBuildResources.cpu.toBigDecimal(),
             buildEnv = setOf(),
             publishOnMainDomain = true,
             publishAdditionalDomainsHttps = true,
@@ -178,10 +169,7 @@ data class MutableProject(
                     runtimeMemoryMb,
                     runtimeCpu.toFloat()
                 ), envVars = envVars.associate { it.name to it.value }),
-            build = BuildSpec(
-                Resources(buildResourcesMemoryMb, buildResourcesCpu.toFloat()),
-                buildEnv.associate { it.name to it.value }
-            ),
+            build = BuildSpec(buildEnv.associate { it.name to it.value }),
             publication = Publication(
                 publishOnMainDomain = publishOnMainDomain,
                 https = publishAdditionalDomainsHttps,
@@ -219,8 +207,6 @@ fun Project.toMutable(): MutableProject = MutableProject(
     runtimeMemoryMb = runtime.resources.memoryMb,
     runtimeCpu = runtime.resources.cpu.toBigDecimal(),
     envVars = runtime.envVars.map { NamedVar(it.key, it.value) } .toSet(),
-    buildResourcesMemoryMb = build.resources.memoryMb,
-    buildResourcesCpu = build.resources.cpu.toBigDecimal(),
     buildEnv = build.buildEnv.map { NamedVar(it.key, it.value) } .toSet(),
     publishOnMainDomain = publication.publishOnMainDomain,
     publishAdditionalDomainsHttps = publication.https,

@@ -82,7 +82,8 @@ PaaS makes it a click.
 ## D_buildpack — Why are apps built by a buildpack from a `Procfile`, never from their own `Dockerfile`?
 
 Every app is built by a buildpack (the owner, 2026-11-19), run by herokuish and by nothing else
-(the owner, 2026-12-01), in a container the build step starts and gives 3 GB of memory. The repo
+(the owner, 2026-12-01), in a container the build step starts and gives the box's one build cap
+(`D_quota`). The repo
 supplies its source, a `Procfile`, usually a `system.properties`, and in a `.env` whatever settings
 its buildpack reads, such as `MAVEN_CUSTOM_GOALS`; the admin has no field for them. **A Gradle app
 builds for production through a `stage` task** (the owner, 2026-12-01): grouped, depending on
@@ -194,9 +195,9 @@ installDist -Pvaadin.productionMode` in `.env`, karibu's recipe until 2026-12-01
 it, CNB fails it. **Building from a `Dockerfile` is a dropped feature**, and build args go with it: a
 buildpack sees the project's config vars at build time instead. **The build step carries a
 detection of its own**: two build files and two pinned versions are ours to keep current, and a
-repo that builds with neither Maven nor Gradle has to name its buildpack. **A build takes 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
-passed at 3 GB (`R_vaadin_builds`, `R_memory_cap`), and the box reserves it once, for its one
-build (`D_quota`). **Images are bigger**: each app carries its own JDK, 211 MB under
+repo that builds with neither Maven nor Gradle has to name its buildpack. **A build needs 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
+passed at 3 GB (`R_vaadin_builds`, `R_memory_cap`); every build gets the box's one cap, 4 GB by
+default, which the box reserves once, for its one build (`D_quota`). **Images are bigger**: each app carries its own JDK, 211 MB under
 herokuish (`R_herokuish`). **The runtime image is ours to build**: `shepherd-runtime` holds
 herokuish's binary, which must be the build's own version, so a bump of the herokuish pin rebuilds
 it, and an app moves onto a new runtime image only at its next build. **Isolation is paid in disk**: a cache volume per project, which nothing collects,
@@ -624,15 +625,21 @@ configured without it.
 
 ## D_quota — Why does the admin enforce the memory quota, and nothing enforce it on the operator?
 
-Each project claims a runtime memory limit and a build one, and Docker enforces each on its own
-container: `docker run -m` for the app, and for the build once it runs under `docker run`
-(`D_buildpack`). A limit is a ceiling, not a reservation, so the box's memory is shared on promise,
-and nothing in Docker sums the promises or refuses the one that doesn't fit.
+Each project claims a runtime memory limit, every build gets the box's one build cap, and Docker
+enforces each on its own container: `docker run -m` for the app, and for the build under its
+`docker run` (`D_buildpack`). A limit is a ceiling, not a reservation, so the box's memory is shared
+on promise, and nothing in Docker sums the promises or refuses the one that doesn't fit.
 
 - **`ShepherdClient.validate()` refuses any create or update that would take the box over
-  `memoryQuotaMb`**: every project's runtime memory plus the largest build memory, since Jenkins
-  runs one build at a time (the `concurrentJenkinsBuilders` largest, and that is 1). It also holds
-  each project under `maxProjectRuntimeResources` and `maxProjectBuildResources`.
+  `memoryQuotaMb`**: every project's runtime memory plus the build cap once, since Jenkins runs one
+  build at a time (`concurrentJenkinsBuilders` of them, and that is 1). It also holds each project
+  under `maxProjectRuntimeResources`.
+- **One build cap for every project** (the owner, 2026-12-02): `buildResources` in `config.json`,
+  4 GB and 4 CPUs as `install` writes it; a project can't ask for more or less. "That's also how
+  Heroku used to work: unconfigurable caps for projects I think". `shepherd-build` asks the admin
+  for it at each build, through `shepherd-cli build-resources`, so an edit to `config.json` applies
+  at the next build. A box with fewer CPUs than the cap gives a build all of its own, since Docker
+  refuses a `--cpus` above the host's count.
 - **The sum is read from the descriptors**, the source of truth Docker is converged onto, so a
   project counts from its registration, before its first build has made a container.
 - **Both front-ends go through it**: the web admin and the CLI create and update through the same
@@ -641,8 +648,8 @@ and nothing in Docker sums the promises or refuses the one that doesn't fit.
   that is accepted; the operator's supported edit, `shepherd-cli update -f -`, is validated
   (`D_admin_state`). `stats`, in the CLI and in the web admin, shows the quota beside the host's
   own memory.
-- **`memoryQuotaMb` and the two caps are in `config.json`**, written by the installer for the one
-  box (`D_java_admin`).
+- **`memoryQuotaMb`, the runtime maxima and the build cap are in `config.json`**, written by the
+  installer for the one box (`D_java_admin`).
 
 **Everyone but the operator goes through the admin** (`D_single_operator`), so the admin is an
 enforcement point that leaves out only the one person trusted with the box. **Counting descriptors
@@ -655,14 +662,19 @@ would not, and the hand-started containers are the operator's, whom this entry l
 Why not hold the operator too, with a Docker authorization plugin or a wrapper around `docker`: a
 component in Docker's path, ours to keep, and the one person it would stop is the one who can remove
 it. Why not report only, a cron that complains: users would over-commit the box first and hear of it
-after, when every one of them already passes through the admin. Not explored:
-`--memory-reservation`, a soft claim in place of limits, letting the kernel arbitrate
-(`R_resource_limits`).
+after, when every one of them already passes through the admin. Why not a build cap per project,
+the descriptor's until 2026-12-02: one build runs at a time and the quota reserved the largest
+anyway, so a lower cap protected nothing, and a higher one was the box's raised for all. Why not
+hand the cap to the Jenkins job as an env var: a job is rewritten only when its project is saved,
+so an edited `config.json` would not reach it. Not explored: `--memory-reservation`, a soft claim
+in place of limits, letting the kernel arbitrate (`R_resource_limits`).
 
 The cost. **The quota holds on the operator's path only as far as their discipline does**, and a
-lapse shows only in the host's memory, since the quota counts descriptors. **The largest build is
-claimed box-wide**, so one project asking for a big build lowers what every project's runtime may
-claim. **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**, the `numExecutors` in
+lapse shows only in the host's memory, since the quota counts descriptors. **The build cap is
+claimed box-wide whether a build needs it or not**: raising it for one hungry project raises it for
+all, and lowers what every project's runtime may claim. **A build needs the admin up**: it reads
+its cap through the admin's CLI before it starts, as it restarts the app through it after.
+**`concurrentJenkinsBuilders` must match Jenkins' executors by hand**, the `numExecutors` in
 `installer/jenkins/casc.yaml`: the quota trusts the config, and nothing reads the number off
 Jenkins.
 

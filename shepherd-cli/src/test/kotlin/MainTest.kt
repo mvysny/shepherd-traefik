@@ -1,4 +1,3 @@
-import com.github.mvysny.shepherd.api.BuildSpec
 import com.github.mvysny.shepherd.api.FakeShepherdClient
 import com.github.mvysny.shepherd.api.GitRepo
 import com.github.mvysny.shepherd.api.Project
@@ -102,7 +101,11 @@ class MainTest {
     }
 
     @Test fun stats() {
-        assertContains(run("stats"), "Registered projects: 1", "Backend system: Fake", "Max concurrent build jobs: 2", "Is shutting down: false")
+        assertContains(run("stats"), "Registered projects: 1", "Backend system: Fake", "Max concurrent build jobs: 2", "Every build's cap: Memory: 4096 MB; CPU: 4.0 cores", "Is shutting down: false")
+    }
+
+    @Test fun buildResources() {
+        expect("4096 4.0\n") { run("build-resources") }
     }
 
     @Test fun restart() {
@@ -121,7 +124,6 @@ class MainTest {
             gitRepo = GitRepo("https://github.com/mvysny/my-project", "main"),
             owner = ProjectOwner("Martin Vysny", "mavi@vaadin.com"),
             runtime = ProjectRuntime(Resources.defaultRuntimeResources),
-            build = BuildSpec(Resources.defaultBuildResources)
         )
         val file = dir / "my-project.json"
         project.saveToFile(file)

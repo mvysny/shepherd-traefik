@@ -16,7 +16,7 @@ public class ProjectJavaAPITest {
                 new GitRepo("git://foo", "main", null),
                 new ProjectOwner("Foo", "foo@bar.baz"),
                 new ProjectRuntime(Resources.getDefaultRuntimeResources()),
-                new BuildSpec(Resources.getDefaultRuntimeResources()),
+                new BuildSpec(),
                 new Publication(), new HashSet<>(), null);
         System.out.println(project);
     }

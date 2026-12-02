@@ -36,7 +36,7 @@ class FakeShepherdClientTest {
                 4500,
                 2,
                 maxProjectRuntimeResources = Resources(512, 1f),
-                maxProjectBuildResources = Resources(3072, 2f)
+                buildResources = Resources(3072, 2f)
             )
             val client = FakeShepherdClient(cfg)
             client.createProject(fakeProject)
@@ -49,7 +49,7 @@ class FakeShepherdClientTest {
                 5200,
                 2,
                 maxProjectRuntimeResources = Resources(64, 1f),
-                maxProjectBuildResources = Resources(3072, 2f)
+                buildResources = Resources(3072, 2f)
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)
@@ -60,29 +60,18 @@ class FakeShepherdClientTest {
                 5200,
                 2,
                 maxProjectRuntimeResources = Resources(512, 0.1f),
-                maxProjectBuildResources = Resources(3072, 2f)
+                buildResources = Resources(3072, 2f)
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)
             }
         }
-        @Test fun `build memory limits`() {
+        @Test fun `the build cap counts against the quota`() {
             val cfg = Config(
-                5200,
+                3000,
                 2,
                 maxProjectRuntimeResources = Resources(512, 1f),
-                maxProjectBuildResources = Resources(64, 2f)
-            )
-            assertThrows<IllegalArgumentException> {
-                FakeShepherdClient(cfg).createProject(fakeProject)
-            }
-        }
-        @Test fun `build cpu limits`() {
-            val cfg = Config(
-                5200,
-                2,
-                maxProjectRuntimeResources = Resources(512, 1f),
-                maxProjectBuildResources = Resources(3072, 1f)
+                buildResources = Resources(3072, 2f)
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)

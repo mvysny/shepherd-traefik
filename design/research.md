@@ -324,6 +324,86 @@ for consistency; a marker already says where a claim came from, so the prose doe
   **[verified 2026-09-11]**
 - Docker takes a `--memory` of `256m` as binary (MiB), and a bare number as bytes. **[src]**
 
+## R_nested_podman — Rootless podman inside a Docker container, without the socket
+
+The trials ran podman 5.4.2 from Debian 13's archive, in an image on `shepherd-jenkins`
+(`jenkins/jenkins:lts-jdk21`), as uid 1000 in a container from it with no Docker socket and no
+added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 26.04.
+
+- Under Docker's default seccomp profile, podman cannot create its user namespace: `cannot clone:
+  Operation not permitted`. `seccomp=unconfined` lets it. **[verified 2026-12-02, Docker 29.1.3]**
+- Ubuntu 26.04 sets `kernel.apparmor_restrict_unprivileged_userns=1` and ships profiles for
+  `podman` and `crun`, each `flags=(unconfined)` with `userns,`, attached by path. In a container
+  run with AppArmor `unconfined`, they attached to the container's own `/usr/bin/podman` and
+  `/usr/bin/crun`: its processes read `podman (unconfined)` and `crun (unconfined)`, and no
+  namespace creation was transitioned. **[verified 2026-12-02, Ubuntu 26.04]**
+- On the VM's previous boot, in the same setup, a podman process ran as `unconfined` and was moved
+  into the `unprivileged_userns` profile as it created its namespace (the kernel logged
+  `userns_create … target="unprivileged_userns"`). Why it missed the `podman` profile then is not
+  known. **[verified 2026-12-02, Ubuntu 26.04]**
+- A profile of the same shape as Ubuntu's, loaded on the host and named with `--security-opt
+  apparmor=<name>`, covers every process in the container whatever its path, and the trials' runs
+  under it went through. **[verified 2026-12-02, Ubuntu 26.04]**
+- Under `docker-default`, podman's native overlay mount is refused: `mount
+  …/storage/overlay … permission denied`. **[verified 2026-12-02, Docker 29.1.3]**
+- After that refusal, containers/storage writes `true` to `.has-mount-program` in its overlay
+  directory and mounts through `fuse-overlayfs` from then on, after the cause is gone too; `podman
+  system reset` clears it. Without `/dev/fuse` that fails as `fuse-overlayfs: cannot mount`.
+  **[verified 2026-12-02, podman 5.4.2]**
+- Debian's `newuidmap` is setuid root, and in the container it fails to write a multi-range map:
+  `write to uid_map failed: Operation not permitted`. With the setuid bit dropped and file
+  capabilities in its place, `cap_setuid=ep` on `newuidmap` and `cap_setgid=ep` on `newgidmap`, the
+  map is written: `0 1000 1`, `1 100000 65536`. **[verified 2026-12-02, uidmap 1:4.17.4-2+deb13u1]**
+- Why the setuid form fails: the kernel wants the writer to hold `CAP_SYS_ADMIN` over the new
+  namespace, which a euid-0 writer without it in the container lacks, and which the namespace's
+  owner, the caller's own uid, has. **[unverified]**
+- Docker masks parts of `/proc` and mounts `/proc/sys` read-only, so crun cannot mount a fresh
+  procfs for the nested container (`mount proc to proc: Operation not permitted`); with podman's
+  default sysctls it fails first, on the read-only `/proc/sys/net/ipv4/ping_group_range`.
+  `--security-opt systempaths=unconfined` on the outer container lifts both, and the nested
+  container gets its own PID namespace. **[verified 2026-12-02, Docker 29.1.3, podman 5.4.2]**
+- pasta needs `/dev/net/tun` in the outer container: `Failed to open() /dev/net/tun`.
+  **[verified 2026-12-02, podman 5.4.2]**
+- Docker mounts `/sys/fs/cgroup` read-only in an unprivileged container, and podman under the
+  `cgroupfs` manager then ignores `--memory` and `--cpus` without a warning: under `--memory 256m
+  --cpus 1` the nested container read `memory.max` `max` and `cpu.max` `max 100000`, and a 600 MB
+  allocation survived. **[verified 2026-12-02, Docker 29.1.3, podman 5.4.2]**
+- With the outer container capped at 1 GB, a 1.5 GB allocation in the nested container was killed
+  (`tail`, 760 MB resident), and Jenkins' JVM beside it (280 MB) lived; `docker inspect` and
+  `podman inspect` both read `OOMKilled=true`. **[verified 2026-12-02, Docker 29.1.3, podman
+  5.4.2]**
+- `podman run --oom-score-adj 1000` reaches the nested container's processes
+  (`/proc/self/oom_score_adj` read 1000), raised without privilege. **[verified 2026-12-02, podman
+  5.4.2]**
+- A nested container's traffic leaves through the outer container's network namespace: inside a
+  container on a user-defined network, it resolved another container on that network by name,
+  through Docker's DNS, and reached it (HTTP 200). A container on Docker's default bridge reached
+  neither its name nor its address. **[verified 2026-12-02, Docker 29.1.3, podman 5.4.2]**
+- podman 5.4 maps `host.containers.internal` to 169.254.1.2, which pasta translates to the outer
+  namespace's own address, so a nested container reached a port the outer container listens on.
+  `pasta_options = ["--map-guest-addr", "none"]` under `[network]` in `containers.conf` drops the
+  entry and the route. The outer container's address and its 127.0.0.1 were unreachable either
+  way. **[verified 2026-12-02, podman 5.4.2]**
+- Rootless podman writes no firewall rules on the host: `nft -s list ruleset` was the same before
+  and after a nested run. **[verified 2026-12-02, Ubuntu 26.04]**
+- herokuish's `/build` runs in a nested rootless container: `testbed/hello-maven` built on
+  heroku-buildpack-java v84 in 50 s cold and 21 s warm on a podman volume as its cache, where the
+  same build under Docker took 43 s cold. **[verified 2026-12-02, herokuish v0.11.28]**
+- A rootless podman volume is a directory under the user's storage root,
+  `$HOME/.local/share/containers/storage/volumes/<name>/_data`. A herokuish cache in one is owned
+  on the host by the subuid `herokuishuser` (32767) maps to: 132766, with the range starting at
+  100000. The directories are 0755, so the user itself cannot delete in them without `podman
+  unshare`. **[verified 2026-12-02, podman 5.4.2, herokuish v0.11.28]**
+- `podman volume rm` refuses a volume a container is using (`volume is being used`, exit 2), as
+  `docker volume rm` does, and removes it once the container is gone. **[verified 2026-12-02,
+  podman 5.4.2]**
+- The herokuish image takes 1.06 GB in podman's store. **[verified 2026-12-02, herokuish
+  v0.11.28]**
+- `tar -c -C / app` run inside that build container writes every entry as `herokuishuser`
+  (32767); the tar, unpacked by `tar -x -C / app` as root in a container from the run image and
+  committed, gives an image whose app answers on `$PORT`, with `/start` still root's.
+  **[verified 2026-12-02, herokuish v0.11.28]**
+
 ## R_buildkit_flags — What BuildKit makes of `docker build`'s resource flags
 
 - BuildKit ignores `docker build -m`: a `RUN` built with `-m 512m` saw `memory.max` = `max`.

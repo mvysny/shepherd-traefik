@@ -4,7 +4,6 @@ import com.github.mvysny.kaributesting.v10.MockVaadin
 import com.github.mvysny.kaributesting.v10.Routes
 import com.github.mvysny.kaributesting.v10._expectOne
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.BuildSpec
 import com.github.mvysny.shepherd.api.GitRepo
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
@@ -38,7 +37,6 @@ abstract class AbstractAppTest {
             gitRepo = GitRepo("https://github.com/mvysny/vaadin-boot-example-gradle", "master"),
             owner = ProjectOwner("Martin Vysny", "mavi@vaadin.com"),
             runtime = ProjectRuntime(Resources.defaultRuntimeResources),
-            build = BuildSpec(resources = Resources.defaultBuildResources),
             additionalAdmins = setOf("user@vaadin.com"),
         )
 

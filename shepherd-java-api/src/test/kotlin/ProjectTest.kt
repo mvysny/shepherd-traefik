@@ -11,9 +11,8 @@ val fakeProject = Project(
     gitRepo = GitRepo("https://github.com/mvysny/vaadin-boot-example-gradle", "master"),
     owner = ProjectOwner("Martin Vysny", "mavi@vaadin.com"),
     runtime = ProjectRuntime(Resources.defaultRuntimeResources),
-    build = BuildSpec(resources = Resources.defaultBuildResources)
 )
-private val serializedJson = """{"id":"vaadin-boot-example-gradle","description":"Example project for Vaadin Boot built via Gradle","gitRepo":{"url":"https://github.com/mvysny/vaadin-boot-example-gradle","branch":"master"},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0}},"build":{"resources":{"memoryMb":3072,"cpu":2.0}}}"""
+private val serializedJson = """{"id":"vaadin-boot-example-gradle","description":"Example project for Vaadin Boot built via Gradle","gitRepo":{"url":"https://github.com/mvysny/vaadin-boot-example-gradle","branch":"master"},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0}}}"""
 
 val fakeProject2 = Project(
     id = ProjectId("jdbi-orm-vaadin-crud-demo"),
@@ -29,7 +28,6 @@ val fakeProject2 = Project(
         )
     ),
     build = BuildSpec(
-        resources = Resources.defaultBuildResources,
         buildEnv = mapOf(
             "VAADIN_OFFLINE_KEY" to "q3984askdjalkd9823",
             "GREETING" to "it's ok"
@@ -42,7 +40,7 @@ val fakeProject2 = Project(
     additionalServices = setOf(Service(ServiceType.Postgres)),
     additionalAdmins = setOf("someone.else@foo.eu", "foo@bar.baz")
 )
-private val serializedJson2 = """{"id":"jdbi-orm-vaadin-crud-demo","description":"JDBI-ORM example project","gitRepo":{"url":"https://github.com/mvysny/jdbi-orm-vaadin-crud-demo","branch":"master","credentialsID":"c4d257ce-0048-11ee-a0b5-ffedf9ffccf4"},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0},"envVars":{"JDBC_URL":"jdbc:postgresql://postgres-service:5432/postgres","JDBC_USERNAME":"postgres","JDBC_PASSWORD":"mysecretpassword"}},"build":{"resources":{"memoryMb":3072,"cpu":2.0},"buildEnv":{"VAADIN_OFFLINE_KEY":"q3984askdjalkd9823","GREETING":"it's ok"}},"publication":{"publishOnMainDomain":false,"additionalDomains":["demo.jdbiorm.eu"]},"additionalServices":[{"type":"Postgres"}],"additionalAdmins":["someone.else@foo.eu","foo@bar.baz"]}"""
+private val serializedJson2 = """{"id":"jdbi-orm-vaadin-crud-demo","description":"JDBI-ORM example project","gitRepo":{"url":"https://github.com/mvysny/jdbi-orm-vaadin-crud-demo","branch":"master","credentialsID":"c4d257ce-0048-11ee-a0b5-ffedf9ffccf4"},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0},"envVars":{"JDBC_URL":"jdbc:postgresql://postgres-service:5432/postgres","JDBC_USERNAME":"postgres","JDBC_PASSWORD":"mysecretpassword"}},"build":{"buildEnv":{"VAADIN_OFFLINE_KEY":"q3984askdjalkd9823","GREETING":"it's ok"}},"publication":{"publishOnMainDomain":false,"additionalDomains":["demo.jdbiorm.eu"]},"additionalServices":[{"type":"Postgres"}],"additionalAdmins":["someone.else@foo.eu","foo@bar.baz"]}"""
 
 
 class ProjectIdTest {
@@ -169,9 +167,9 @@ class ProjectRuntimeTest {
 
 class BuildSpecTest {
     @Test fun `a build env var name is a shell variable name`() {
-        BuildSpec(Resources.defaultBuildResources, mapOf("VAADIN_OFFLINE_KEY" to "x", "_a1" to "y"))
-        assertThrows<IllegalArgumentException> { BuildSpec(Resources.defaultBuildResources, mapOf("1A" to "x")) }
-        assertThrows<IllegalArgumentException> { BuildSpec(Resources.defaultBuildResources, mapOf("A-B" to "x")) }
-        assertThrows<IllegalArgumentException> { BuildSpec(Resources.defaultBuildResources, mapOf("" to "x")) }
+        BuildSpec(mapOf("VAADIN_OFFLINE_KEY" to "x", "_a1" to "y"))
+        assertThrows<IllegalArgumentException> { BuildSpec(mapOf("1A" to "x")) }
+        assertThrows<IllegalArgumentException> { BuildSpec(mapOf("A-B" to "x")) }
+        assertThrows<IllegalArgumentException> { BuildSpec(mapOf("" to "x")) }
     }
 }

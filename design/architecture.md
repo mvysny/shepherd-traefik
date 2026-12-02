@@ -45,7 +45,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   (`D_buildpack`); the image `shepherd/<id>`, on `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's
   restart policy.
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, root-only,
-  then the operator's: the memory quota and per-project maxima (`D_quota`), Jenkins' address and
+  then the operator's: the memory quota, the per-project runtime maxima and every build's cap
+  (`D_quota`), Jenkins' address and
   user, `hostDNS`, Google sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
   `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
   `jenkins/admin-password` there.
@@ -72,9 +73,10 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   labels, logs and stats).
 - In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
   swap in fakes through `Services.newFake()`.
-- The build step is a script Jenkins runs, not admin code: it reaches the admin back only through
-  `shepherd-cli restart -p <id>`, the installer's wrapper beside it, which `docker exec`s the CLI in
-  `int_shepherd` as the operator's link does; Jenkins sees the installer at the host's path.
+- The build step is a script Jenkins runs, not admin code: it reaches the admin only through the
+  installer's `shepherd-cli` wrapper beside it, which `docker exec`s the CLI in `int_shepherd` as the
+  operator's link does: `build-resources` for its caps, `restart -p <id>` at the end. Jenkins sees
+  the installer at the host's path.
 
 ## Flows
 
@@ -82,9 +84,9 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 
 1. Jenkins' git trigger sees the branch moved and runs the job, which exports the project's build
    env vars and calls `shepherd-build <id>` in the checkout.
-2. `shepherd-build` streams the checkout and the env vars into a build container from the pinned
-   herokuish image, run as `herokuishuser`, with `cache-<id>` mounted and the project's build memory
-   and CPU as its limits; the buildpack the repo names, or else the one the build step picks for its
+2. `shepherd-build` asks the admin for the build cap, `buildResources`, and streams the checkout
+   and the env vars into a build container from the pinned herokuish image, run as `herokuishuser`,
+   with `cache-<id>` mounted and that cap as its memory and CPU limits; the buildpack the repo names, or else the one the build step picks for its
    `pom.xml` or `build.gradle`, compiles it; a repo with neither is refused (`D_buildpack`).
 3. The built `/app` streams out of the build container into a container from `shepherd-runtime`,
    which unpacks it as root, owners kept; that container is committed as `shepherd/<id>` with

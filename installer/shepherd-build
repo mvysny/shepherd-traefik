@@ -9,15 +9,19 @@
 # both ends.
 #
 # ENVIRONMENT — the Jenkins job exports these (SimpleJenkinsClient.getJobXml)
-#   BUILD_MEMORY      the build's memory cap, as `docker run --memory` takes it. Default 3072m.
-#   BUILD_CPUS        the build's CPU cap, as `docker run --cpus` takes it. Default 2.
 #   BUILD_ENV_<NAME>  a build-time config var NAME, such as BUILD_ENV_VAADIN_OFFLINE_KEY: it reaches
 #                     the buildpack through herokuish's env dir, and no image.
 #
+# The build's memory and CPUs are config.json's buildResources, the same for every project, which
+# the admin prints through `shepherd-cli build-resources` at each build, so an edit to config.json
+# applies at the next build. A box with fewer CPUs than that gets all of its own: Docker refuses a
+# --cpus above the host's CPU count.
+#
 # PREREQUISITES
 #   - The image shepherd-runtime, which `install` builds from runtime/Dockerfile.
-#   - A running int_shepherd: its CLI restarts the project, through the shepherd-cli beside this script.
-#   - The docker CLI with the daemon's socket, and tar.
+#   - A running int_shepherd: its CLI gives the build's caps and restarts the project, through the
+#     shepherd-cli beside this script.
+#   - The docker CLI with the daemon's socket, tar, nproc and awk.
 #
 # The repo builds with a buildpack, never with a Dockerfile, and names no cache of its own: the
 # platform names it, cache-PROJECT_ID. Why, and why the app runs on shepherd-runtime rather than on
@@ -30,11 +34,17 @@ readonly RUNTIME_IMAGE='shepherd-runtime'
 
 die() { printf 'shepherd-build: %s\n' "$*" >&2; exit 1; }
 
+shepherd_cli="$(dirname -- "${BASH_SOURCE[0]}")/shepherd-cli"
 id="${1:-}"
 [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,52}[a-z0-9]$ ]] ||
   die "'$id' is not a project id: at most 54 lowercase alphanumerics and '-', alphanumeric at both ends"
-mem="${BUILD_MEMORY:-3072m}"
-cpus="${BUILD_CPUS:-2}"
+
+resources="$("$shepherd_cli" build-resources </dev/null)"
+read -r mem_mb cpus <<< "$resources"
+[[ "$mem_mb" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ ]] ||
+  die "shepherd-cli build-resources printed '$resources', not 'MEMORY_MB CPUS'"
+mem="${mem_mb}m"
+cpus="$(awk -v want="$cpus" -v host="$(nproc)" 'BEGIN { print (want > host ? host : want) }')"
 build="build-$id"
 slug="slug-$id"
 
@@ -103,4 +113,4 @@ docker commit --change 'CMD ["/start","web"]' "$slug" "shepherd/$id:latest" >/de
 echo "Built shepherd/$id"
 
 echo "Restarting $id"
-"$(dirname -- "${BASH_SOURCE[0]}")/shepherd-cli" restart -p "$id"
+"$shepherd_cli" restart -p "$id"

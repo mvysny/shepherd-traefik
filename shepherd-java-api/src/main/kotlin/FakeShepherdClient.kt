@@ -12,7 +12,6 @@ private val fakeProject = Project(
     gitRepo = GitRepo("https://github.com/mvysny/vaadin-boot-example-gradle", "master"),
     owner = ProjectOwner("Martin Vysny", "mavi@vaadin.com"),
     runtime = ProjectRuntime(Resources.defaultRuntimeResources),
-    build = BuildSpec(resources = Resources.defaultBuildResources)
 )
 
 /**
@@ -24,7 +23,7 @@ public class FakeShepherdClient @JvmOverloads constructor(
         10240,
         2,
         maxProjectRuntimeResources = Resources(512, 1f),
-        maxProjectBuildResources = Resources(3072, 2f)
+        buildResources = Resources(4096, 4f)
     )
 ) : ShepherdClient {
     private val rootFolder = createTempDirectory("shepherd-fake-client")
