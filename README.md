@@ -194,7 +194,6 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
 ```json
 {
   "memoryQuotaMb": 14102,
-  "concurrentJenkinsBuilders": 1,
   "maxProjectRuntimeResources": {
     "memoryMb": 512,
     "cpu": 1

@@ -21,8 +21,9 @@ import kotlin.time.measureTime
  * token of [Services.deployTokenFile]:
  *
  * ```
- * $ curl -H "Authorization: Bearer $token" http://int_shepherd:8080/jenkins/build-limits
- * 4096 4.0 15                                   # every build's memory in MB, its CPUs and its minutes
+ * $ curl --data '' -H "Authorization: Bearer $token" http://int_shepherd:8080/jenkins/projects/<id>/build
+ * 4096 4.0 15 docker.io/gliderlabs/herokuish:…  # int_jenkins capped at that memory in MB and CPUs;
+ *                                               # the build's minutes and its image
  * $ curl -T slug.tar -H "Authorization: Bearer $token" http://int_shepherd:8080/jenkins/projects/<id>/slug
  * Deployed <id>                                 # answered once the app restarted on the slug
  * ```
@@ -34,9 +35,11 @@ import kotlin.time.measureTime
 class JenkinsServlet : HttpServlet() {
     private val javalin = Javalin.create { config ->
         config.routes.before(::requireToken)
-        config.routes.get("/jenkins/build-limits") { ctx ->
-            val config = Services.get().client.getConfig()
-            ctx.result("${config.buildResources.memoryMb} ${config.buildResources.cpu} ${config.buildTimeoutMinutes}\n")
+        config.routes.post("/jenkins/projects/{id}/build") { ctx ->
+            val id = ProjectId(ctx.pathParam("id"))
+            val build = Services.get().client.startBuild(id)
+            log.info("Building ${id.id}: $build")
+            ctx.result("${build.resources.memoryMb} ${build.resources.cpu} ${build.timeoutMinutes} ${build.image}\n")
         }
         config.routes.put("/jenkins/projects/{id}/slug") { ctx ->
             val id = ProjectId(ctx.pathParam("id"))

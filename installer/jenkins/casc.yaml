@@ -5,8 +5,8 @@ jenkins:
   systemMessage: >-
     Shepherd's builds. Configured as code by installer/jenkins/casc.yaml: a change made here is
     lost at the next restart.
-  # One build at a time on the box: the memory quota budgets one (D_quota), and config.json's
-  # concurrentJenkinsBuilders says 1.
+  # One build at a time on the box: the memory quota budgets one (D_quota), and nothing else says
+  # so, config.json included.
   numExecutors: 1
   # No agents, so no inbound agent port.
   slaveAgentPort: -1

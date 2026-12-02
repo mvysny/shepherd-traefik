@@ -3,6 +3,7 @@ package com.github.mvysny.shepherd.api.containers
 import com.github.mvysny.shepherd.api.ClientFeatures
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
+import com.github.mvysny.shepherd.api.Resources
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
 import java.io.InputStream
@@ -45,6 +46,13 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
         check(id in projects) { "$id doesn't exist" }
         slugs[id] = slug.readBytes()
     }
+
+    /** The builder's cap [capBuilder] last set. */
+    var builderCap: Resources? = null
+
+    override fun capBuilder(resources: Resources): Resources = resources.also { builderCap = it }
+
+    override fun getBuildImage(): String = "docker.io/gliderlabs/herokuish:test"
 
     override fun getRunLogs(id: ProjectId): String = "Started ${id.id}"
 

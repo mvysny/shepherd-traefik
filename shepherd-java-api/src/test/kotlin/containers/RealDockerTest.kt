@@ -1,6 +1,7 @@
 package com.github.mvysny.shepherd.api.containers
 
 import com.github.mvysny.shepherd.api.ExecException
+import com.github.mvysny.shepherd.api.Resources
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.exec
 import com.github.mvysny.shepherd.api.fakeProject
@@ -25,7 +26,8 @@ import kotlin.test.expect
  * Runs a project through [TraefikDockerRuntimeContainerSystem] on the local Docker daemon, as on the
  * box: `int_traefik` is the installer's Traefik image, and the app is that same image re-tagged
  * `shepherd/<id>:latest`, since any image that keeps running will do. A slug deploys onto a
- * stand-in for `shepherd-runtime`: Traefik's Alpine image with a `/start` that runs `/app/run`.
+ * stand-in for `shepherd-runtime`: Traefik's Alpine image with a `/start` that runs `/app/run`, and a
+ * herokuish label. A plain Traefik container stands in for Jenkins' when the builder is capped.
  * Skipped when the daemon already runs an `int_traefik`, a real Shepherd's.
  */
 class RealDockerTest {
@@ -36,7 +38,8 @@ class RealDockerTest {
         private val id = project.id
         private val slugProject = fakeProject.copy(id = ProjectId("shepherd-test-$suffix-slug"))
         private val runtimeImage = "shepherd-test-runtime-$suffix"
-        private val system = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage)
+        private val builder = "shepherd-test-$suffix-jenkins"
+        private val system = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage, builder)
         private val traefik = GenericContainer(DockerImageName.parse(TRAEFIK_IMAGE))
             .withCreateContainerCmdModifier { it.withName("int_traefik") }
 
@@ -47,6 +50,7 @@ class RealDockerTest {
             val dockerfile = """
                 FROM $TRAEFIK_IMAGE
                 RUN printf '#!/bin/sh\nexec /app/run\n' > /start && chmod +x /start
+                LABEL shepherd.herokuish=docker.io/gliderlabs/herokuish:test
                 ENTRYPOINT []
             """.trimIndent()
             exec(listOf("docker", "build", "-t", runtimeImage, "-"), dockerfile.byteInputStream())
@@ -122,6 +126,30 @@ class RealDockerTest {
         val ex = assertThrows<ExecException> { system.importSlug(id, "not a tar".byteInputStream()) }
         expect(true, ex.output) { ex.command.contains("tar") }
         expect(false) { DockerClient.containerExists("slug-${id.id}") }
+    }
+
+    @Test fun capBuilder() {
+        exec("docker", "run", "-d", "--name", builder, TRAEFIK_IMAGE)
+        try {
+            val hostCpus = exec("docker", "info", "--format", "{{.NCPU}}").trim().toFloat()
+            val hostConfig = { exec("docker", "inspect", "-f", "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}}", builder).trim() }
+            expect(Resources(512, hostCpus)) { system.capBuilder(Resources(512, 1024f)) }
+            expect("536870912 536870912 ${hostCpus.toLong() * 1_000_000_000}") { hostConfig() }
+            // a running builder takes a new cap
+            expect(Resources(1024, 1f)) { system.capBuilder(Resources(1024, 1f)) }
+            expect("1073741824 1073741824 1000000000") { hostConfig() }
+        } finally {
+            DockerClient.rmForce(builder)
+        }
+        assertThrows<ExecException> { system.capBuilder(Resources(512, 1f)) }
+    }
+
+    @Test fun getBuildImage() {
+        expect("docker.io/gliderlabs/herokuish:test") { system.getBuildImage() }
+        assertThrows<ExecException> { TraefikDockerRuntimeContainerSystem("v-herd.app", "shepherd-test-no-such-image-$suffix").getBuildImage() }
+        // an image without the label
+        val ex = assertThrows<ExecException> { TraefikDockerRuntimeContainerSystem("v-herd.app", TRAEFIK_IMAGE).getBuildImage() }
+        expect(true, ex.output) { ex.output.contains("no label shepherd.herokuish") }
     }
 
     @Test fun dockerFailureThrows() {

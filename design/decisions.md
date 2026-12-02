@@ -632,7 +632,7 @@ on promise, and nothing in Docker sums the promises or refuses the one that does
 
 - **`ShepherdClient.validate()` refuses any create or update that would take the box over
   `memoryQuotaMb`**: every project's runtime memory plus the build cap once, since Jenkins runs one
-  build at a time (`concurrentJenkinsBuilders` of them, and that is 1). It also holds each project
+  build at a time, `numExecutors: 1` in `installer/jenkins/casc.yaml`. It also holds each project
   under `maxProjectRuntimeResources`.
 - **One build cap for every project** (the owner, 2026-12-02): `buildResources` in `config.json`,
   4 GB and 4 CPUs as `install` writes it; a project can't ask for more or less. "That's also how
@@ -666,7 +666,10 @@ after, when every one of them already passes through the admin. Why not a build 
 the descriptor's until 2026-12-02: one build runs at a time and the quota reserved the largest
 anyway, so a lower cap protected nothing, and a higher one was the box's raised for all. Why not
 hand the cap to the Jenkins job as an env var: a job is rewritten only when its project is saved,
-so an edited `config.json` would not reach it. Not explored: `--memory-reservation`, a soft claim
+so an edited `config.json` would not reach it. Why no setting for the builds that run at once,
+`concurrentJenkinsBuilders` until 2026-12-02 (the owner): it repeated `casc.yaml`'s executors by
+hand, and every build runs under `int_jenkins`' one cap, so a second executor would split that cap
+rather than add one (`ideas/podman-in-jenkins.md`). Not explored: `--memory-reservation`, a soft claim
 in place of limits, letting the kernel arbitrate (`R_resource_limits`).
 
 The cost. **The quota holds on the operator's path only as far as their discipline does**, and a
@@ -674,9 +677,8 @@ lapse shows only in the host's memory, since the quota counts descriptors. **The
 claimed box-wide whether a build needs it or not**: raising it for one hungry project raises it for
 all, and lowers what every project's runtime may claim. **A build needs the admin up**: it reads
 its cap from the admin before it starts, as it hands the app over after (`D_deploy_endpoint`).
-**`concurrentJenkinsBuilders` must match Jenkins' executors by hand**, the `numExecutors` in
-`installer/jenkins/casc.yaml`: the quota trusts the config, and nothing reads the number off
-Jenkins.
+**The quota counts the one executor without reading it**: a second in `casc.yaml` would need the
+quota changed with it.
 
 ## D_build_timeout — Why is every build cut at one deadline, inside its own container, rather than by Jenkins?
 

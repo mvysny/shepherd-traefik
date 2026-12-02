@@ -50,8 +50,16 @@ class JenkinsServletTest {
     private fun send(request: HttpRequest.Builder): Pair<Int, String> =
         http.send(request.build(), BodyHandlers.ofString()).let { it.statusCode() to it.body() }
 
-    @Test fun buildLimits() {
-        expect(200 to "4096 4.0 15\n") { send(request("/jenkins/build-limits")) }
+    @Test fun startBuild() {
+        expect(200 to "4096 4.0 15 docker.io/gliderlabs/herokuish:fake\n") { send(request("/jenkins/projects/${id.id}/build").POST(BodyPublishers.noBody())) }
+    }
+
+    @Test fun startBuildOfAnUnknownProjectIs404() {
+        expect(404 to "No such project: foo\n") { send(request("/jenkins/projects/foo/build").POST(BodyPublishers.noBody())) }
+    }
+
+    @Test fun startBuildIsAPost() {
+        expect(404) { send(request("/jenkins/projects/${id.id}/build")).first }
     }
 
     @Test fun deploy() {
@@ -77,7 +85,7 @@ class JenkinsServletTest {
 
     @Test fun everyRequestNeedsTheToken() {
         val deploy = { r: HttpRequest.Builder -> r.PUT(BodyPublishers.ofString("slug")) }
-        for (path in listOf("/jenkins/build-limits", "/jenkins/foo")) {
+        for (path in listOf("/jenkins/projects/${id.id}/build", "/jenkins/foo")) {
             expect(401, "no token") { send(request(path, token = null)).first }
             expect(401, "wrong token") { send(request(path, token = "dev-token2")).first }
             expect(401, "not a bearer token") { send(request(path, authorization = "dev-token")).first }
@@ -88,7 +96,7 @@ class JenkinsServletTest {
 
     @Test fun aMissingTokenFileRefusesEveryone() {
         Services.get().deployTokenFile.deleteExisting()
-        expect(401) { send(request("/jenkins/build-limits")).first }
-        expect(401) { send(request("/jenkins/build-limits", authorization = "Bearer ")).first }
+        expect(401) { send(request("/jenkins/projects/${id.id}/build").POST(BodyPublishers.noBody())).first }
+        expect(401) { send(request("/jenkins/projects/${id.id}/build", authorization = "Bearer ").POST(BodyPublishers.noBody())).first }
     }
 }

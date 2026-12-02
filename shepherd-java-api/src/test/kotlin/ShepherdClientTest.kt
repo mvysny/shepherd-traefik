@@ -11,22 +11,18 @@ class ShepherdClientTest {
     @Nested inner class TestProjectMemoryStats {
         @Test fun empty() {
             expect(ProjectMemoryStats(MemoryUsageStats(0, 2), MemoryUsageStats(0, 2))) {
-                ProjectMemoryStats.calculateQuota(Config(2, 2, Resources.defaultRuntimeResources, Resources(3072, 2f), 15), listOf())
+                ProjectMemoryStats.calculateQuota(Config(2, Resources.defaultRuntimeResources, Resources(3072, 2f), 15), listOf())
             }
         }
         @Test fun `1 project`() {
             expect(ProjectMemoryStats(MemoryUsageStats(256, 928), MemoryUsageStats(3328, 4000))) {
-                ProjectMemoryStats.calculateQuota(Config(4000, 2, Resources.defaultRuntimeResources, Resources(3072, 2f), 15), listOf(fakeProject))
+                ProjectMemoryStats.calculateQuota(Config(4000, Resources.defaultRuntimeResources, Resources(3072, 2f), 15), listOf(fakeProject))
             }
         }
         @Test fun `2 projects`() {
-            expect(ProjectMemoryStats(MemoryUsageStats(512, 1856), MemoryUsageStats(6656, 8000))) {
-                ProjectMemoryStats.calculateQuota(Config(8000, 2, Resources.defaultRuntimeResources, Resources(3072, 2f), 15), listOf(fakeProject, fakeProject2))
-            }
-        }
-        @Test fun `2 projects 1 builder`() {
+            // one build's cap, however many projects
             expect(ProjectMemoryStats(MemoryUsageStats(512, 2928), MemoryUsageStats(3584, 6000))) {
-                ProjectMemoryStats.calculateQuota(Config(6000, 1, Resources.defaultRuntimeResources, Resources(3072, 2f), 15), listOf(fakeProject, fakeProject2))
+                ProjectMemoryStats.calculateQuota(Config(6000, Resources.defaultRuntimeResources, Resources(3072, 2f), 15), listOf(fakeProject, fakeProject2))
             }
         }
     }
@@ -72,7 +68,6 @@ class ShepherdClientTest {
     @Test fun stats() {
         val client = FakeShepherdClient().withFakeProject()
         val stats = client.getStats()
-        expect(2) { stats.concurrentJenkinsBuilders }
         expect(Resources(4096, 4f)) { stats.buildResources }
         expect(15) { stats.buildTimeoutMinutes }
         expect(1) { stats.projectCount }

@@ -57,7 +57,7 @@ class LocalFSTest {
 
     @Test fun loadConfig() {
         val fs = LocalFS(root / "config.json", StateFolder(root / "state"))
-        JsonUtils.saveToFile(Config(4000, 1, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test"), fs.configFile)
+        JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test"), fs.configFile)
         expect("shepherd2.test") { fs.loadConfig().hostDNS }
     }
 
@@ -74,7 +74,7 @@ class LocalFSTest {
 
     @Test fun createClient() {
         val fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"), root / "jenkins-password")
-        JsonUtils.saveToFile(Config(4000, 1, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test"), fs.configFile)
+        JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test"), fs.configFile)
         fs.jenkinsPasswordFile.writeText("secret")
         fs.createClient().use { client ->
             expect("Traefik + Jenkins") { client.description }

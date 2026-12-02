@@ -12,8 +12,6 @@ import kotlin.io.path.inputStream
 /**
  * @property memoryQuotaMb The max memory for running projects and their builds: the machine memory minus
  * Jenkins (its heap is 256mb), minus Traefik and the web admin, minus the OS (say 200mb).
- * @property concurrentJenkinsBuilders how many builds Jenkins runs at once: its executors, which
- * `installer/jenkins/casc.yaml` sets. Nothing reads them off Jenkins, so the two must agree by hand.
  * @property maxProjectRuntimeResources how much memory+cpu a project can ask for its runtime.
  * @property buildResources the memory and CPUs of every build, the same for every project: a project
  * can't ask for more or less. `shepherd-build` reads it at each build's start, from the admin's
@@ -31,7 +29,6 @@ import kotlin.io.path.inputStream
 @Serializable
 public data class Config(
     val memoryQuotaMb: Int,
-    val concurrentJenkinsBuilders: Int,
     val maxProjectRuntimeResources: Resources,
     val buildResources: Resources,
     val buildTimeoutMinutes: Int,

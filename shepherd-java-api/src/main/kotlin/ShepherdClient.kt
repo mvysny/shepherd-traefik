@@ -134,6 +134,15 @@ public interface ShepherdClient : Closeable {
     public fun deploy(id: ProjectId, slug: InputStream)
 
     /**
+     * Readies the box for a build of [id], which Jenkins' build step asks for before it builds: caps
+     * the builder's container, Jenkins and its one build together, at [Config.buildResources], since
+     * the build's podman can't cap the build alone (`D_quota`).
+     * @throws NoSuchProjectException if the project doesn't exist.
+     * @throws ExecException if Docker fails, or the runtime image names no herokuish image.
+     */
+    public fun startBuild(id: ProjectId): BuildSettings
+
+    /**
      * Returns the URL on the main domain where the project is deployed, e.g. `https://pid.v-herd.app`.
      */
     public fun getMainDomainDeployURL(id: ProjectId): String
@@ -148,6 +157,20 @@ public interface ShepherdClient : Closeable {
      */
     public val description: String
 }
+
+/**
+ * What a build runs with, as [ShepherdClient.startBuild] gives it to the build step.
+ * @property resources the cap on Jenkins and its build together: [Config.buildResources], its CPUs
+ * held to the host's, as Docker refuses more.
+ * @property timeoutMinutes [Config.buildTimeoutMinutes].
+ * @property image the herokuish image the build runs on, the one whose `/start` the runtime image
+ * carries, e.g. `docker.io/gliderlabs/herokuish:latest-24@sha256:…`.
+ */
+public data class BuildSettings(
+    val resources: Resources,
+    val timeoutMinutes: Int,
+    val image: String,
+)
 
 /**
  * A project builder, builds projects in the background (via the `shepherd-build` script).
@@ -299,7 +322,6 @@ public data class Build(
 
 /**
  * Runtime statistics, both of Shepherd and of the host machine.
- * @property concurrentJenkinsBuilders [Config.concurrentJenkinsBuilders]
  * @property buildResources [Config.buildResources]
  * @property buildTimeoutMinutes [Config.buildTimeoutMinutes]
  * @property projectCount number of projects registered to Shepherd
@@ -310,7 +332,6 @@ public data class Build(
  * @property buildQueue the current build queue. This does not include projects that are currently being built.
  */
 public data class Stats(
-    val concurrentJenkinsBuilders: Int,
     val buildResources: Resources,
     val buildTimeoutMinutes: Int,
     val projectCount: Int,
@@ -329,7 +350,6 @@ public data class Stats(
             val building = builder.getCurrentlyBeingBuilt()
             val buildQueue = builder.getQueue()
             return Stats(
-                config.concurrentJenkinsBuilders,
                 config.buildResources,
                 config.buildTimeoutMinutes,
                 projects.size,
@@ -349,8 +369,8 @@ public data class Stats(
  * on the host machine.
  * @property projectRuntimeQuota project runtime memory: sum of project runtime [Resources.memoryMb] vs how much memory is available for the project runtime.
  * @property totalQuota memory available both for project runtime and for project builds: the sum of
- * every project's runtime memory, plus [Config.buildResources] for each build that can run at once,
- * [Config.concurrentJenkinsBuilders] but never more than there are projects.
+ * every project's runtime memory, plus [Config.buildResources] once, since Jenkins runs one build at
+ * a time (`numExecutors` in `installer/jenkins/casc.yaml`), and none while there is no project.
  * [MemoryUsageStats.limitMb] equals to [Config.memoryQuotaMb]
  */
 public data class ProjectMemoryStats(
@@ -360,8 +380,7 @@ public data class ProjectMemoryStats(
     public companion object {
         public fun calculateQuota(config: Config, projects: List<Project>): ProjectMemoryStats {
             val projectRuntimeMemoryMb = projects.sumOf { it.runtime.resources.memoryMb }
-            val concurrentBuilds = minOf(projects.size, config.concurrentJenkinsBuilders)
-            val projectBuildMemoryUsageMb = concurrentBuilds * config.buildResources.memoryMb
+            val projectBuildMemoryUsageMb = if (projects.isEmpty()) 0 else config.buildResources.memoryMb
             val totalUsageMb = projectRuntimeMemoryMb + projectBuildMemoryUsageMb
             val totalQuota = config.memoryQuotaMb
             val totalRuntimeQuota = totalQuota - projectBuildMemoryUsageMb

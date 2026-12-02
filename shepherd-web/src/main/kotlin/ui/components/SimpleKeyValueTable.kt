@@ -63,7 +63,6 @@ fun (@VaadinDsl HasComponents).shepherdStatsTable() {
         addRow("Host OS: Swap", stats.hostMemoryStats.swap.toString())
         addRow("Host OS: Disk Space", stats.diskUsage.toString())
         addRow("Backend System", Bootstrap.getClient().description)
-        addRow("Builder: Max # of concurrent builds", stats.concurrentJenkinsBuilders.toString())
         addRow("Builder: Every build's cap", "${stats.buildResources}; ${stats.buildTimeoutMinutes} minutes")
         val builder = Bootstrap.getClient().builder
         addRow("Builder: Stats", buildString {

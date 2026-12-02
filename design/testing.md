@@ -300,3 +300,56 @@ a new bullet in `R_traefik`.
   on `curl: (6) Could not resolve host: int_shepherd`.
 - **It does not prove**: a Vaadin app's slug, a deploy that meets the admin restarting, the
   certificate and labels as the installer will write them, or an existing box's upgrade.
+
+### podman-build — every build on rootless podman inside `int_jenkins`, Jenkins without the socket
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`, from the branch `podman-in-jenkins`: the
+`ideas/podman-in-jenkins.md` change built for real. `install`, the admin's image built on the dev
+box and loaded, and `docker-compose.yaml` given `shepherd2.test` and the testbed's certificate by
+hand, as in *deploy-endpoint*. Three repos served from the VM by `git daemon` and registered with
+`shepherd-cli create`: `testbed/hello-maven`; `karibu-helloworld-application` (Vaadin 25.2.8,
+Gradle) with the `stage` task and `productionMode` switch of `R_vaadin_builds` added, as the
+published repo has neither; and `hog`, an app on a buildpack of the run's own, rewritten between
+builds to allocate, hang and probe. What podman, Docker, Jenkins and the kernel did is research:
+new bullets in `R_nested_podman`.
+
+- **`int_jenkins` ran with no socket and no `docker`** under `seccomp=unconfined`,
+  `apparmor=shepherd-jenkins`, unmasked system paths and `/dev/net/tun`; its processes read
+  `shepherd-jenkins (unconfined)`. podman ran rootless on crun, its store at
+  `/var/opt/shepherd/podman`.
+- **The whole loop ran under Jenkins**: `hello-maven`'s build #1 pulled the herokuish pin into
+  podman's store and built, deployed and answered `marker=dotenv` on :443 in 97 s; `/app` was
+  `herokuishuser`'s, `/start` root's. A commit started build #2 "by an SCM change", 43 s warm,
+  Maven's own 2 s. The admin logged each build's caps and image as it capped `int_jenkins`.
+- **The Vaadin app built cold in 3 min 59 s**, 237 MB of slug, and ran in production mode at
+  114 MiB, answering 200 on :443. `int_jenkins` reached its 4096 MB and was reclaimed 3313 times,
+  with no OOM kill.
+- **An overrun's OOM kills took the build, not Jenkins**: twenty processes holding 250 MB each, every
+  one smaller than Jenkins' JVM at 497 MB, lost six of their number, every kill a build process at
+  `oom_score_adj` 1000. Jenkins' JVM kept its PID and its uptime, `int_jenkins` was not restarted,
+  and the build failed with "ran out of memory" and left `shepherd/hog` as it was.
+- **The deadline cut a hung build** at 61 s under a 1-minute `buildTimeoutMinutes`, exit 124, no
+  container and no `sleep` left. Its first run blamed memory: podman's `OOMKilled` is not the
+  build's own here, so `shepherd-build` now counts the cgroup's kills across the build, and a
+  re-run of the hung build and of the overrun each named its own cause.
+- **Jenkins' abort left nothing**: a hung build stopped through Jenkins' API was `ABORTED` within
+  16 s, with no build container, conmon, pasta or `sleep` left.
+- **An edit to `config.json` reached the next build**: at 3072 MB and 8 CPUs, `int_jenkins` took
+  3072 MB, no swap, and the VM's 4 CPUs. A recreated `int_jenkins` ran uncapped until the next
+  build began.
+- **A reboot broke every build, until podman's run state moved to a tmpfs**: Docker restarted
+  `int_jenkins` rather than recreating it, and podman refused "an unhandled reboot has occurred".
+  With `XDG_RUNTIME_DIR` on a tmpfs in `docker-compose.yaml` and podman's store reset, a build
+  after a reboot passed in 35 s; the profile was attached at boot.
+- **A build reached** the admin's `/jenkins/` endpoint, refused 401 without the token, and Traefik's
+  insecure dashboard on `admin.int`; **not** Jenkins by name or as `host.containers.internal`, nor
+  an app's container.
+- **The weekly purge** emptied podman's store, 1.1 GB to 196 KB: the caches and the herokuish
+  image. With `int_jenkins` stopped it said so and kept them, and its `docker system prune`
+  removed the stopped `int_jenkins`, which `docker compose up -d` recreated.
+- **`install` re-run did nothing; `uninstall` left nothing**: no profile loaded or on disk, no
+  `/var/opt/shepherd` with podman's subuid-owned files, no container, image or volume. `install`
+  then laid it all down again in 1 min 46 s.
+- **It does not prove**: an existing box's upgrade, the CPU cap's effect on a build's time, a build
+  thrashing at its cap the way `R_memory_cap`'s did, or AppArmor and seccomp profiles narrower than
+  unconfined.

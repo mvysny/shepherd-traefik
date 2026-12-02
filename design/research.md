@@ -303,6 +303,10 @@ for consistency; a marker already says where a claim came from, so the prose doe
   168 MiB. **[verified 2026-12-01, Vaadin 25.2.8, gradle v51, heroku/gradle 7.0.19]**
 - Those production builds peaked at 3011 MB under herokuish and 2846 MB under CNB, on warm caches
   and a 3 GB cap. **[verified 2026-12-01, Vaadin 25.2.8]**
+- Cold, on nested rootless podman inside `int_jenkins` under a 4096 MB cap it shared with Jenkins,
+  the same app built for production in 3 min 59 s, Gradle's own part 1 min 5 s, to a 237 MB slug.
+  The cap was reached and reclaimed 3313 times (`memory.events` `max`), with no OOM kill.
+  **[verified 2026-12-02, Vaadin 25.2.8, gradle v51]**
 
 ## R_memory_cap — A build under `docker run --memory`
 
@@ -379,8 +383,18 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   allocation survived. **[verified 2026-12-02, Docker 29.1.3, podman 5.4.2]**
 - With the outer container capped at 1 GB, a 1.5 GB allocation in the nested container was killed
   (`tail`, 760 MB resident), and Jenkins' JVM beside it (280 MB) lived; `docker inspect` and
-  `podman inspect` both read `OOMKilled=true`. **[verified 2026-12-02, Docker 29.1.3, podman
-  5.4.2]**
+  `podman inspect` both read `OOMKilled=true`, podman's not from the container's own kill (next
+  bullet). **[verified 2026-12-02, Docker 29.1.3, podman 5.4.2]**
+- podman's `OOMKilled` there is not the nested container's own: once the outer container's cgroup
+  had seen an OOM kill, a nested container that ran `true` and exited 0 read `OOMKilled=true`. The
+  nested processes stay in the outer container's cgroup, whose `memory.events` reads, at
+  `/sys/fs/cgroup/memory.events` inside the outer container, an `oom_kill` that only grows: by six
+  for one overrun and by seven for the next. **[verified 2026-12-02, podman 5.4.2]**
+- With twenty nested processes holding 250 MB each at `oom_score_adj` 1000 under a 4096 MB cap on
+  the outer container, the memcg OOM killer took six of them, every one at adj 1000 and uid 132766,
+  and not Jenkins' JVM beside them at 497 MB resident, adj 0 and `oom_score` 707. Twenty such
+  processes that each read their 250 MB and exited at once were never all resident together, and
+  nothing was killed. **[verified 2026-12-02, kernel 7.0.0-43]**
 - `podman run --oom-score-adj 1000` reaches the nested container's processes
   (`/proc/self/oom_score_adj` read 1000), raised without privilege. **[verified 2026-12-02, podman
   5.4.2]**
@@ -393,6 +407,9 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   `pasta_options = ["--map-guest-addr", "none"]` under `[network]` in `containers.conf` drops the
   entry and the route. The outer container's address and its 127.0.0.1 were unreachable either
   way. **[verified 2026-12-02, podman 5.4.2]**
+- So set up inside `int_jenkins`, a build reached `int_shepherd:8080` and `int_traefik:8080` by
+  name on `admin.int`, but not `int_jenkins:8080` by name, nor an app's container on its own
+  network. **[verified 2026-12-02, podman 5.4.2]**
 - Rootless podman writes no firewall rules on the host: `nft -s list ruleset` was the same before
   and after a nested run. **[verified 2026-12-02, Ubuntu 26.04]**
 - herokuish's `/build` runs in a nested rootless container: `testbed/hello-maven` built on
@@ -412,6 +429,40 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   (32767); the tar, unpacked by `tar -x -C / app` as root in a container from the run image and
   committed, gives an image whose app answers on `$PORT`, with `/start` still root's.
   **[verified 2026-12-02, herokuish v0.11.28]**
+- podman pulls a reference with both a tag and a digest,
+  `docker.io/gliderlabs/herokuish:latest-24@sha256:…`, by the digest, and `podman image exists`
+  and `podman create` find it by that same reference; it lists with the tag `<none>`.
+  **[verified 2026-12-02, podman 5.4.2]**
+- Debian 13's `/etc/containers/registries.conf` names no `unqualified-search-registries`, and its
+  `shortnames.conf` has no alias for `gliderlabs/herokuish`, so that short name has nowhere to
+  resolve. **[verified 2026-12-02, by reading the files in `shepherd-jenkins`; the refusal itself
+  unverified]**
+- With `XDG_RUNTIME_DIR` unset, rootless podman keeps its run state under `/tmp`
+  (`/tmp/storage-run-1000`, `/tmp/podman-run-1000`). A host's reboot restarts a container rather
+  than recreating it, so that state survived, and podman then refused every command: `current
+  system boot ID differs from cached boot ID; an unhandled reboot has occurred`. **[verified
+  2026-12-02, podman 5.4.2, Docker 29.1.3]**
+- podman keeps the storage run root it first ran with in its database under the graph root: with
+  `XDG_RUNTIME_DIR` then set, libpod's state moved there but the run root stayed in `/tmp` until
+  `podman system reset`, after which it was `$XDG_RUNTIME_DIR/containers`. **[verified 2026-12-02,
+  podman 5.4.2]**
+- Docker's `--tmpfs` takes `uid=`, `gid=` and `mode=`, and mounts `noexec,nosuid,nodev`; podman's
+  run state works there, and a build after a reboot passed. **[verified 2026-12-02, Docker 29.1.3,
+  podman 5.4.2]**
+- A build Jenkins aborts mid-`podman start -ai` leaves no nested container, conmon, pasta or build
+  process: gone within seconds of the abort. **[verified 2026-12-02, Jenkins LTS, podman 5.4.2]**
+- Rootless podman's pause process, started by a Jenkins build's first `podman`, was gone after that
+  build, as Jenkins' end-of-build process killer would take it; one started by `docker exec` lived
+  on. The next builds ran, starting another. **[verified 2026-12-02; the killer as the cause
+  inferred]**
+- `docker update --memory --memory-swap --cpus` caps a running container in place, and the cap
+  survives the container's restart, a host reboot included. **[verified 2026-12-02, Docker 29.1.3]**
+- `--security-opt systempaths=unconfined` shows in `docker inspect` as empty `MaskedPaths` and
+  `ReadonlyPaths`, not in `SecurityOpt`. **[verified 2026-12-02, Docker 29.1.3]**
+- `podman system prune --all --volumes --force` removes every unused named volume and every unused
+  image, one pulled by digest included. **[verified 2026-12-02, podman 5.4.2]**
+- `docker system prune -f` removes a stopped Compose service's container, `int_jenkins` included;
+  `docker compose up -d` recreates it. **[verified 2026-12-02, Docker 29.1.3]**
 
 ## R_buildkit_flags — What BuildKit makes of `docker build`'s resource flags
 

@@ -50,6 +50,13 @@ public class JenkinsBasedShepherdClient(
         containerSystem.restartProject(project)
     }
 
+    override fun startBuild(id: ProjectId): BuildSettings {
+        checkProjectExists(id)
+        val config = getConfig()
+        val image = containerSystem.getBuildImage()
+        return BuildSettings(containerSystem.capBuilder(config.buildResources), config.buildTimeoutMinutes, image)
+    }
+
     override fun getMainDomainDeployURL(id: ProjectId): String = containerSystem.getMainDomainDeployURL(id)
 
     private val jenkins: SimpleJenkinsClient = getConfig().let { config ->

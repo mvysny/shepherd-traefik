@@ -85,7 +85,7 @@ class RealJenkinsTest {
 
         @BeforeEach fun createClient(@TempDir root: Path) {
             fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"), root / "jenkins-password")
-            val config = Config(10240, 1, Resources(512, 1f), Resources(3072, 2f), 15, JenkinsConfig(jenkinsUrl))
+            val config = Config(10240, Resources(512, 1f), Resources(3072, 2f), 15, JenkinsConfig(jenkinsUrl))
             JsonUtils.saveToFile(config, fs.configFile)
             fs.jenkinsPasswordFile.writeText(JenkinsContainer.PASSWORD + "\n")
             client = JenkinsBasedShepherdClient(fs, containers)
@@ -204,6 +204,15 @@ class RealJenkinsTest {
             client.deploy(id, "slug".byteInputStream())
             expect("slug") { containers.slugs[id]!!.decodeToString() }
             expect(fakeProject) { containers.running[id] }
+        }
+
+        @Test fun startBuild() {
+            assertThrows<NoSuchProjectException> { client.startBuild(id) }
+            expect(null) { containers.builderCap }
+
+            fs.stateFolder.projects.writeProjectJson(fakeProject)
+            expect(BuildSettings(Resources(3072, 2f), 15, "docker.io/gliderlabs/herokuish:test")) { client.startBuild(id) }
+            expect(Resources(3072, 2f)) { containers.builderCap }
         }
 
         @Test fun shutdown() {

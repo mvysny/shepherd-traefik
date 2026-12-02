@@ -141,7 +141,6 @@ enum class Command(val argName: String) {
             println("Backend system: ${client.description}")
             println("Jenkins:")
             println("   Building: ${client.builder.getCurrentlyBeingBuilt()}; Queue: ${client.builder.getQueue()}")
-            println("   Max concurrent build jobs: ${stats.concurrentJenkinsBuilders}")
             println("   Every build's cap: ${stats.buildResources}; ${stats.buildTimeoutMinutes} minutes")
             println("   Is shutting down: ${client.builder.isShuttingDown()}")
         }

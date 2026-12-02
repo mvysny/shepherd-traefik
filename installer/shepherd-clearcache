@@ -3,10 +3,10 @@ set -e -o pipefail
 
 # shepherd-clearcache
 # ===================
-# Purges dangling docker images and every project's build cache, its cache-<id>
-# volume. Takes no arguments and reads no env variables. Safe to run repeatedly; a
-# build after a purge is simply a cold build. A volume a build is using right now
-# stays until the next run.
+# Purges Docker's dangling images, and from Jenkins' rootless podman every project's build cache,
+# its cache-<id> volume, with every image no build is running on. Takes no arguments and reads no env
+# variables. Safe to run repeatedly; a build after a purge is simply a cold build, and pulls the
+# herokuish image again. A volume or image a build is using right now stays until the next run.
 #
 # USAGE
 # -----
@@ -27,7 +27,10 @@ set -e -o pipefail
 # use `docker system df` to check how much disk space docker uses.
 docker system prune -f
 
-# delete all build caches
-docker volume ls -q | { grep '^cache-' || true; } | while read -r volume; do
-  docker volume rm "$volume" >/dev/null 2>&1 || echo "kept $volume: in use"
-done
+# Every build cache and unused image in Jenkins' podman store, /var/opt/shepherd/podman. podman holds
+# nothing but builds there, so all of it goes.
+if [[ "$(docker inspect -f '{{.State.Running}}' int_jenkins 2>/dev/null)" == true ]]; then
+  docker exec -u jenkins int_jenkins podman system prune --all --volumes --force
+else
+  echo "int_jenkins is not running: the build caches stay until the next run"
+fi

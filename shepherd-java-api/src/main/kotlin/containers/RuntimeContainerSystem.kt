@@ -4,6 +4,7 @@ import com.github.mvysny.shepherd.api.ClientFeatures
 import com.github.mvysny.shepherd.api.Config
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
+import com.github.mvysny.shepherd.api.Resources
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import java.io.InputStream
 
@@ -65,6 +66,22 @@ public interface RuntimeContainerSystem {
      * @throws com.github.mvysny.shepherd.api.ExecException if the slug isn't a tar holding `app/`.
      */
     public fun importSlug(id: ProjectId, slug: InputStream)
+
+    /**
+     * Caps the builder's container, Jenkins with the build it runs, at [resources]; a running
+     * container takes the cap at once.
+     * @return the cap as applied: its CPUs held to the host's.
+     * @throws com.github.mvysny.shepherd.api.ExecException if there is no builder container.
+     */
+    public fun capBuilder(resources: Resources): Resources
+
+    /**
+     * The herokuish image a build must run on: the one the apps' runtime image took `/start` from,
+     * since `/start` must be the build's own herokuish.
+     * @throws com.github.mvysny.shepherd.api.ExecException if there is no runtime image, or it names
+     * no herokuish image.
+     */
+    public fun getBuildImage(): String
 
     /**
      * Retrieves the run logs of the project's main container (the app itself); a service container's

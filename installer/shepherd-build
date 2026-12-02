@@ -13,28 +13,36 @@
 #   BUILD_ENV_<NAME>  a build-time config var NAME, such as BUILD_ENV_VAADIN_OFFLINE_KEY: it reaches
 #                     the buildpack through herokuish's env dir, and no image.
 #
-# The build's memory, CPUs and minutes are config.json's buildResources and buildTimeoutMinutes,
-# the same for every project, which the admin answers at /jenkins/build-limits at each build, so an
-# edit to config.json applies at the next build. A box with fewer CPUs than that gets all of its
-# own: Docker refuses a --cpus above the host's CPU count.
+# The build runs on rootless podman, as Jenkins' own user, inside int_jenkins: Jenkins holds no
+# Docker socket (R_nested_podman in design/research.md). Before it starts, the admin's
+# /jenkins/projects/PROJECT_ID/build caps int_jenkins as a whole at config.json's buildResources,
+# Jenkins and its one build together, since podman can't cap a build from in here; it answers the
+# caps, buildTimeoutMinutes and the herokuish image shepherd-runtime was built on. Asked at each
+# build, so an edit to config.json applies at the next build.
 #
 # WHY THE TIME LIMIT RUNS INSIDE THE BUILD CONTAINER
 #   `timeout` wraps herokuish's /build, so at the deadline the build's processes die and the
 #   container exits by itself. Jenkins' own timeout, a backstop at SimpleJenkinsClient's
-#   JOB_TIMEOUT_MINUTES, kills only this script and the docker client, which forwards the signal to
+#   JOB_TIMEOUT_MINUTES, kills only this script and the podman client, which forwards the signal to
 #   the container's PID 1, which ignores it: the build would run on until Jenkins escalates to KILL.
 #
+# WHY THE SLUG IS MADE INSIDE THE BUILD CONTAINER
+#   The build container writes the built /app as a tar on its stdout once /build is done, its log
+#   going to stderr. A tar made in there keeps the files' owner, herokuishuser, which /start needs;
+#   rootless `podman cp` would write every owner as root.
+#
 # WHY THE SLUG GOES THROUGH A FILE
-#   The built /app is written to a tar file before it is uploaded, never piped into curl: from a
-#   pipe, curl holds the whole body in memory, and it would upload an empty or cut-off tar after a
-#   failed `docker cp`. From a file, curl sends its length, so an upload cut short fails.
+#   The slug is written to a tar file before it is uploaded, never piped into curl: from a pipe,
+#   curl holds the whole body in memory, and it would upload an empty or cut-off tar after a failed
+#   build. From a file, curl sends its length, so an upload cut short fails.
 #
 # PREREQUISITES
-#   - The image shepherd-runtime, which `install` builds from runtime/Dockerfile.
-#   - A running int_shepherd at http://int_shepherd:8080 on admin.int: its /jenkins/ endpoints give
-#     the build's caps and deploy the built app (shepherd-web's JenkinsServlet). They take the token
+#   - int_jenkins as docker-compose.yaml runs it, from installer/jenkins: podman in the image, and
+#     the container's relaxations it needs.
+#   - A running int_shepherd at http://int_shepherd:8080 on admin.int: its /jenkins/ endpoints start
+#     the build and deploy the built app (shepherd-web's JenkinsServlet). They take the token
 #     /run/secrets/deploy-token, which docker-compose.yaml mounts from /etc/shepherd/jenkins.
-#   - The docker CLI with the daemon's socket, curl, tar, nproc and awk.
+#   - podman, curl, tar and awk; int_jenkins' own cgroup at /sys/fs/cgroup, read-only.
 #
 # The repo builds with a buildpack, never with a Dockerfile, and names no cache of its own: the
 # platform names it, cache-PROJECT_ID. Why, and why the app runs on shepherd-runtime rather than on
@@ -43,7 +51,6 @@ set -euo pipefail
 
 readonly JAVA_BUILDPACK='https://github.com/heroku/heroku-buildpack-java#v84'
 readonly GRADLE_BUILDPACK='https://github.com/heroku/heroku-buildpack-gradle#v51'
-readonly RUNTIME_IMAGE='shepherd-runtime'
 readonly ADMIN_URL='http://int_shepherd:8080/jenkins'
 
 die() { printf 'shepherd-build: %s\n' "$*" >&2; exit 1; }
@@ -60,18 +67,11 @@ admin() {  # PATH [CURL_ARGS...]
   curl --fail-with-body -sS -H "Authorization: Bearer $token" "$@" "$ADMIN_URL/$path"
 }
 
-limits="$(admin build-limits)" || die "the admin's build-limits failed${limits:+: $limits}"
-read -r mem_mb cpus minutes <<< "$limits"
-[[ "$mem_mb" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ && "$minutes" =~ ^[0-9]+$ ]] ||
-  die "the admin's build-limits answered '$limits', not 'MEMORY_MB CPUS MINUTES'"
-mem="${mem_mb}m"
-cpus="$(awk -v want="$cpus" -v host="$(nproc)" 'BEGIN { print (want > host ? host : want) }')"
+settings="$(admin "projects/$id/build" --data '')" || die "the admin refused to start the build${settings:+: $settings}"
+read -r mem_mb cpus minutes herokuish <<< "$settings"
+[[ "$mem_mb" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ && "$minutes" =~ ^[0-9]+$ && -n "$herokuish" ]] ||
+  die "the admin answered '$settings', not 'MEMORY_MB CPUS MINUTES IMAGE'"
 build="build-$id"
-
-# /start in the runtime image must be the build's own herokuish, so the build reads its image off it.
-herokuish="$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' "$RUNTIME_IMAGE" 2>/dev/null)" ||
-  die "no image $RUNTIME_IMAGE; install builds it from runtime/Dockerfile"
-[[ -n "$herokuish" ]] || die "$RUNTIME_IMAGE has no label shepherd.herokuish; rebuild it from runtime/Dockerfile"
 
 # The buildpack: the repo's own, else one picked by its build file. Passed with -e only when the repo
 # names none, since a BUILDPACK_URL in herokuish's environment makes it ignore a .buildpacks.
@@ -93,12 +93,12 @@ tmp="$(mktemp -d)"
 envdir="$tmp/env"
 mkdir "$envdir"
 cleanup() {
-  docker rm -f "$build" >/dev/null 2>&1 || true
+  podman rm -f -t 0 "$build" >/dev/null 2>&1 || true
   rm -rf "$tmp"
 }
 trap cleanup EXIT
 # A build Jenkins aborted may have left its container behind.
-docker rm -f "$build" >/dev/null 2>&1 || true
+podman rm -f -t 0 "$build" >/dev/null 2>&1 || true
 
 # Build-time config vars: one file per variable in herokuish's env dir.
 while IFS= read -r var; do
@@ -106,32 +106,38 @@ while IFS= read -r var; do
   [[ -n "$name" ]] && printf '%s' "${!var}" > "$envdir/$name"
 done < <(compgen -e | grep '^BUILD_ENV_' || true)
 
-docker volume create "cache-$id" >/dev/null
 # USER: herokuish builds as $USER when it is set, else as a random user per build, whom
 # shepherd-runtime would not know. The checkout and the env dir arrive as two tar streams on stdin,
-# so the build needs no bind mount, and Jenkins' own paths don't matter.
-docker create -i --name "$build" --memory "$mem" --memory-swap "$mem" --cpus "$cpus" \
+# so the build needs no bind mount, and Jenkins' own paths don't matter. --oom-score-adj: Jenkins
+# shares the cap, so an overrun's OOM kill takes the build's process, not Jenkins. podman pulls the
+# herokuish image on first use, and creates the cache volume.
+podman create -i --name "$build" --oom-score-adj 1000 \
   -e USER=herokuishuser -v "cache-$id:/tmp/cache" "${bp[@]}" "$herokuish" \
-  bash -c "tar -xi -C /tmp && timeout -k 10 ${minutes}m /build" >/dev/null
+  bash -c "tar -xi -C /tmp && timeout -k 10 ${minutes}m /build >&2 && tar -c -C / app" >/dev/null
 
-echo "Building $id on $herokuish, capped at $mem, $cpus CPUs and $minutes minutes"
+# The kernel's OOM kills in int_jenkins' cgroup, which the build shares: the build's own are the
+# count's rise across it. Not podman's OOMKilled, which reads this same count and so stays true for
+# every build after the first kill.
+oom_kills() { awk '$1 == "oom_kill" { print $2 }' /sys/fs/cgroup/memory.events; }
+kills_before="$(oom_kills)"
+
+echo "Building $id on $herokuish, within Jenkins' ${mem_mb} MB and $cpus CPUs, for at most $minutes minutes"
 set +e
 { tar --exclude=.git --transform 's,^\.,app,' -c .
-  tar -C "$envdir" --transform 's,^\.,env,' -c .; } | docker start -ai "$build"
+  tar -C "$envdir" --transform 's,^\.,env,' -c .; } | podman start -ai "$build" > "$tmp/slug.tar"
 rc=$?
 set -e
 if (( rc != 0 )); then
   # timeout exits 124, or 137 when its KILL, ten seconds after the TERM, was needed.
-  if [[ "$(docker inspect -f '{{.State.OOMKilled}}' "$build" 2>/dev/null)" == true ]]; then
-    echo "shepherd-build: the build ran out of its $mem of memory" >&2
+  if (( $(oom_kills) > kills_before )); then
+    echo "shepherd-build: the build ran out of memory: Jenkins and its build share ${mem_mb} MB" >&2
   elif (( rc == 124 || rc == 137 )); then
     echo "shepherd-build: the build ran past its ${minutes}-minute limit" >&2
   fi
   die "the build of $id failed (exit $rc); shepherd/$id is unchanged"
 fi
 
-# The slug: the built /app as a tar, its owner, herokuishuser, kept. The admin unpacks it onto
-# shepherd-runtime, commits shepherd/$id and restarts the project, and answers once that is done.
-docker cp "$build:/app" - > "$tmp/slug.tar"
+# The admin unpacks the slug onto shepherd-runtime, commits shepherd/$id and restarts the project,
+# and answers once that is done.
 echo "Deploying $id: $(du -h "$tmp/slug.tar" | cut -f1) to the admin"
 admin "projects/$id/slug" -T "$tmp/slug.tar" || die "the admin failed to deploy $id"

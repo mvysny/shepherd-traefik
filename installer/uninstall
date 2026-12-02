@@ -20,16 +20,13 @@
 # NOTHING SURVIVES
 # ----------------
 # All of /etc/shepherd: config.json and Jenkins' password. All of /var/opt/shepherd: the admin's
-# state (every project's descriptor and the user registry), Jenkins' home, and the TLS certificates,
-# which a reinstall issues again. Also /etc/docker/daemon.json (so the enlarged address pools
-# revert), every image (shepherd-runtime and shepherd-jenkins included), the projects' cache-<id>
-# volumes, .env beside this script, and the cron and shepherd-cli links. A later `install` starts from no state; the projects are registered
-# again (D_admin_state in design/decisions.md). The packages docker.io, docker-buildx and
-# docker-compose-v2 stay.
+# state (every project's descriptor and the user registry), Jenkins' home, its podman store with
+# every project's build cache, and the TLS certificates, which a reinstall issues again. Also
+# /etc/docker/daemon.json (so the enlarged address pools revert), every image (shepherd-runtime and
+# shepherd-jenkins included), the AppArmor profile shepherd-jenkins, and the cron and shepherd-cli
+# links. A later `install` starts from no state; the projects are registered again (D_admin_state in
+# design/decisions.md). The packages docker.io, docker-buildx and docker-compose-v2 stay.
 set -euo pipefail
-
-INSTALLER_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-readonly INSTALLER_DIR
 
 read -r -p "Warning: this will stop and kill all running Docker containers, including non-Shepherd ones. Press ENTER to proceed."
 
@@ -39,9 +36,8 @@ if [[ -n "$(docker ps -a -q)" ]]; then
   docker ps -a -q | xargs docker rm
 fi
 
-# nuke everything docker-related; prune leaves named volumes, so the build caches go by name
+# nuke everything docker-related
 docker system prune -a -f
-docker volume ls -q | { grep '^cache-' || true; } | xargs -r docker volume rm
 docker system df
 
 # Remove the custom Docker configuration
@@ -51,12 +47,16 @@ read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 # Restart the docker daemon, in order for the settings to take effect:
 systemctl restart docker.service
 
-# Jenkins' home, the admin's state and the TLS certificates; then the box-wide settings and Jenkins' password.
+# Jenkins' home and podman store, the admin's state and the TLS certificates; then the box-wide
+# settings and Jenkins' password.
 rm -rf /var/opt/shepherd
 rm -rf /etc/shepherd
 
-# The docker group's id for docker-compose.yaml, written by `install`.
-rm -f "$INSTALLER_DIR/.env"
+# The AppArmor profile int_jenkins ran under: out of the kernel, then off the disk.
+if [[ -f /etc/apparmor.d/shepherd-jenkins ]] && grep -q '^shepherd-jenkins ' /sys/kernel/security/apparmor/profiles; then
+  apparmor_parser -R /etc/apparmor.d/shepherd-jenkins
+fi
+rm -f /etc/apparmor.d/shepherd-jenkins
 
 # Remove the weekly cache-purge cron job installed by `install`.
 rm -rf /etc/cron.weekly/shepherd-clearcache

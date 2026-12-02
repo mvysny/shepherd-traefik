@@ -33,8 +33,7 @@ class FakeShepherdClientTest {
         }
         @Test fun `fails if new project would overflow memory`() {
             val cfg = Config(
-                4500,
-                2,
+                3500,
                 maxProjectRuntimeResources = Resources(512, 1f),
                 buildResources = Resources(3072, 2f),
                 buildTimeoutMinutes = 15
@@ -48,7 +47,6 @@ class FakeShepherdClientTest {
         @Test fun `runtime memory limits`() {
             val cfg = Config(
                 5200,
-                2,
                 maxProjectRuntimeResources = Resources(64, 1f),
                 buildResources = Resources(3072, 2f),
                 buildTimeoutMinutes = 15
@@ -60,7 +58,6 @@ class FakeShepherdClientTest {
         @Test fun `runtime cpu limits`() {
             val cfg = Config(
                 5200,
-                2,
                 maxProjectRuntimeResources = Resources(512, 0.1f),
                 buildResources = Resources(3072, 2f),
                 buildTimeoutMinutes = 15
@@ -72,7 +69,6 @@ class FakeShepherdClientTest {
         @Test fun `the build cap counts against the quota`() {
             val cfg = Config(
                 3000,
-                2,
                 maxProjectRuntimeResources = Resources(512, 1f),
                 buildResources = Resources(3072, 2f),
                 buildTimeoutMinutes = 15
@@ -142,5 +138,10 @@ class FakeShepherdClientTest {
         client.deploy(fakeProject.id, "slug".byteInputStream())
         expect("slug") { client.deployedSlugs[fakeProject.id]!!.decodeToString() }
         assertThrows<NoSuchProjectException> { client.deploy(ProjectId("foo"), "slug".byteInputStream()) }
+    }
+    @Test fun startBuild() {
+        val client = FakeShepherdClient().withFakeProject()
+        expect(BuildSettings(Resources(4096, 4f), 15, "docker.io/gliderlabs/herokuish:fake")) { client.startBuild(fakeProject.id) }
+        assertThrows<NoSuchProjectException> { client.startBuild(ProjectId("foo")) }
     }
 }

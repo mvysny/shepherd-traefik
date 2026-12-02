@@ -23,7 +23,6 @@ private val fakeProject = Project(
 public class FakeShepherdClient @JvmOverloads constructor(
     private val cfg: Config = Config(
         10240,
-        2,
         maxProjectRuntimeResources = Resources(512, 1f),
         buildResources = Resources(4096, 4f),
         buildTimeoutMinutes = 15
@@ -141,6 +140,11 @@ public class FakeShepherdClient @JvmOverloads constructor(
     override fun deploy(id: ProjectId, slug: InputStream) {
         descriptors.requireProjectExists(id)
         deployedSlugs[id] = slug.readBytes()
+    }
+
+    override fun startBuild(id: ProjectId): BuildSettings {
+        descriptors.requireProjectExists(id)
+        return BuildSettings(cfg.buildResources, cfg.buildTimeoutMinutes, "docker.io/gliderlabs/herokuish:fake")
     }
     override fun getMainDomainDeployURL(id: ProjectId): String = "https://${id.id}.${cfg.hostDNS}"
 

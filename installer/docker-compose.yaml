@@ -8,7 +8,7 @@
 # 2. The folders under `/var/opt/shepherd`, `/etc/shepherd/config.json`, and Jenkins' password in
 #    `/etc/shepherd/jenkins/admin-password`, owned by uid 1000
 # 3. Created private network: `docker network create admin.int`
-# 4. `.env` beside this file, with `DOCKER_GID=` the id of the host's `docker` group
+# 4. The AppArmor profile shepherd-jenkins loaded, from `jenkins/shepherd-jenkins.apparmor`
 #
 # Bring the stack up with `docker compose up -d`. But to restart Traefik alone,
 # prefer `docker restart int_traefik` — a compose recreate drops Traefik's per-app
@@ -78,16 +78,31 @@ services:
       # The admin account's password, which casc.yaml reads as ${admin-password}, and the token
       # shepherd-build shows the admin, deploy-token; `install` writes both.
       - /etc/shepherd/jenkins:/run/secrets:ro
-      # So that Jenkins jobs can issue docker commands
-      - /var/run/docker.sock:/var/run/docker.sock
-      # The host's docker CLI, for shepherd-build's docker run, cp and commit.
-      # see https://mvysny.github.io/docker-in-docker/
-      - /usr/bin/docker:/usr/bin/docker
+      # Rootless podman's store, where each build runs: the herokuish image and every project's
+      # build cache (jenkins/storage.conf).
+      - /var/opt/shepherd/podman:/var/opt/shepherd/podman
       # Shepherd-Traefik scripts
       - /opt/shepherd-traefik:/opt/shepherd-traefik
-    group_add:
-      # The host's `docker` group, so that Jenkins reaches the socket; `install` writes its id into .env.
-      - "${DOCKER_GID:?run ./install first: it writes DOCKER_GID into .env}"
+    # No Docker socket: each build runs on rootless podman in here, and these four are what that
+    # needs, with no added capability and not --privileged (R_nested_podman). seccomp: Docker's
+    # profile refuses the user namespace. AppArmor: a profile `install` loads, unconfined but for
+    # user namespaces, as Ubuntu's own podman profile; docker-default refuses podman's overlay
+    # mount. systempaths: crun mounts the build's own /proc, which Docker's masks forbid. The
+    # tun device: pasta, the build's network.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=shepherd-jenkins
+      - systempaths=unconfined
+    devices:
+      - /dev/net/tun
+    # podman's run state, on a tmpfs: empty at every start of the container, as a login's /run/user is
+    # at every boot. On the container's own disk it would outlive a reboot of the box, which restarts
+    # int_jenkins rather than recreating it, and podman would then refuse every build: "an unhandled
+    # reboot has occurred".
+    environment:
+      - XDG_RUNTIME_DIR=/run/user/1000
+    tmpfs:
+      - /run/user/1000:uid=1000,gid=1000,mode=0700
     # Hidden: no router and no published port. The admin reaches it at http://jenkins:8080 on
     # admin.int; the operator through an SSH tunnel (README.md).
     networks:

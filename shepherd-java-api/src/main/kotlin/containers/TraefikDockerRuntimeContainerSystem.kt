@@ -1,9 +1,11 @@
 package com.github.mvysny.shepherd.api.containers
 
 import com.github.mvysny.shepherd.api.ClientFeatures
+import com.github.mvysny.shepherd.api.ExecException
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ProjectRuntime
+import com.github.mvysny.shepherd.api.Resources
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
 import com.github.mvysny.shepherd.api.exec
@@ -15,10 +17,12 @@ import java.util.EnumSet
  * Interacts with the [Shepherd-Traefik](https://github.com/mvysny/shepherd-traefik) system running via Docker+Traefik.
  * @property hostDNS the main/default DNS domain where Shepherd is running, e.g. `v-herd.app`.
  * @property runtimeImage the image every app runs on, with herokuish's `/start` (`installer/runtime`).
+ * @property builderContainer Jenkins' container, inside which every build runs on podman.
  */
 public class TraefikDockerRuntimeContainerSystem(
     public val hostDNS: String,
     public val runtimeImage: String = "shepherd-runtime",
+    public val builderContainer: String = "int_jenkins",
 ) : RuntimeContainerSystem {
     private val ProjectId.dockerNetworkName: String get() = "${id}.shepherd"
     private val ProjectId.dockerContainerName: String get() = "shepherd_${id}"
@@ -127,6 +131,24 @@ public class TraefikDockerRuntimeContainerSystem(
         } finally {
             DockerClient.rmForce(container)
         }
+    }
+
+    override fun capBuilder(resources: Resources): Resources {
+        val hostCpus = exec("docker", "info", "--format", "{{.NCPU}}").trim().toInt()
+        val cap = resources.copy(cpu = minOf(resources.cpu, hostCpus.toFloat()))
+        // --memory-swap as --memory: no swap, so an overrun is killed rather than thrashing.
+        exec("docker", "update", "--memory", "${cap.memoryMb}m", "--memory-swap", "${cap.memoryMb}m",
+            "--cpus", cap.cpu.toString(), builderContainer)
+        return cap
+    }
+
+    override fun getBuildImage(): String {
+        val image = exec("docker", "image", "inspect", "-f", """{{index .Config.Labels "shepherd.herokuish"}}""", runtimeImage).trim()
+        if (image.isEmpty() || image == "<no value>") {
+            throw ExecException(listOf("docker", "image", "inspect", runtimeImage), 0,
+                "$runtimeImage has no label shepherd.herokuish: rebuild it from installer/runtime")
+        }
+        return image
     }
 
     override fun getRunLogs(id: ProjectId): String =
