@@ -52,6 +52,11 @@ trimmed.
   the base image, so the host pays only for what the VM writes. **It keeps shepherd2-dokku's names**
   — the VM, the pool, the domain — because it is that archived repo's VM, reused, and libvirt cannot
   rename a domain that has snapshots.
+- **One session drives it at a time, under a lease**: `testbed lease` before a run's first
+  command, `release --shutdown` after its last. Every command that changes or enters the VM refuses
+  a session without the lease and names the one that holds it, so no other session's `reset` or
+  `push` lands in the middle of a run. A lease lapses when its session exits; `testbed/testbed`'s
+  header has how it is held.
 - **The base image is Ubuntu's 26.04 cloud image**, fetched by `testbed image`, accepted only
   against Ubuntu's signed `SHA256SUMS`, and read back through libvirt after the upload. It lives in
   the pool `shepherd2`, at `/var/lib/libvirt/images/shepherd2/`.

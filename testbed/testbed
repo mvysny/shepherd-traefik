@@ -7,6 +7,13 @@
 # repo's VM, and libvirt cannot rename a domain that has snapshots.
 #
 # USAGE
+#   testbed/testbed lease [--force]  take the VM for this session, or fail naming the session that
+#                                    holds it; --force takes it from a live holder, only when the
+#                                    owner says so
+#   testbed/testbed release [--shutdown]
+#                                    give the VM back; --shutdown also shuts it down, which frees its
+#                                    memory
+#   testbed/testbed status           the VM's state, and who holds it
 #   testbed/testbed image            fetch the Ubuntu 26.04 cloud image, verify it against Ubuntu's
 #                                    signed SHA256SUMS, and store it in the libvirt pool `shepherd2`
 #   testbed/testbed create           build the VM on that image and snapshot it as `fresh`
@@ -17,11 +24,21 @@
 #   testbed/testbed ip               print the VM's address
 #   testbed/testbed destroy          remove the VM, its snapshot and its disk; the image stays
 #
-# The usual run is `reset`, `push`, `install`, then checks over `ssh`. An app's vhost is reached with
+# The usual run is `lease`, `reset`, `push`, `install`, checks over `ssh`, then `release --shutdown`.
+# An app's vhost is reached with
 # `curl --resolve APP.shepherd2.test:443:$(testbed/testbed ip) --cacert CERT https://APP.shepherd2.test/`,
 # CERT being the box's self-signed wildcard, copied out once with
 # `testbed/testbed ssh sudo cat /var/opt/shepherd/tls-certificates/testbed.crt > CERT` — never `-k`,
 # never an /etc/hosts line, and never a `.app` name, which browsers force to https.
+#
+# LEASES
+#   create, reset, push, install, ssh and destroy run only for the session that holds the VM's lease;
+#   lease, release, status, image and ip run for anyone. A lease is a file,
+#   /run/user/<uid>/shepherd-testbed/<name>.lease, naming its holder by a process ID plus that
+#   process's start time, so it lapses the moment the holder exits and a reused PID never inherits
+#   it. The holder is the agent's `claude` process ($CLAUDE_PID), or for a person the shell that ran
+#   the script. Subagents of one session share $CLAUDE_PID, and with it the lease. Leases are read and
+#   written under a flock on .mutex beside them, and are gone at reboot.
 #
 # ENVIRONMENT
 #   TESTBED_NAME       the VM's libvirt name. Default shepherd2-tb.
@@ -34,6 +51,8 @@
 #   TESTBED_SSH_KEY    the public key the VM's `ubuntu` user accepts. Default ~/.ssh/id_ed25519.pub.
 #   TESTBED_DOMAIN     the test box's domain, under a self-signed certificate. Default shepherd2.test,
 #                      a reserved TLD.
+#   TESTBED_OWNER_PID  the process a lease is held by. Default $CLAUDE_PID, else the calling shell.
+#   TESTBED_LEASE_DIR  where the leases live. Default /run/user/<uid>/shepherd-testbed.
 #
 # The sizes take effect at `create`. `reset` reverts to the snapshot, which keeps the size the VM was
 # created with, so another size is `destroy` and `create`.
@@ -44,6 +63,13 @@
 #   VM sits on libvirt's `default` NAT network and needs outbound access for apt and Docker Hub.
 #   `image` additionally needs curl, gpgv and Ubuntu's cloud-image keyring (the ubuntu-keyring
 #   package).
+#
+# WHY THIS IS NEEDED (the lease)
+#   One VM serves every agent session on the dev box, often several at once. A run is a sequence of
+#   commands, and another session's `reset` or `push` between two of them leaves the run checking a
+#   box it didn't build. A lease held from the run's first command to its last makes the run one
+#   session's alone. It is taken by hand rather than by the first command, so a run that can't have
+#   the VM fails before it starts, and a passing `ssh` never holds the VM for the rest of a session.
 set -euo pipefail
 
 readonly NAME="${TESTBED_NAME:-shepherd2-tb}"
@@ -52,6 +78,11 @@ readonly MEMORY_MB="${TESTBED_MEMORY_MB:-8192}"
 readonly DISK_GB="${TESTBED_DISK_GB:-40}"
 readonly SSH_KEY="${TESTBED_SSH_KEY:-$HOME/.ssh/id_ed25519.pub}"
 readonly DOMAIN="${TESTBED_DOMAIN:-shepherd2.test}"
+readonly LEASE_DIR="${TESTBED_LEASE_DIR:-/run/user/$(id -u)/shepherd-testbed}"
+readonly LEASE="$LEASE_DIR/$NAME.lease"
+# Fixed and exported before ensure_libvirt's re-exec under sg, whose shell is not the caller's.
+export TESTBED_OWNER_PID="${TESTBED_OWNER_PID:-${CLAUDE_PID:-$PPID}}"
+readonly OWNER_PID="$TESTBED_OWNER_PID"
 
 readonly POOL='shepherd2'
 readonly POOL_DIR="/var/lib/libvirt/images/$POOL"
@@ -123,6 +154,151 @@ wait_for_ssh() {
   log "$NAME is up at $ip"
 }
 
+# A clean shutdown, waited for, so the VM's memory is back when this returns.
+shutdown_vm() {
+  local tries=0
+  virsh_ shutdown "$NAME" >/dev/null
+  while vm_running; do
+    (( ++tries <= 60 )) || die "$NAME did not shut down within 2 minutes"
+    sleep 2
+  done
+}
+
+# --- the lease (LEASES in the header) ------------------------------------------------------------------
+
+# A process's start time in clock ticks since boot; empty once it is gone. The command name in
+# /proc/PID/stat may hold spaces, so the fields are counted after its closing parenthesis.
+started() { sed 's/^.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20 || true; }
+
+lease_get() { sed -n "s/^$1=//p" "$LEASE" 2>/dev/null || true; }
+
+# The lock is fd 9; every caller drops it with unlock before running anything long, since a child
+# process would inherit the fd and hold the lock for as long as it ran.
+lock() {
+  mkdir -p "$LEASE_DIR"
+  exec 9>"$LEASE_DIR/.mutex"
+  flock -w 30 9 || die "$LEASE_DIR/.mutex stayed locked for 30 s"
+}
+unlock() { exec 9>&-; }
+
+need_owner() {
+  [[ "$OWNER_PID" =~ ^[0-9]+$ && -n "$(started "$OWNER_PID")" ]] ||
+    die "TESTBED_OWNER_PID ($OWNER_PID) names no running process, so nothing can hold a lease"
+}
+
+# Who holds the VM, under the lock: sets h_pid and h_desc and succeeds when a live process does.
+# Deletes a lapsed lease.
+holder() {
+  local session
+  h_pid='' h_desc=''
+  [[ -f "$LEASE" ]] || return 1
+  h_pid="$(lease_get owner_pid)"
+  if [[ -n "$h_pid" && "$(started "$h_pid")" == "$(lease_get owner_start)" ]]; then
+    session="$(lease_get session)"
+    if [[ -n "$session" ]]; then h_desc="session ${session:0:8}"; else h_desc="pid $h_pid ($(lease_get owner_comm))"; fi
+    h_desc+=" in $(lease_get cwd) since $(lease_get since)"
+    return 0
+  fi
+  rm -f "$LEASE"
+  h_pid=''
+  return 1
+}
+
+write_lease() {
+  local session=''
+  [[ "$OWNER_PID" != "${CLAUDE_PID:-}" ]] || session="${CLAUDE_CODE_SESSION_ID:-}"
+  cat > "$LEASE.tmp" <<EOF
+vm=$NAME
+owner_pid=$OWNER_PID
+owner_start=$(started "$OWNER_PID")
+owner_comm=$(ps -o comm= -p "$OWNER_PID")
+session=$session
+cwd=$PWD
+since=$(date '+%F %T')
+EOF
+  mv "$LEASE.tmp" "$LEASE"
+}
+
+# The guard on every command that changes or enters the VM.
+need_lease() {
+  need_owner
+  lock
+  holder || die "you hold no lease on $NAME; take it first: testbed/testbed lease"
+  [[ "$h_pid" == "$OWNER_PID" ]] || die "$NAME is held by $h_desc, not by you"
+  unlock
+}
+
+cmd_lease() {
+  local force=''
+  case "${1:-}" in
+    --force) force=1 ;;
+    '') ;;
+    *) die 'usage: testbed lease [--force]' ;;
+  esac
+  need_owner
+  lock
+  if holder; then
+    if [[ "$h_pid" == "$OWNER_PID" ]]; then
+      unlock
+      log "you hold $NAME already"
+      return 0
+    fi
+    [[ -n "$force" ]] || die "$NAME is held by $h_desc; wait for its release, or ask the owner"
+    log "taking $NAME from $h_desc"
+  fi
+  write_lease
+  unlock
+  log "$NAME is yours until you release it, or until process $OWNER_PID exits"
+}
+
+cmd_release() {
+  local shutdown=''
+  case "${1:-}" in
+    --shutdown) shutdown=1 ;;
+    '') ;;
+    *) die 'usage: testbed release [--shutdown]' ;;
+  esac
+  need_owner
+  lock
+  if holder; then
+    [[ "$h_pid" == "$OWNER_PID" ]] || die "$NAME is held by $h_desc, not by you"
+  elif [[ -z "$shutdown" ]]; then
+    unlock
+    log "nobody held $NAME"
+    return 0
+  else
+    # Held for the shutdown, so nobody leases a VM that is about to stop.
+    write_lease
+  fi
+  unlock
+  if [[ -n "$shutdown" ]] && vm_running; then
+    log "shutting $NAME down"
+    shutdown_vm
+  fi
+  lock
+  if holder && [[ "$h_pid" == "$OWNER_PID" ]]; then rm -f "$LEASE"; fi
+  unlock
+  log "released $NAME"
+}
+
+cmd_status() {
+  local state='absent' who='free' ip=''
+  if vm_exists; then state="$(virsh_ domstate "$NAME")"; fi
+  if vm_running; then
+    ip="$(vm_ip 2>/dev/null || true)"
+    [[ -z "$ip" ]] || state+=" at $ip"
+  fi
+  lock
+  if holder; then
+    who="held by $h_desc"
+    if [[ "$h_pid" == "$OWNER_PID" ]]; then who='held by you'; fi
+  fi
+  unlock
+  printf '%s: %s, %s\n' "$NAME" "$state" "$who"
+}
+
+# --- the VM --------------------------------------------------------------------------------------------
+
 cmd_image() {
   local tmp sha
   if ! virsh_ pool-info "$POOL" >/dev/null 2>&1; then
@@ -192,12 +368,7 @@ EOF
     --cloud-init "user-data=$tmp/user-data,meta-data=$tmp/meta-data" >/dev/null
   wait_for_ssh
   log "shutting $NAME down for the $SNAPSHOT snapshot"
-  virsh_ shutdown "$NAME" >/dev/null
-  local tries=0
-  while vm_running; do
-    (( ++tries <= 60 )) || die "$NAME did not shut down within 2 minutes"
-    sleep 2
-  done
+  shutdown_vm
   virsh_ snapshot-create-as "$NAME" "$SNAPSHOT" --description 'Ubuntu 26.04, cloud-init done' >/dev/null
   log "snapshot $SNAPSHOT taken; run reset to boot it"
 }
@@ -246,8 +417,12 @@ main() {
   shift
   case "$cmd" in
     -h|--help) usage ;;
-    image|create|reset|push|install|ssh|ip|destroy)
+    lease|release|status|image|ip)
       ensure_libvirt "$cmd" "$@"
+      "cmd_$cmd" "$@" ;;
+    create|reset|push|install|ssh|destroy)
+      ensure_libvirt "$cmd" "$@"
+      need_lease
       "cmd_$cmd" "$@" ;;
     *) usage; exit 2 ;;
   esac

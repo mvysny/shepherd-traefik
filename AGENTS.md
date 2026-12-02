@@ -63,7 +63,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **`install` prompts for nothing, and each step runs only when its result is missing**, so a re-run is safe; it never rewrites `config.json`.
 - **Kotlin on JDK 21**; versions in `gradle/libs.versions.toml` only; `shepherd-java-api` uses `explicitApi()`.
 - **UI tests with Karibu-Testing**, extending `AbstractAppTest`; no browser.
-- **Test boxes live in the testbed VM and nowhere else**, and the agent drives them.
+- **Test boxes live in the testbed VM and nowhere else**, and the agent drives them, one session at a time under `testbed/testbed lease`.
 - **Cite an archived repo's entry by repo, file and question, never by slug**: the tripwire reads every slug here as this repo's own.
 - **No CHANGELOG**: git is the changelog.
 
@@ -77,8 +77,8 @@ Every fact lives in exactly one of these; the others link to it.
 ./gradlew :shepherd-cli:installDist && shepherd-cli/build/install/shepherd-cli/bin/shepherd-cli list   # the CLI
 docker build -t mvysny/shepherd-java:latest .  # the admin image docker-compose.yaml runs
 design/verify_design_tripwires.sh             # the doc tripwires, after every doc change; CI runs it too
-testbed/testbed reset && testbed/testbed push && testbed/testbed install   # install the box into the testbed VM
-virsh -c qemu:///system shutdown shepherd2-tb  # stop the VM afterwards; it holds 8 GB of the dev box
+testbed/testbed lease && testbed/testbed reset && testbed/testbed push && testbed/testbed install   # install the box into the testbed VM, held by this session alone
+testbed/testbed release --shutdown            # give the VM back and stop it afterwards; it holds 8 GB of the dev box
 ```
 
 The web admin in dev mode: run `com.github.mvysny.shepherd.web.MainKt` with the program argument `dummy`, which
