@@ -19,10 +19,6 @@ class TraefikDockerRuntimeContainerSystemTest {
             "--label", "traefik.http.services.shepherd_vaadin-boot-example-gradle.loadbalancer.server.port=8080",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.entrypoints=https",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.rule=Host(`vaadin-boot-example-gradle.v-herd.app`)",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls=true",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls.certresolver=default_shepherd",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls.domains[0].main=v-herd.app",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls.domains[0].sans=*.v-herd.app",
             "shepherd/vaadin-boot-example-gradle:latest")) { c.calculateDockerRunCommand(fakeProject) }
 
         val fakeProjectWithCustomDomain = fakeProject.copy(publication = Publication(false, false, setOf("Hello")))
@@ -41,10 +37,6 @@ class TraefikDockerRuntimeContainerSystemTest {
             "--label", "traefik.http.services.shepherd_vaadin-boot-example-gradle.loadbalancer.server.port=8080",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.entrypoints=https",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.rule=Host(`vaadin-boot-example-gradle.v-herd.app`)",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls=true",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls.certresolver=default_shepherd",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls.domains[0].main=v-herd.app",
-            "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle.tls.domains[0].sans=*.v-herd.app",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle_http.entrypoints=http",
             "--label", "traefik.http.routers.shepherd_vaadin-boot-example-gradle_http.rule=Host(`Hello`)",
             "shepherd/vaadin-boot-example-gradle:latest")) { c.calculateDockerRunCommand(fakeProjectWithCustomDomain2) }

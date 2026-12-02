@@ -9,7 +9,10 @@
 #    `/etc/shepherd/jenkins/admin-password`, owned by uid 1000
 # 3. Created private network: `docker network create admin.int`
 # 4. The AppArmor profile shepherd-jenkins loaded, from `jenkins/shepherd-jenkins.apparmor`
-# 5. `.env` beside this file, with `SHEPHERD_DOMAIN=` config.json's hostDNS, which the labels read
+# 5. `.env` beside this file: `SHEPHERD_DOMAIN`, config.json's hostDNS; `SHEPHERD_ACME_EMAIL`, its
+#    adminEmail; `SHEPHERD_CERT_RESOLVER`, `default_shepherd` on v-herd.app and empty on the testbed.
+#    On v-herd.app the Cloudflare token in `/etc/shepherd/traefik/cloudflare-token`; on the testbed
+#    the self-signed wildcard in `/var/opt/shepherd/tls-certificates` and `dynamic/testbed.yaml` there
 # 6. The admin's build in `/var/opt/shepherd/admin-image`, which `../install-box` ships from the
 #    dev box (not `./install`)
 #
@@ -37,10 +40,16 @@ services:
     # and joins none of them (D_network_per_project): it has no attachments that a recreate, a new
     # image or a reboot could lose. Its :80 and :443 are the host's.
     network_mode: host
+    # The same flags on every box; `install` writes the values that differ into .env (D_wildcard_cert).
+    # Traefik takes its static configuration from flags, a file or env vars, only one of them, so a
+    # box's own setting can't be layered over a shared one.
     command:
       # Routes the containers Docker runs. No API and no dashboard: nobody needs them, and on the
       # host's network the API would listen on every address the box has (D_hosting_firewall).
       - --providers.docker
+      # The testbed's default certificate, the self-signed wildcard `install` writes there with a
+      # file naming it; on v-herd.app the folder stays empty.
+      - --providers.file.directory=/tls-certificates/dynamic
       # Enables https :443 entrypoint
       - --entrypoints.https.address=:443
       # Enables http :80 entrypoint. This is because certain services (e.g. Cloudflare) are capable of unwrapping https to http,
@@ -49,17 +58,30 @@ services:
       # Ten minutes, not 60 s, to receive a whole request, upload body included (D_upload_timeout).
       - --entrypoints.https.transport.respondingtimeouts.readtimeout=10m
       - --entrypoints.http.transport.respondingtimeouts.readtimeout=10m
-      # No-op certificate resolver by default; configure Traefik's dnsChallenge for wildcard DNS certificates for your DNS vendor.
-      # Email address used for registration.
-      - --certificatesresolvers.default_shepherd.acme.email=your@email
-      # Certificates storage
+      # TLS on every router of the https entrypoint, the admin's and the apps', none of which carries a
+      # TLS label: a router's own would replace these rather than add to them (R_traefik_tls). On
+      # v-herd.app the resolver orders the wildcard pair, once for every router; on the testbed .env
+      # names no resolver, and every router gets the default certificate.
+      - "--entrypoints.https.http.tls.certresolver=${SHEPHERD_CERT_RESOLVER?run ./install: it writes .env}"
+      - "--entrypoints.https.http.tls.domains[0].main=${SHEPHERD_DOMAIN:?run ./install: it writes .env}"
+      - --entrypoints.https.http.tls.domains[0].sans=*.${SHEPHERD_DOMAIN}
+      # The wildcard's resolver: Let's Encrypt over DNS-01 at Cloudflare, where v-herd.app's zone is.
+      # The email is config.json's adminEmail.
+      - "--certificatesresolvers.default_shepherd.acme.email=${SHEPHERD_ACME_EMAIL:?run ./install: it writes .env}"
       - --certificatesresolvers.default_shepherd.acme.storage=/tls-certificates/acme.json
+      - --certificatesresolvers.default_shepherd.acme.dnschallenge.provider=cloudflare
       # A certificate per custom domain over HTTP-01 on :80, for the routers whose own label names
       # this resolver; a wildcard can't cover a domain we don't own (D_custom_https). The same email,
       # the same file: acme.json keeps each resolver's account and certificates apart.
-      - --certificatesresolvers.custom_domains.acme.email=your@email
+      - --certificatesresolvers.custom_domains.acme.email=${SHEPHERD_ACME_EMAIL}
       - --certificatesresolvers.custom_domains.acme.storage=/tls-certificates/acme.json
       - --certificatesresolvers.custom_domains.acme.httpchallenge.entrypoint=http
+    environment:
+      # lego, Traefik's ACME client, reads each variable from the file its _FILE twin names: one
+      # token, with Zone:Read and DNS:Edit on v-herd.app's zone alone, serves both (R_dns_api). On the
+      # testbed no file is there, and nothing reads it.
+      - CF_DNS_API_TOKEN_FILE=/run/secrets/cloudflare-token
+      - CF_ZONE_API_TOKEN_FILE=/run/secrets/cloudflare-token
     labels:
       # Traefik routes every container it sees unless told not to, itself included (R_traefik).
       - "traefik.enable=false"
@@ -67,8 +89,10 @@ services:
     volumes:
       # So that Traefik can listen to the Docker events
       - /var/run/docker.sock:/var/run/docker.sock
-      # Traefik DNS certificate storage
+      # acme.json, both resolvers' accounts and certificates; on the testbed, its certificate.
       - /var/opt/shepherd/tls-certificates:/tls-certificates
+      # The Cloudflare token, which install-box hands over and `install` keeps here.
+      - /etc/shepherd/traefik:/run/secrets:ro
   jenkins:
     # Built on the box from ./jenkins: upstream's LTS, the plugins in plugins.txt, configured by
     # casc.yaml at every start. `install` builds it; `docker compose build --pull jenkins` rebuilds
@@ -137,12 +161,9 @@ services:
     networks:
       - admin.int
     labels:
+      # No TLS label: the https entrypoint's defaults serve the wildcard (D_wildcard_cert).
       - "traefik.http.routers.admin_shepherd.entrypoints=https"
       # /jenkins/ is Jenkins' alone, on admin.int: Traefik answers it with a 404 (D_deploy_endpoint).
       # The domain is .env's, which `install` writes from config.json.
-      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN:?run ./install: it writes .env}`) && !PathPrefix(`/jenkins`)"
-      - "traefik.http.routers.admin_shepherd.tls=true"
-      - "traefik.http.routers.admin_shepherd.tls.certresolver=default_shepherd"
-      - "traefik.http.routers.admin_shepherd.tls.domains[0].main=${SHEPHERD_DOMAIN}"
-      - "traefik.http.routers.admin_shepherd.tls.domains[0].sans=*.${SHEPHERD_DOMAIN}"
+      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN}`) && !PathPrefix(`/jenkins`)"
     restart: always

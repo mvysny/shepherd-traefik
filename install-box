@@ -38,6 +38,10 @@
 # PREREQUISITES
 # -------------
 # - Here: JDK 21 for Gradle, git, GNU tar.
+# - Here, when the domain is v-herd.app: ~/.config/shepherd/cloudflare-token, the Cloudflare API
+#   token Traefik orders the wildcard with (README.md -> https). It rides in the push, and install
+#   keeps it on the box when the box has none yet (D_wildcard_cert in design/decisions.md). Any
+#   other domain gets no token.
 # - The box: Ubuntu 26.04 (installer/install says what else), reachable over SSH_COMMAND, with curl.
 #
 # WHY THIS IS NEEDED
@@ -65,6 +69,14 @@ if [[ -n "${SHEPHERD_DOMAIN:-}" ]]; then
   install_env="SHEPHERD_DOMAIN=$SHEPHERD_DOMAIN"
 fi
 
+# The Cloudflare token goes to v-herd.app alone, as the push's cloudflare-token.
+readonly TOKEN="$HOME/.config/shepherd/cloudflare-token"
+token=()
+if [[ "${SHEPHERD_DOMAIN:-v-herd.app}" == v-herd.app ]]; then
+  [[ -s "$TOKEN" ]] || die "no $TOKEN: v-herd.app's Traefik needs its Cloudflare token (README.md -> https)"
+  token=(-C "$(dirname "$TOKEN")" "$(basename "$TOKEN")")
+fi
+
 # --- The admin, built here --------------------------------------------------------------------------------
 version="$(git -C "$REPO" describe --always --dirty)"
 log "building the admin $version in production mode"
@@ -90,7 +102,7 @@ rm -rf "$dir/installer.old"
 if [ -d "$dir/installer" ]; then mv "$dir/installer" "$dir/installer.old"; fi
 mv "$in/installer" "$dir/installer"
 rm -rf "$dir/installer.old"
-'"$install_env"' "$dir/installer/install" </dev/null
+'"$install_env"' SHEPHERD_CLOUDFLARE_TOKEN_FILE="$in/cloudflare-token" "$dir/installer/install" </dev/null
 rm -rf "$ctx.old"
 mv "$ctx" "$ctx.old"
 mv "$in/admin-image" "$ctx"
@@ -111,14 +123,15 @@ until curl -fs -o /dev/null "http://$ip:8080/"; do
 done
 echo "==> the admin answers"'
 
-# The push, one tar: installer/ as it is in the working tree, and the admin's build context laid out as
-# the root Dockerfile expects it, under admin-image/.
+# The push, one tar: installer/ as it is in the working tree, the admin's build context laid out as
+# the root Dockerfile expects it, under admin-image/, and on v-herd.app the token. It lands in a 0700
+# folder on the box, removed when the script there exits.
 log "pushing installer/ and the admin to the box"
 {
   git -C "$REPO" ls-files -z -- installer
   git -C "$REPO" ls-files -z --others --exclude-standard -- installer
   printf '%s\0' Dockerfile shepherd-web/build/install/shepherd-web shepherd-cli/build/install/shepherd-cli
-} | tar -C "$REPO" --null -T - -czf - --owner=0 --group=0 --numeric-owner \
+} | tar -C "$REPO" --null -T - "${token[@]}" -czf - --owner=0 --group=0 --numeric-owner \
       --transform 's,^Dockerfile$,admin-image/Dockerfile,' \
       --transform 's,^shepherd-\(web\|cli\)/build/install/,admin-image/,' |
   "$@" "sudo sh -c '$remote'"

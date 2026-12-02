@@ -24,6 +24,10 @@
 #                    at https://<id>.$SHEPHERD_DOMAIN. Default v-herd.app; the testbed passes
 #                    shepherd2.test. Read only when config.json is first written: a box never changes
 #                    its domain (D_wildcard_cert in design/decisions.md).
+#   SHEPHERD_CLOUDFLARE_TOKEN_FILE
+#                    a file holding the Cloudflare API token v-herd.app's Traefik orders the wildcard
+#                    with, which ../install-box hands over. Copied when the box has no token yet,
+#                    ignored on any other domain, and a missing file is no error.
 #
 # PREREQUISITES
 # -------------
@@ -44,7 +48,12 @@
 # - /var/opt/shepherd: jenkins_home, podman, Jenkins' podman store with every project's build cache,
 #   tls-certificates, admin, the admin's state (D_admin_state), and admin-image, empty, the build
 #   context of the admin's image, which ../install-box fills from the dev box (D_java_admin);
-# - .env beside this script, the domain docker-compose.yaml's labels read, from config.json's hostDNS;
+# - .env beside this script, the values docker-compose.yaml reads: the domain and the ACME email,
+#   from config.json, and the wildcard's resolver, none on the testbed (D_wildcard_cert);
+# - TLS: on v-herd.app the Cloudflare token, /etc/shepherd/traefik/cloudflare-token; on any other
+#   domain, the testbed's, a self-signed wildcard for it, testbed.crt and testbed.key in
+#   /var/opt/shepherd/tls-certificates, and dynamic/testbed.yaml there, which makes it Traefik's
+#   default certificate (D_wildcard_cert);
 # - /etc/shepherd/config.json, the box-wide settings (D_admin_state); in /etc/shepherd/jenkins,
 #   admin-password, the password of Jenkins' one account, and deploy-token, which Jenkins' build step
 #   shows the admin's /jenkins/ endpoints (D_deploy_endpoint): both random, both read by Jenkins and
@@ -142,12 +151,11 @@ if ! cmp -s "$INSTALLER_DIR/jenkins/shepherd-jenkins.apparmor" "$PROFILE" \
   apparmor_parser -r "$PROFILE"
 fi
 
-# --- Jenkins: the password of its one account, the token its build step shows the admin, and its
-# image. The folder is mounted into Jenkins at /run/secrets, where casc.yaml reads the password at
-# every start and shepherd-build the token at every build. A deleted file and a re-run make a new
-# secret: a password counts once both containers restart, a token at the next build. Owned by uid
-# 1000, Jenkins', and read by the admin as root. The image is built from jenkins/ when missing;
-# refreshing it is `docker compose build --pull jenkins`, never a re-run ----------------------------------
+# --- Jenkins: the password of its one account and the token its build step shows the admin; its image
+# comes after .env, below. The folder is mounted into Jenkins at /run/secrets, where casc.yaml reads the
+# password at every start and shepherd-build the token at every build. A deleted file and a re-run make
+# a new secret: a password counts once both containers restart, a token at the next build. Owned by
+# uid 1000, Jenkins', and read by the admin as root ------------------------------------------------------------
 secret_once() {  # NAME
   local file="/etc/shepherd/jenkins/$1" tmp
   [[ -s "$file" ]] && return
@@ -161,10 +169,6 @@ secret_once() {  # NAME
 mkdir_once /etc/shepherd/jenkins 0700 1000
 secret_once admin-password
 secret_once deploy-token
-if ! docker image inspect shepherd-jenkins >/dev/null 2>&1; then
-  log "building shepherd-jenkins"
-  docker compose -f "$INSTALLER_DIR/docker-compose.yaml" build --pull jenkins
-fi
 
 # --- config.json, the box-wide settings: written once, root-only, and never rewritten.
 # buildResources and buildTimeoutMinutes are every build's caps,
@@ -205,13 +209,62 @@ EOT
   mv "$tmp" /etc/shepherd/config.json
 fi
 
-# --- .env: the domain for docker-compose.yaml's labels, from config.json, which owns it. install-box
-# replaces this folder at every push, so a re-run writes it again --------------------------------------------
+# --- TLS, by the domain config.json holds (D_wildcard_cert). v-herd.app: Traefik's resolver orders the
+# wildcard over Cloudflare DNS-01, with the token install-box hands over, kept once it is here, so a
+# re-run never replaces it. Any other domain, the testbed's: a self-signed wildcard, made once, which
+# Traefik's file provider serves as its default certificate. Both folders on every box, since
+# docker-compose.yaml mounts and reads them on every box ---------------------------------------------------
 host_dns=$(jq -r .hostDNS /etc/shepherd/config.json)
-dotenv="SHEPHERD_DOMAIN=$host_dns"
+readonly TOKEN=/etc/shepherd/traefik/cloudflare-token
+readonly TLS=/var/opt/shepherd/tls-certificates
+mkdir_once /etc/shepherd/traefik 0700
+mkdir_once "$TLS/dynamic" 0700
+if [[ "$host_dns" == v-herd.app ]]; then
+  resolver=default_shepherd
+  if [[ ! -s "$TOKEN" && -s "${SHEPHERD_CLOUDFLARE_TOKEN_FILE:-}" ]]; then
+    log "writing $TOKEN"
+    tmp=$(mktemp /etc/shepherd/traefik/.cloudflare-token.XXXXXX)  # mode 0600; renamed into place, never half-written
+    cat "$SHEPHERD_CLOUDFLARE_TOKEN_FILE" > "$tmp"
+    chmod 0400 "$tmp"
+    mv "$tmp" "$TOKEN"
+  fi
+else
+  resolver=''
+  if [[ ! -s "$TLS/dynamic/testbed.yaml" ]]; then
+    log "making a self-signed wildcard for $host_dns"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \
+      -subj "/CN=$host_dns" -addext "subjectAltName=DNS:$host_dns,DNS:*.$host_dns" \
+      -keyout "$TLS/testbed.key" -out "$TLS/testbed.crt"
+    # Written last: its presence is what tells a re-run the certificate is made.
+    cat > "$TLS/dynamic/testbed.yaml" <<'EOT'
+# Written by installer/install: the testbed's self-signed wildcard, served for every name
+# (D_wildcard_cert in design/decisions.md).
+tls:
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /tls-certificates/testbed.crt
+        keyFile: /tls-certificates/testbed.key
+EOT
+  fi
+fi
+
+# --- .env: the values docker-compose.yaml reads, the domain and the ACME email from config.json, which
+# owns them, and the wildcard's resolver. install-box replaces this folder at every push, so a re-run
+# writes it again ------------------------------------------------------------------------------------------------
+dotenv="SHEPHERD_DOMAIN=$host_dns
+SHEPHERD_ACME_EMAIL=$(jq -r .adminEmail /etc/shepherd/config.json)
+SHEPHERD_CERT_RESOLVER=$resolver"
 if [[ "$(cat "$INSTALLER_DIR/.env" 2>/dev/null || true)" != "$dotenv" ]]; then
   log "writing $INSTALLER_DIR/.env"
   printf '%s\n' "$dotenv" > "$INSTALLER_DIR/.env"
+fi
+
+# --- Jenkins' image, built from jenkins/ when missing, through compose, which reads .env for every
+# service. Refreshing it is `docker compose build --pull jenkins`, never a re-run ----------------------------
+if ! docker image inspect shepherd-jenkins >/dev/null 2>&1; then
+  log "building shepherd-jenkins"
+  docker compose -f "$INSTALLER_DIR/docker-compose.yaml" build --pull jenkins
 fi
 
 # --- What is left to the operator ----------------------------------------------------------------------------
@@ -221,12 +274,19 @@ Installed. Still by hand, until the installer does it:
 
 1. The admin, built on the dev box: from a checkout of this repo there, ./install-box ssh root@<this
    box>. When it was ./install-box that ran this, the admin is next, with nothing to do.
-2. Traefik's ACME email, the placeholder your@email in installer/docker-compose.yaml: set it in the
-   repo, not here, since install-box replaces this folder.
-3. Start Traefik and Jenkins:
+2. Start Traefik and Jenkins:
      cd $INSTALLER_DIR && docker compose up -d
-4. Sign in at https://admin.$host_dns as $(jq -r .adminEmail /etc/shepherd/config.json), with the password the admin
+3. Sign in at https://admin.$host_dns as $(jq -r .adminEmail /etc/shepherd/config.json), with the password the admin
    wrote at its first start: sudo cat /var/opt/shepherd/admin/admin-password
-
-Then try: shepherd-cli stats
 EOT
+if [[ "$host_dns" == v-herd.app && ! -s "$TOKEN" ]]; then
+  cat <<EOT
+
+No Cloudflare token in $TOKEN, so Traefik cannot get the wildcard, and every https
+request gets its fallback certificate. Save the token on the dev box as ~/.config/shepherd/cloudflare-token
+(README.md -> https) and run ./install-box again, then restart Traefik:
+  cd $INSTALLER_DIR && docker compose restart traefik
+EOT
+fi
+echo
+echo "Then try: shepherd-cli stats"

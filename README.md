@@ -40,7 +40,8 @@ admin where anyone with a vaadin.com Google account registers and runs their own
 
 ssh into the machine as root & update all packages & reboot.
 
-Then, from a checkout of this repo on your own machine, with JDK 21:
+Then, from a checkout of this repo on your own machine, with JDK 21 and the Cloudflare token saved
+there ([https](#https)):
 ```bash
 $ ./install-box ssh root@v-herd.app
 ```
@@ -50,8 +51,8 @@ then builds the admin here and starts it there. The box needs no checkout of thi
 installs Docker itself, so there is nothing to `apt install` beforehand. It is intended for Ubuntu
 26.04; on anything else, don't run it — read it and replicate its commands by hand. Both prompt for
 nothing and are safe to run again (each step runs only when its result is missing), and `install`
-**ends by printing a numbered list of manual follow-up steps** (Traefik's ACME email,
-`docker compose up -d`). Those steps are not optional and are not repeated here — work through them
+**ends by printing a numbered list of manual follow-up steps** (`docker compose up -d`, the
+first sign-in). Those steps are not optional and are not repeated here — work through them
 from the terminal. Jenkins needs none: `install` builds its image, `shepherd-jenkins`, configured as
 code with no setup wizard, and gives its one account a random password in
 `/etc/shepherd/jenkins/admin-password`.
@@ -61,8 +62,22 @@ change goes into this repo and reaches the box by `./install-box` again.
 
 ## https
 
-Configure Traefik to use https via Let's Encrypt in DNS wildcard mode:
-[2 Vaadin Apps 1 Traefik](https://mvysny.github.io/2-vaadin-apps-1-traefik/).
+Every app and the admin are on https under one certificate for `*.v-herd.app` and `v-herd.app`,
+which Traefik orders from Let's Encrypt over DNS-01 at Cloudflare, where the zone is, and renews by
+itself (`design/decisions.md` → `D_wildcard_cert`). It needs two things at Cloudflare:
+
+- the zone's `@` and `*` A records pointing at the box, **DNS only**, not proxied;
+- an API token with **Zone / Zone / Read** and **Zone / DNS / Edit**, on the zone `v-herd.app`
+  alone, saved on your own machine as `~/.config/shepherd/cloudflare-token`, mode 0600. Where to
+  click is in the owner's `cloudflare` skill, «An API token».
+
+`./install-box` refuses to install v-herd.app without that file. It carries the token in its push,
+and `install` keeps it on the box as `/etc/shepherd/traefik/cloudflare-token`, root-only, and never
+replaces it. A new token: delete that file on the box, run `./install-box` again, then
+`docker compose restart traefik` in `/opt/shepherd-traefik/installer`.
+
+Until Traefik holds the certificate, every https request gets its own self-signed fallback; a
+failed order shows in `docker logs int_traefik`.
 
 A project's custom domains get a certificate each from Let's Encrypt over HTTP-01, through Traefik's
 second resolver, `custom_domains` (`design/decisions.md` → `D_custom_https`), so the box's port 80

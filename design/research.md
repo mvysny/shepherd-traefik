@@ -940,6 +940,19 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
 - With no default certificate, Traefik falls back to one it generates, self-signed, and logs
   `No default certificate, fallback to the internal generated certificate`. **[docs; the log line
   verified 2026-12-01, Traefik v3.8]**
+- The static configuration comes from "three different, mutually exclusive (i.e. you can use only
+  one at the same time)" sources: a configuration file, command-line arguments, environment variables
+  ([configuration overview](https://doc.traefik.io/traefik/getting-started/configuration-overview/)).
+  **[docs, read 2026-12-02]**
+- `--entrypoints.https.http.tls.certresolver=` with an empty value, beside the entrypoint's
+  `domains[0]` pair, acted as no resolver: every router on the entrypoint with no TLS label answered
+  over https with the default certificate, which `curl --cacert` verified, and Traefik logged
+  nothing. **[verified 2026-12-02, Traefik v3.8.0]**
+- A resolver declared with `dnschallenge.provider=cloudflare` and no credentials, which no router or
+  entrypoint names, logged nothing at Traefik's start or since, at the default log level.
+  **[verified 2026-12-02, Traefik v3.8.0]**
+- `--providers.file.directory` read the default store's `defaultCertificate` from a file in that
+  folder, as `--providers.file.filename` does. **[verified 2026-12-02, Traefik v3.8.0]**
 - Traefik adds no `Strict-Transport-Security` header unasked: the headers reference lists only the
   `X-Forwarded-*` headers and `X-Real-Ip` as added by default
   ([headers](https://doc.traefik.io/traefik/reference/routing-configuration/http/middlewares/headers/)).
@@ -1088,6 +1101,16 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
   DNS-01 against GoDaddy runs lego's `godaddy` provider
   ([ACME reference](https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/)).
   **[docs — Traefik]**
+- lego's `cloudflare` provider takes `CF_DNS_API_TOKEN`, a token with `DNS:Edit`, and
+  `CF_ZONE_API_TOKEN`, one with `Zone:Read`: "It is possible to use the same api token for both
+  variables if it is given `Zone:Read` and `DNS:Edit` permission for the zone"
+  ([lego Cloudflare](https://go-acme.github.io/lego/dns/cloudflare/)). **[docs — lego, 2026-12-02]**
+- The same page asks one token for "Zone / Zone / Read" and "Zone / DNS / Edit", and calls
+  `CF_ZONE_API_TOKEN` optional; it says nothing of what lego uses for the zone lookup without it.
+  **[docs — lego, 2026-12-02]**
+- "The environment variable names can be suffixed by `_FILE` to reference a file instead of a
+  value" (lego's Cloudflare page), so `CF_DNS_API_TOKEN_FILE` names a file holding the token.
+  **[docs — lego, 2026-12-02]**
 - lego's `godaddy` provider page carries GoDaddy's own warning: "GoDaddy has recently (2024-04)
   updated the account requirements … Management and DNS APIs: Limited to accounts with 10 or more
   domains and/or an active Discount Domain Club plan"
@@ -1134,6 +1157,15 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
 - A Compose service with both `build:` and `image:`, its image missing, is pulled first, and only
   after `pull access denied` is it built; with `pull_policy: never` it is built with no pull. Either
   way a present image is used as it is, not rebuilt. **[verified 2026-12-01, Compose 2.40.3]**
+- Merging Compose files, a later file's `command`, `entrypoint` and `healthcheck.test` replace the
+  earlier one's rather than add to it
+  ([merge](https://docs.docker.com/reference/compose-file/merge/)). **[docs — read through a mirror
+  of that page, 2026-12-02]**
+- `docker compose build jenkins` failed on a `${VAR?…}` in the `traefik` service's `command` whose
+  variable `.env` did not set: `error while interpolating services.traefik.command.[]: required
+  variable SHEPHERD_CERT_RESOLVER is missing a value`. Until then the same build ran, with no
+  `.env`, past a `${VAR:?…}` in another service's labels. **[verified 2026-12-02, Compose on Ubuntu
+  26.04; the difference unexplained]**
 - The host's `docker` CLI from Ubuntu 26.04, mounted into the Jenkins image, which is Debian, ran
   there against the host's daemon: client and server 29.1.3. **[verified 2026-12-01]**
 

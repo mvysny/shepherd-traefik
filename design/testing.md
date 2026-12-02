@@ -76,11 +76,9 @@ trimmed.
   contract, so a builder is tried in a minute rather than with a cold Vaadin build. Its `pom.xml`
   header says what it is, `hello.Main` what its page tells a check. The owner's Vaadin apps stay
   the realistic run.
-- **Until the installer writes TLS (`D_wildcard_cert`), a run gives the box its certificate by
-  hand**: a self-signed wildcard for `shepherd2.test` from `openssl` in `tls-certificates`, named
-  as the default certificate in a file Traefik's file provider reads, `--entrypoints.https.http.tls=true`,
-  and the admin's router left with `tls=true` alone. The next `install` replaces the hand-edited
-  compose file.
+- **The installer gives the testbed its certificate** (`D_wildcard_cert`): a self-signed wildcard
+  for `shepherd2.test`, `tls-certificates/testbed.crt`, which Traefik serves for every name, and
+  which a check copies out once as its `--cacert` (`testbed/testbed`'s header has the line).
 - **Custom domains' https runs against Pebble on the VM**: `ghcr.io/letsencrypt/pebble` and
   `pebble-challtestsrv` on a network of their own, Pebble's config validating on :80 and :443
   rather than its test ports, resolving through challtestsrv, whose default AAAA answer, `::1`,
@@ -627,3 +625,31 @@ then the web admin driven from the dev box's headless browser through an SSH tun
   project list asks Jenkins.
 - **It does not prove**: Google sign-in, which needs v-herd.app's origin (level 4); a restart
   keeping the password, which `UserRegistryTest` covers.
+
+### installer-tls — the installer writing Traefik's TLS, on the testbed
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `testbed/testbed install` at `692dcc3-dirty`,
+then `docker compose up -d` (install's step 2), then a container of `traefik:v3.8` on its own
+`hello.shepherd` network, serving `/ping` on 8080, with the three labels the admin gives an app and
+no TLS label. The certificate was copied out and passed as `--cacert`. What Traefik did is
+research: new bullets in `R_traefik_tls`.
+
+- **The first run stopped at Jenkins' image**: `install` built it through compose before writing
+  `.env`, and compose read Traefik's `command`, whose resolver had no value yet (`R_install`). The
+  image is now built after `.env`. The re-run finished the box; a second fresh box then installed in
+  246 s, in the new order: `config.json`, the TLS folders, the certificate, `.env`, Jenkins' image.
+- **`install` made the testbed's TLS**: `testbed.crt`, EC P-256, `CN=shepherd2.test` with
+  `shepherd2.test` and `*.shepherd2.test` as SANs and `CA:TRUE`, ten years; `testbed.key` 0600;
+  `dynamic/testbed.yaml`; `/etc/shepherd/traefik` empty. `.env` held the domain, the email
+  `mavi@vaadin.com` and an empty `SHEPHERD_CERT_RESOLVER`. A re-run of `install` logged no step, and
+  the certificate's and key's checksums stayed.
+- **Every router got the certificate with no TLS label**: `admin.shepherd2.test` answered 200 and
+  the app's `/ping` `OK`, both verified by `curl --cacert`; a name no router has got a verified 404;
+  :80 had no router for the admin, a 404.
+- **Traefik logged nothing**, from its start through both routers: neither the empty resolver nor
+  `default_shepherd`, declared with Cloudflare and no token, drew a line.
+- **`shepherd-cli stats` answered** once Jenkins was up; a minute before, a 503.
+- **It does not prove**: v-herd.app's half, an order over Cloudflare DNS-01 with the token
+  `install-box` carries (level 3 or 4); the token's trip, run only as the `tar` invocation on the
+  dev box, the token at 0600 in the archive; `uninstall` taking `/etc/shepherd/traefik`, which its
+  `rm -rf /etc/shepherd` covers.

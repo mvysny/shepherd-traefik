@@ -22,7 +22,8 @@ once its projects have moved; nothing migrates from its install.
 - **Traefik** routes `https://<id>.v-herd.app` from the host's network, joining no app's
   (`D_network_per_project`), with no API (`D_hosting_firewall`), and issues the wildcard itself over
   Cloudflare DNS-01, its resolver and names on the `https` entrypoint and no TLS label on any
-  router (`D_wildcard_cert`).
+  router (`D_wildcard_cert`): written, and run on the testbed under its self-signed wildcard
+  (`testing.md` → *installer-tls*); the order over Cloudflare first runs with the owner's token.
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and on the
   testbed makes the self-signed wildcard Traefik serves there. **Running it again is the recovery** (the owner, 2026-12-01), so it
   converges a live box: it keeps the secrets it finds, restarts Docker only when `daemon.json`
@@ -32,9 +33,10 @@ once its projects have moved; nothing migrates from its install.
   `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then Jenkins' image and password (`testing.md` → *jenkins*); then
   `.env` for compose's labels, and the admin's image through `install-box`, which pushes and runs it
   from the dev box (`D_java_admin`); then `adminEmail`, and v-herd.app's `googleSSOClientId` on
-  v-herd.app alone (`D_admin_login`). Still to come: the testbed's certificate, Traefik's ACME
-  email, `docker compose up -d` and the doctor; until then its closing block lists them as manual
-  steps.
+  v-herd.app alone (`D_admin_login`); then TLS, the testbed's certificate or v-herd.app's
+  Cloudflare token, which `install-box` carries from the dev box, and `.env` with the ACME email,
+  `adminEmail` (`D_wildcard_cert`). Still to come: `docker compose up -d` and the doctor; until then
+  its closing block lists the first as a manual step.
 
 ## The first cut
 
@@ -44,16 +46,18 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 
 - **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
   and hidden (done), the fixed values written into `config.json` (done), the testbed's self-signed
-  certificate;
+  certificate (done), `docker compose up -d`;
 - **the admin built on the box**, since no image of it is published any more: `install-box`
-  (`D_java_admin`);
+  (`D_java_admin`), done;
 - **the build step**, herokuish on rootless podman inside `int_jenkins`, picking the buildpack:
   written, and run under Jenkins on the testbed;
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
   (`R_traefik`): written, and run on the testbed (`testing.md` → *build-step-jenkins*);
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`):
   written; the password run on the testbed, Google's half first on the real box;
-- **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
+- **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`): written, with the
+  zone on Cloudflare since 2026-12-02 and its `@` and `*` records at the box; the order waits on
+  the owner's token.
 
 Rehearsed on the testbed first; the https half first runs on the real box, which stays disposable
 until the first colleague's project lands. Everything in the next paragraph waits until before

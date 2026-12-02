@@ -388,20 +388,30 @@ app, ever.**
   once however many routers inherit it (`R_traefik_tls`).
 - **Traefik's own ACME client issues and renews it**, through the resolver `default_shepherd` with
   the DNS-01 challenge against Cloudflare, and keeps it in `acme.json` under
-  `/var/opt/shepherd/tls-certificates`. Not yet built: `docker-compose.yaml` declares the resolver
-  with no challenge and a placeholder email, and every router still carries its own `tls` labels.
-- **The zone is v-herd.app's, at Cloudflare, where the domain is registered**: `@` and `*` A records
-  pointing at the box, DNS only. Proxied, Cloudflare would terminate TLS in front of the box, which
-  is another design. The box holds one API token, scoped to DNS edits on that one zone.
+  `/var/opt/shepherd/tls-certificates`. The ACME email is `config.json`'s `adminEmail`.
+- **The zone is v-herd.app's, at Cloudflare, where the domain is registered** (Cloudflare Registrar,
+  2026-12-02): `@` and `*` A records pointing at the box, DNS only. Proxied, Cloudflare would
+  terminate TLS in front of the box, which is another design. The box holds one API token, scoped to
+  that one zone: DNS edits, and reading the zone, which lego needs to find it (`R_dns_api`). It is
+  `/etc/shepherd/traefik/cloudflare-token`, root-only, which lego reads through
+  `CF_DNS_API_TOKEN_FILE`.
+- **The token comes from the dev box**: `install-box` carries `~/.config/shepherd/cloudflare-token`
+  in its push when it installs v-herd.app, and refuses to install v-herd.app without it; the
+  installer keeps it when the box has none, and never replaces one. A fresh box, a box after
+  `uninstall` and the rehearsal (`design/testing.md`, level 3) all get it with no step by hand.
 - **The testbed serves a self-signed wildcard for `shepherd2.test`**: the installer makes it with
   `openssl` into `/var/opt/shepherd/tls-certificates`, and Traefik serves it as its default
   certificate through its file provider, the one place a certificate file is configured
-  (`R_traefik_tls`); no resolver, no token, password sign-in (`D_admin_login`). Everything else is
-  v-herd.app's: the entrypoints, the router labels, the `https://` URLs. The admin knows no mode;
-  the installer's Traefik configuration is the whole difference. A check verifies the certificate
-  with `curl --cacert`, never `-k` (`design/testing.md`). Which of the two a box runs is fixed at
-  install by the domain the installer writes as `hostDNS` (`D_java_admin`), and never switched on a
-  live box. Not yet built: the installer makes no certificate.
+  (`R_traefik_tls`); no resolver on the entrypoint, no token, password sign-in (`D_admin_login`).
+  Everything else is v-herd.app's: Traefik's flags, the router labels, the `https://` URLs. The
+  admin knows no mode. **One set of Traefik flags serves both**, in `docker-compose.yaml`, and the
+  installer writes what differs into `.env` beside it: the domain, and the entrypoint's resolver,
+  `default_shepherd` on v-herd.app and empty on the testbed, which Traefik takes as none
+  (`R_traefik_tls`). The file provider reads a folder there, which holds the testbed's certificate
+  and is empty on v-herd.app; the resolver is declared on the testbed too, and idles there. A check
+  verifies the certificate with `curl --cacert`, never `-k` (`design/testing.md`). Which of the two
+  a box runs is fixed at install by the domain the installer writes as `hostDNS` (`D_java_admin`),
+  and never switched on a live box.
 
 **A wildcard is DNS-01 by definition** (`R_tls_wildcard`), and DNS-01 issues before any app exists,
 without the box answering anything. **On `.app`, a certificate error is a dead end**: all of `.app`
@@ -424,7 +434,13 @@ only difference: the testbed routes exactly as v-herd.app does, and the https re
 (`design/testing.md`, level 3) is left to test issuance alone. Plain http there, the earlier
 answer, put the mode into the admin, which would have written http-only labels and `http://` URLs
 on the testbed, so the labels v-herd.app runs would first have run at the rehearsal or on the real
-box.
+box. **One set of flags, its values in `.env`**, because Traefik takes its static configuration from
+one source alone, flags, a file or env vars (`R_traefik_tls`), so the testbed's setting cannot be
+laid over v-herd.app's; with two copies of the flags, one per mode, the testbed would drift from
+what v-herd.app runs, which is what it is there to catch. **The token travels from the dev box**
+because the repo is public and holds no secret, and the dev box already holds the one SSH key that
+reaches the box (`D_single_operator`); a file put on the box by hand would be lost to every
+`uninstall` and missing on every new box, a step nobody does often enough to remember.
 
 Why not Traefik's generated certificate on the testbed, which costs nothing: a check can pass it
 only with `curl -k`, which accepts any certificate, so it cannot tell the wildcard from the
@@ -440,13 +456,18 @@ process; and Ubuntu's `certbot-dns-cloudflare` runs on a `cloudflare` library it
 (`R_dns_api`). Why not lego beside Traefik: the same client Traefik embeds, run a second time by us,
 with no timer of its own, and in Ubuntu's archive a major version behind, on 24.04 at least
 (`R_dns_api`). Why not another DNS provider: v-herd.app is registered at Cloudflare, so its zone is
-there with nothing to move; no provider besides GoDaddy was weighed against it.
+there with nothing to move; no provider besides GoDaddy was weighed against it. Why not a compose
+override per mode, picked by `.env`: Compose replaces a service's `command` rather than merging it
+(`R_install`), so the override would carry Traefik's every flag again, the drift above. Why not the token copied
+onto the box by hand: the step that every new box and every reinstall forgets.
 
 The cost. **A wildcard covers no custom domain**; those get a certificate each, over HTTP-01
 (`D_custom_https`). **The zone is tied to Cloudflare**; moving it is a change to the resolver's
-configuration and a new token, not a flag. **A DNS API token lives on the box**, root-only; it can
-rewrite the zone, which makes it a bigger secret than any certificate, and one more reason
-`D_single_operator` holds. **The testbed exercises TLS but not issuance**: the resolver, the token
+configuration and a new token, not a flag. **A DNS API token lives on the box**, root-only, and on
+the dev box; it can rewrite the zone, which makes it a bigger secret than any certificate, and one
+more reason `D_single_operator` holds. **A new token reaches the box by hand**: the installer never
+replaces the one it has, so rotating it is deleting the box's file, `install-box` again, and a
+restart of Traefik. **The testbed exercises TLS but not issuance**: the resolver, the token
 and Google sign-in first run on a box with a real zone.
 
 ## D_custom_https — Why does each custom domain get its own certificate over HTTP-01, on a router of its own?

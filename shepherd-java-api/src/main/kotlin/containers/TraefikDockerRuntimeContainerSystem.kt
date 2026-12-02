@@ -101,12 +101,10 @@ public class TraefikDockerRuntimeContainerSystem(
         // (R_traefik in design/research.md). Every router of the container uses this one service.
         cmdline.addAll(listOf("--label", "traefik.http.services.shepherd_${project.id.id}.loadbalancer.server.port=${ProjectRuntime.PORT}"))
         if (project.publication.publishOnMainDomain) {
+            // No TLS label: the https entrypoint's TLS defaults serve the wildcard, and a label of the
+            // router's own would replace them (D_wildcard_cert).
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.entrypoints=https"))
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.rule=Host(`${project.id.id}.${hostDNS}`)"))
-            cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.tls=true"))
-            cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.tls.certresolver=default_shepherd"))
-            cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.tls.domains[0].main=${hostDNS}"))
-            cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.tls.domains[0].sans=*.${hostDNS}"))
         }
         // Sorted, so that updateProjectConfig sees a reordered set as no change.
         val customDomains = project.publication.additionalDomains.sorted()

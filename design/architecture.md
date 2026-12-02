@@ -4,9 +4,8 @@ How the pieces compose — what no single symbol can say and what would be expen
 the box's inventory, the wiring, the flows, where to start reading. **Normative: the code
 conforms.** Change this file first, then the code. Not here: why (`decisions.md` — cite the `D_`),
 what upstream does (`research.md` — cite the `R_`), one symbol's or one script's behaviour (its doc
-comment or comment header), the module map (`AGENTS.md`). The installer's remaining manual steps,
-the wildcard certificate and the routers' TLS labels among them, are not built yet; for those, this
-file is the target.
+comment or comment header), the module map (`AGENTS.md`). The installer's remaining manual steps
+are not built yet; for those, this file is the target.
 
 ---
 
@@ -21,6 +20,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   routes `https://<id>.v-herd.app` by their labels to each container's IP, joining none of their
   networks (`D_network_per_project`), and holds the one wildcard certificate, set with its resolver
   on the `https` entrypoint, so no router under v-herd.app carries a TLS label (`D_wildcard_cert`).
+  It orders it over Cloudflare DNS-01 with the token in `/etc/shepherd/traefik`, mounted at
+  `/run/secrets`. On the testbed the entrypoint names no resolver, and its file provider serves the
+  self-signed wildcard `install` made; the flags are the same, their values from `.env`.
   A project's custom domains get a certificate each from a second resolver, `custom_domains`, over
   HTTP-01, which their routers name (`D_custom_https`); `acme.json` holds both resolvers'.
   It gives a request ten minutes to arrive, upload body included (`D_upload_timeout`).
@@ -60,7 +62,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   user, `hostDNS`, the one admin's address, Google sign-in (`D_admin_login`). Unknown keys, and a
   missing domain or admin, fail the load.
   `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
-  `jenkins/admin-password` there, and the build step's token from `jenkins/deploy-token`.
+  `jenkins/admin-password` there, and the build step's token from `jenkins/deploy-token`. Beside
+  them, `traefik/cloudflare-token`, the DNS token on v-herd.app, which `install-box` brings from the
+  dev box (`D_wildcard_cert`).
 - **`/var/opt/shepherd`**: Jenkins' home; `podman`, Jenkins' rootless store, the herokuish image and
   every `cache-<id>`, its files owned by Jenkins' subordinate uids; Traefik's certificates; and
   `admin`, the admin's state,
