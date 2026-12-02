@@ -1,66 +1,121 @@
-# `Q_credentials` — private repos, with Jenkins holding the credentials
+# Private repos: a deploy key per project, made by the admin
 
-Ported 2026-12-01 from shepherd2-dokku's `design/ideas/private-repo-credentials.md`. There the
-question was whether Dokku's per-host `git:auth` token was scoping enough. **Jenkins dissolves it**:
-its credentials store holds one credential per entry, referenced per job, so per-project scoping
-comes free. What is left is wiring and who registers a credential. `v-herd-next.md` lists private
-repos as something v-herd-next must add.
+**Decided 2026-12-02 (the owner): option A below.** Two forges only, **GitHub and
+gitlab.vaadin.com**; nothing else needs a private clone. Next session: the full procedure, step by
+step, from the user ticking *private* to the first build, and from it the open questions answered.
 
-Six of v-herd.eu's projects build from private repos, on a company GitLab and on GitHub over SSH.
+Six of v-herd.eu's projects build from private repos, on gitlab.vaadin.com and on GitHub over SSH.
+`v-herd-next.md` lists private repos as something v-herd-next must add (`F_private_repos` in
+`features-to-preserve.md`).
 
-## What v2 already has
+## What was wrong with v1/v2's way
 
-- **The descriptor field**, `gitRepo.credentialsID`: a Jenkins credentials UUID (`Project.kt`
-  checks the shape).
-- **The job XML carries it** (`SimpleJenkinsClient.getJobXml`), so Jenkins' git plugin clones with
-  it.
-- **And the admin refuses it**: `TraefikDockerRuntimeContainerSystem`'s `ClientFeatures` says
-  `supportsPrivateRepos = false`, so `validate()` rejects any project that sets it.
-- **v1's procedure**, in `README.md` → *Private Repositories & Credentials*: a machine user with an
-  SSH key, invited read-only to the repo; the box's admin creates the credential in Jenkins and
-  hands its id to the project.
+The README's *Private Repositories & Credentials*: a machine user with an SSH key, invited
+read-only to each repo; the box's admin clicks the credential into Jenkins and types its UUID into
+the project (`gitRepo.credentialsID`, a field only an `ADMIN` sees in the form). One key opens
+every private repo, the box's admin is in the loop once per repo, and nothing ties a project to a
+credential its own owner registered: any UUID is accepted.
 
-## What v-herd-next adds to the picture
+## The idea
 
-- **The credential never reaches the build.** Jenkins clones; the build step streams the checkout
-  into the build container without `.git` (`shepherd-build`'s `--exclude=.git`). The build runs whatever
-  code the repo carries, and it never sees the key, nor does the app.
-- **Jenkins is hidden** (`D_single_operator`), so the box's admin can no longer click a credential
-  into Jenkins' UI from a browser at `jenkins-admin.<domain>`; it is an SSH tunnel, or the admin
-  does it.
-- **`casc.yaml` is applied at every start and declares no credential.** Whether a credential made
-  through the UI or the API survives a restart untouched is **[unverified]**; the testbed check
-  below restarts Jenkins once to see. The SSH host-key strategy, if it needs setting, is a
-  `casc.yaml` line.
+**The admin mints an ed25519 key pair per private project and keeps the private half; the user
+only ever handles the public half.**
 
-## Open, in the order it needs answering
+1. The user ticks *private repo* in the project form and gives the repo's SSH clone URL.
+2. The admin generates the key pair, keeps it, registers the private half as a Jenkins SSH
+   credential whose id derives from the project id (say `deploy-<id>`), and the job's SCM names it.
+3. The project's page shows the public key with where to paste it: GitHub → the repo's Settings →
+   Deploy keys; GitLab → Settings → Repository → Deploy keys. Write access stays off, which is
+   both forges' default **[unverified]**.
+4. Jenkins' poll and clone use the key; the build never sees it, since `shepherd-build` streams the
+   checkout without `.git` into the build container, nor does the app.
+5. Deleting the project deletes its credential and its key. A *new key* button rotates it: the
+   user replaces the deploy key on the forge.
 
-- **`Q_credentials_who`**: who registers a credential?
-  1. **The box's admin, by hand**, as on v1: the owner of a private repo asks, the admin creates the
-     credential in Jenkins and sets its id on the project. The box's admin in the loop once per
-     private repo; six at the cutover. Turning the feature on is one flag.
-  2. **The project's owner, in the web admin**: a key field in the form; the admin creates or
-     updates the credential through Jenkins' credentials API and stores only its id. Self-service,
-     at the price of the admin handling a secret in transit, and of a check that a project may only
-     reference a credential its own owner registered: today any UUID is accepted.
-- **`Q_credential_kind`**: an SSH deploy key per repo (read-only, one repo each on GitHub, which is the
-  scoping we want), a machine user's SSH key (one key, many repos), or an https token as a
-  username-password credential. Jenkins takes all three; the form should offer one. **A hole in
-  Jenkins takes every credential with it**, since it is root on the box and patched only as fast as
-  upstream publishes (`D_docker_traefik`): a deploy key leaks read access to one repo, a machine
-  user's key to all of its repos, and a token whatever its owner reaches. So never a colleague's
-  personal token, and the deploy key where the forge has one.
-- **SSH host keys**: Jenkins' git client checks the host key on an SSH clone, and its default
-  strategy wants a `known_hosts` the container may not have **[unverified]**. The first private
-  clone on the testbed will say.
-- **A reinstall loses them.** The credentials live encrypted in `jenkins_home`, under
-  `/var/opt/shepherd`, which `uninstall` deletes along with the descriptors (`D_admin_state`), so
-  each private repo is registered again with its credential. Should `uninstall-keeps-projects.md`
-  land, the kept descriptors would name ids that no longer exist: re-enter them, or keep Jenkins'
-  credentials too?
+What it buys:
+
+- **One repo per key, read-only.** GitHub refuses a key already attached to another repo ("Key is
+  already in use") **[unverified]**, so a key per project is what GitHub wants anyway.
+- **No secret crosses the browser**: the public key goes out, nothing comes in.
+- **The ownership check disappears.** The credential id is derived, never typed, so a project
+  cannot name another's credential. Registering a project from someone else's private repo gets a
+  public key the repo's owner will never add, so it never clones.
+- **No box admin per repo, no expiry, no rotation chores.** Revoking is the repo's owner deleting
+  the deploy key on the forge.
+- **Same on both forges**, both checked 2026-12-02:
+  - The Vaadin GitHub org allows deploy keys: `gh api orgs/vaadin` answers
+    `deploy_keys_enabled_for_repositories: true`.
+  - gitlab.vaadin.com runs GitLab 19.4.10 Community Edition (`glab api version`); deploy keys and
+    deploy tokens are in every tier.
+- Adding a deploy key takes the repo's admin on GitHub and a Maintainer on GitLab: the owner of a
+  demo repo usually is. A vaadin org repo whose user isn't asks the repo's admin, once.
+
+Who holds the risk: **a hole in Jenkins takes every key with it**, read access to each private repo,
+as under any option here (Jenkins is patched only as fast as upstream publishes,
+`D_docker_traefik`). A key per repo bounds it to read access on those repos, never to a person's
+account.
+
+## What changes
+
+- **The descriptor**: `gitRepo.credentialsID: UUID?` goes; `gitRepo.private: Boolean` (name open)
+  comes. `ClientFeatures.supportsPrivateRepos` turns on, and the form's field becomes a checkbox
+  every user sees, not only an `ADMIN`.
+- **The job XML** (`SimpleJenkinsClient.getJobXml`) names the derived credential id, which it
+  already has the slot for.
+- **The admin creates, replaces and deletes the credential** through Jenkins' credentials REST API.
+- **`casc.yaml` pins github.com's and gitlab.vaadin.com's SSH host keys**, through the git plugin's
+  host key verification, the "manually provided keys" strategy **[unverified: the casc key names]**.
+  Both are public keys, fine in a public repo; a third forge would be one more line.
+- **The README's section** is rewritten for the user's side: tick, copy the key, paste it on the
+  forge.
+- **Cutover**: each of the six private projects' owners adds the new public key once.
+
+## Rejected
+
+- **B: a token the user pastes.** GitHub's are the weak half: a classic token's `repo` scope opens
+  everything its owner reaches; a fine-grained one belongs to a person, expires, acts as them,
+  dies when they leave, and the org may require an owner to approve it. And the user carries a
+  secret into the admin. **GitLab's deploy token is as good as a deploy key** (one repo,
+  `read_repository`, no person behind it, https so no host keys): the fallback for GitLab alone,
+  should the box not reach gitlab.vaadin.com over SSH (`Q_gitlab_ssh`).
+- **C: a GitHub App** (what Vercel, Netlify and Render do): installed on a repo with a click, it lets
+  Shepherd mint a token per clone that lasts one hour; Jenkins' `github-branch-source` plugin has
+  a credential type that mints them **[unverified]**. Rejected for **the ownership gap**: users sign
+  in to the admin through Google, so Shepherd cannot tell who installed the app on GitHub, and once
+  it sits on a vaadin org repo any Vaadiner could register a project from it. Closing that needs a
+  GitHub sign-in on top. Also a vaadin org owner approves each installation, and GitLab gets nothing
+  from it.
+- **D: a machine user**, v1's way: one key opens every repo it was invited to, and a project can
+  point at any of them, so no ownership check is possible.
+
+## Open
+
+- `Q_ssh_url`: the user gives the SSH clone URL (`git@github.com:owner/repo.git`), or the admin
+  converts the https one? Converting is easy for GitHub and guesswork for GitLab's SSH host and
+  port. Either way `validate()` refuses an https URL on a private project.
+- `Q_deploy_key_home`: where does the private half live?
+  1. **In the admin's state**, `/var/opt/shepherd/admin/deploy-keys/<id>`, root-only, the source of
+     truth like the descriptor, and Jenkins holds a copy the admin pushes whenever it creates or
+     updates the job. A Jenkins that lost its credentials is repaired by the next push, and should
+     `uninstall-keeps-projects.md` land, the keys survive with the descriptors and no repo owner
+     adds a key again.
+  2. **In Jenkins alone**, encrypted in `jenkins_home`: one copy, but an uninstall loses every key,
+     and whether a credential made through the API survives a restart under `casc.yaml`, which
+     declares none, is **[unverified]**.
+- `Q_keygen`: how the admin makes the pair. `shepherd-admin` is `eclipse-temurin:21-jre` with no
+  `ssh-keygen` in it **[unverified]**. The JDK generates Ed25519 keys, but the OpenSSH private-key
+  format is hand-written encoding or a library (Apache MINA SSHD's `sshd-common`?); or the image
+  gets `openssh-client`.
+- `Q_gitlab_ssh`: does the new box reach gitlab.vaadin.com over SSH, and on which host and port?
+  The old box cloned it over SSH, so probably.
+- `Q_check_access`: a *test access* button running `git ls-remote` with the key, so the user learns
+  at once that the key isn't on the forge yet rather than from a failed build. Where it runs: the
+  admin has no `git` **[unverified]**; Jenkins does. Or the first build's failure is enough, with
+  `build-failure-notifications.md`.
 
 ## Testbed check, when it lands
 
-A private repo of the owner's, registered with a deploy key: the first build clones, the build
-container has no `.git` and no key, and a project whose descriptor names someone else's credential
-is refused (under 2).
+A private repo of the owner's on each forge: the project shows its public key, the first build
+fails until the key is added and clones after, the build container has no `.git` and no key, and
+deleting the project deletes the Jenkins credential. With `Q_deploy_key_home` (1): Jenkins
+restarted, then its credential deleted by hand, and the next build still clones.

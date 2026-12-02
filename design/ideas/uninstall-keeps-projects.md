@@ -53,8 +53,8 @@ With it:
 
 ## What an uninstall loses even then
 
-- Jenkins' credentials, encrypted in `jenkins_home` (`private-repo-credentials.md`): the kept
-  descriptors would name credential ids that no longer exist.
+- The private repos' deploy keys, unless the admin's state holds them (`private-repo-credentials.md`,
+  `Q_deploy_key_home`): each repo's owner would add a new key.
 - The build history; the wildcard certificate, issued again.
 - The user registry, which need not survive (`D_admin_login`), unless it is kept with the projects.
 
