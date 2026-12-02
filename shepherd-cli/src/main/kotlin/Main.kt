@@ -159,20 +159,30 @@ enum class Command(val argName: String) {
     },
 
     /**
-     * `shutdown`: Shuts down Shepherd and awaits until it's fully shut down.
+     * `shutdown`: puts Jenkins in quiet-down and returns once no build runs, so the box can be rebooted.
+     * It waits on the running build, never on the queue: quiet-down starts nothing queued, so the
+     * queue may never empty, and the running build isn't in it.
      */
     Shutdown(argName = "shutdown") {
         override fun run(args: Args, client: ShepherdClient) {
+            val builder = client.builder
             println("Initiating shutdown")
-            client.builder.initiateShutdown()
-            println("Awaiting for empty build queue")
-            while(true) {
-                val queue: Set<ProjectId> = client.builder.getQueue()
-                if (queue.isEmpty()) {
+            builder.initiateShutdown()
+            var shown: Set<ProjectId> = setOf()
+            while (true) {
+                val building = builder.getCurrentlyBeingBuilt()
+                if (building.isEmpty()) {
                     break
                 }
-                println("Build queue not empty: $queue")
+                if (building != shown) {
+                    println("Waiting for the running build: ${building.joinToString { it.id }}")
+                    shown = building
+                }
                 Thread.sleep(1000)
+            }
+            val queued = builder.getQueue()
+            if (queued.isNotEmpty()) {
+                println("Still queued, not started under quiet-down: ${queued.joinToString { it.id }}")
             }
             println("Shepherd is shut down, it is now safe to reboot the machine")
         }

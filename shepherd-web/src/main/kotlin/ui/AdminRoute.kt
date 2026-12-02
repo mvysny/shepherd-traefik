@@ -51,7 +51,7 @@ class AdminRoute : KComposite() {
                     "Shepherd is shut down, you can now update the host machine. Note that updating Jenkins can abort the shutdown mode and resume Shepherd"
             } else {
                 status.text =
-                    "Shepherd shutting down; waiting for build queue to empty: $building"
+                    "Shepherd shutting down; waiting for the running build: ${building.joinToString { it.id }}"
             }
         } else {
             status.text = "Working normally"

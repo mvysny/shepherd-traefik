@@ -1,3 +1,4 @@
+import com.github.mvysny.shepherd.api.BuilderClient
 import com.github.mvysny.shepherd.api.FakeShepherdClient
 import com.github.mvysny.shepherd.api.GitRepo
 import com.github.mvysny.shepherd.api.Project
@@ -5,6 +6,7 @@ import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ProjectOwner
 import com.github.mvysny.shepherd.api.ProjectRuntime
 import com.github.mvysny.shepherd.api.Resources
+import com.github.mvysny.shepherd.api.ShepherdClient
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
@@ -110,6 +112,20 @@ class MainTest {
 
     @Test fun shutdown() {
         assertContains(run("shutdown"), "Initiating shutdown", "Shepherd is shut down")
+        expect(true) { client.builder.isShuttingDown() }
+    }
+
+    @Test fun shutdownWaitsForTheRunningBuild() {
+        var polls = 0
+        val busyBuilder = object : BuilderClient by client.builder {
+            override fun getCurrentlyBeingBuilt(): Set<ProjectId> = if (polls++ == 0) setOf(id) else setOf()
+        }
+        val busyClient = object : ShepherdClient by client {
+            override val builder: BuilderClient = busyBuilder
+        }
+        val output = captureStdout { Command.Shutdown.run(Args.parse(arrayOf("shutdown")), busyClient) }
+        assertContains(output, "Waiting for the running build: vaadin-boot-example-gradle", "Shepherd is shut down")
+        expect(2) { polls }
         expect(true) { client.builder.isShuttingDown() }
     }
 

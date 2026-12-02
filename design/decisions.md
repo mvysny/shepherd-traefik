@@ -519,7 +519,9 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
 - **Three Gradle modules at this repo's root**: `shepherd-java-api`, the library whose
   `ShepherdClient` drives Jenkins and Docker; `shepherd-web`, the Vaadin web admin, which also
   answers the build step's calls (`D_deploy_endpoint`); and `shepherd-cli`, the same library from
-  a shell, the operator's tool. They were copied from shepherd-java-client at its `b92c65a`
+  a shell, through which the operator, a script or the agent drives a box over SSH, the testbed's
+  or v-herd.app's. The CLI gains a verb when a script or the testbed needs one; it does not mirror
+  the web admin. They were copied from shepherd-java-client at its `b92c65a`
   on 2026-12-01, without its history, and lost the Kubernetes backend in the same pass.
 - **The descriptor is the source of truth**: `/var/opt/shepherd/admin/projects/<id>.json`, written
   by the admin, with Docker and Jenkins converged onto it (`D_admin_state`).
@@ -594,7 +596,11 @@ Docker client of the admin's own, docker-java over the socket or a CLI inside th
 can fall below the daemon's minimum API version after an apt upgrade of `docker.io`, as Traefik's
 built-in client did (`docker-compose.yaml` needs Traefik 3.6+), while the mounted binary moves with
 the daemon; and Ubuntu packages no CLI apart from the daemon. The mounted binary runs in any current base image: Ubuntu 26.04's,
-from docker.io 29.1.3, needs glibc 2.34 at most (read on the dev box, 2026-12-01).
+from docker.io 29.1.3, needs glibc 2.34 at most (read on the dev box, 2026-12-01). Why not drop
+the CLI once Jenkins stopped calling it (`D_deploy_endpoint`), since the web admin does all it
+does: only through a browser, while the CLI makes a box scriptable over SSH, the testbed's above
+all, where a project is registered in one line rather than through a form behind a tunnel; and it
+costs one module and one wrapper (the owner, 2026-12-02).
 
 The cost. **A JVM runs on the box**, the admin's, beside Jenkins'. **Its JDK is as fresh as the
 last redeploy**: nothing else pulls the base image. **The admin holds root over every app**: it drives Docker through
