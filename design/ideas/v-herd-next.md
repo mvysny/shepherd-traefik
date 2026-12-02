@@ -59,7 +59,7 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the build step**, herokuish on rootless podman inside `int_jenkins`, picking the buildpack:
   written, and run under Jenkins on the testbed;
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
-  (`R_traefik`): written, to run on the testbed;
+  (`R_traefik`): written, and run on the testbed (`testing.md` → *buildpack-pick*);
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
 
@@ -72,10 +72,10 @@ clones; `private-repo-credentials.md`); Postgres as a container on the project's
 (`postgres-support.md`); https on custom domains (an HTTP-01 resolver beside the DNS-01 one);
 build-failure mail (`build-failure-notifications.md`).
 
-What becomes dead weight in v2 with Traefik on the host's network (`D_network_per_project`):
+v2's dead weight is gone: with Traefik on the host's network (`D_network_per_project`),
 `shepherd-traefik-connect-networks`, the admin's `networkConnect` and `networkDisconnect` of
-Traefik, and Traefik's `admin.int` and published ports. The build's own v2 weight went with the
-build step: the buildx cache folder, its Jenkins mounts and the snapshotter step.
+Traefik, and Traefik's `admin.int`, API and published :8080; with the build step, the buildx cache
+folder, its Jenkins mounts and the snapshotter step.
 
 What carries over from shepherd2-dokku (archived, readable on GitHub): the herokuish research (its
 `R_herokuish`, `R_cache_volume`, ported here where they still hold), the repo contract and its

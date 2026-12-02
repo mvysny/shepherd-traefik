@@ -52,7 +52,9 @@ class SimpleJenkinsClientTest {
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.Shell>
-      <command>shepherd-build vaadin-boot-example-gradle</command>
+      <command>#!/bin/sh -e
+set -x
+shepherd-build vaadin-boot-example-gradle</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>
   </builders>
@@ -125,8 +127,10 @@ class SimpleJenkinsClientTest {
   <concurrentBuild>false</concurrentBuild>
   <builders>
     <hudson.tasks.Shell>
-      <command>export BUILD_ENV_VAADIN_OFFLINE_KEY=&apos;q3984askdjalkd9823&apos;
+      <command>#!/bin/sh -e
+export BUILD_ENV_VAADIN_OFFLINE_KEY=&apos;q3984askdjalkd9823&apos;
 export BUILD_ENV_GREETING=&apos;it&apos;\&apos;&apos;s ok&apos;
+set -x
 shepherd-build jdbi-orm-vaadin-crud-demo</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>

@@ -4,8 +4,9 @@ How the pieces compose — what no single symbol can say and what would be expen
 the box's inventory, the wiring, the flows, where to start reading. **Normative: the code
 conforms.** Change this file first, then the code. Not here: why (`decisions.md` — cite the `D_`),
 what upstream does (`research.md` — cite the `R_`), one symbol's or one script's behaviour (its doc
-comment or comment header), the module map (`AGENTS.md`). The code is still v2's where Traefik's
-layout and the installer's remaining manual steps are concerned; for those, this file is the target.
+comment or comment header), the module map (`AGENTS.md`). The installer's remaining manual steps,
+the wildcard certificate and the routers' TLS labels among them, are not built yet; for those, this
+file is the target.
 
 ---
 
@@ -125,6 +126,12 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 **A project is saved** (`updateProject`): the descriptor is rewritten first; then a change to what
 the build sees starts a Jenkins build, a change only to the runtime restarts the container, and
 anything else (a description, an owner) does neither.
+
+**A project is deleted** (web admin or `shepherd-cli delete`): its Jenkins job goes first, so no
+poll starts another build; then `cache-<id>`, removed from Jenkins' podman store by a `docker exec`
+into `int_jenkins` as `jenkins`, since the admin's Docker sees none of podman's volumes; then the
+container `shepherd_<id>`, the image `shepherd/<id>` and the network `<id>.shepherd`; the descriptor
+last. A project registered later under the same id starts with nothing of this one's.
 
 ## Where to start reading
 

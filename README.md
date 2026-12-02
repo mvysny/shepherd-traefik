@@ -67,26 +67,6 @@ Configure Traefik to use https via Let's Encrypt in DNS wildcard mode:
 
 # Maintenance & Troubleshooting
 
-## App routes 502 after restarting Traefik (missing networks)
-
-**Symptom:** an app's router shows up in the Traefik dashboard, but requests to it return **502**.
-
-**Cause:** Traefik can only route to a container whose network it *shares*, and a
-`docker compose up` / recreate brings Traefik back attached only to `admin.int` — silently dropping
-every per-app `*.shepherd` attachment.
-
-**Fix:** reconnect it. Idempotent, safe to run repeatedly, restarts Traefik if anything changed:
-
-```bash
-$ /opt/shepherd-traefik/installer/shepherd-traefik-connect-networks
-```
-
-**Avoid it:** prefer `docker restart int_traefik` over a compose recreate — a plain restart preserves
-the existing attachments.
-
-The full account of the failure mode is the `WHY THIS IS NEEDED` block at the top of that script;
-why apps get a network each at all is `D_network_per_project` in [design/decisions.md](design/decisions.md).
-
 ## Scripts you run
 
 All scripts live in `/opt/shepherd-traefik/installer` and are plain Bash. **Each one's comment header is its
@@ -96,7 +76,6 @@ Run them as root.
 | Script | When you run it |
 |---|---|
 | `./install` | to provision a fresh box (see [Installation](#installation)); safe to run again, it only does what is missing |
-| `./shepherd-traefik-connect-networks` | after any Traefik recreate, or on a 502 (above) |
 | `./shepherd-clearcache` | never by hand normally — `install` wires it as a weekly cron; run it manually if the disk fills |
 | `./uninstall` | to tear the box down. **Kills *all* Docker containers, not just Shepherd's** |
 
@@ -440,6 +419,8 @@ emptied while Jenkins is stopped, and the next start then copies in the image's 
 Docker will re-create shepherd container from the new image, and will automatically
 join it to the correct 'admin.int' network.
 
-Note that you must not update Traefik this way too, since docker compose will drop all container network bindings,
-which means that Traefik won't be able to route to apps.
-TODO Shepherd-Web could update Traefik and reconnect it to all app networks - investigate.
+## Updating Traefik
+
+Traefik is upgraded like any compose service: change its tag in `docker-compose.yaml`, then
+`docker compose up -d traefik` in `/opt/shepherd-traefik/installer`. It runs on the host's network
+and joins no app's, so a recreated Traefik routes to every app at once (`D_network_per_project`).

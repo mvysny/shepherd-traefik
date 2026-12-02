@@ -10,9 +10,8 @@
 # 3. Created private network: `docker network create admin.int`
 # 4. The AppArmor profile shepherd-jenkins loaded, from `jenkins/shepherd-jenkins.apparmor`
 #
-# Bring the stack up with `docker compose up -d`. But to restart Traefik alone,
-# prefer `docker restart int_traefik` — a compose recreate drops Traefik's per-app
-# network attachments and every app then 502s. See shepherd-traefik-connect-networks.
+# Bring the stack up with `docker compose up -d`. Any service, Traefik included, may be recreated:
+# Traefik runs on the host's network and joins no app's (D_network_per_project).
 
 version: '3'
 
@@ -31,11 +30,14 @@ services:
     # Traefik 3.6+ required; otherwise docker client is too old and won't connect to newer docker daemon
     image: traefik:v3.8
     container_name: int_traefik
+    # On the host's network, Traefik reaches every app's container by its IP on the app's own network,
+    # and joins none of them (D_network_per_project): it has no attachments that a recreate, a new
+    # image or a reboot could lose. Its :80 and :443 are the host's.
+    network_mode: host
     command:
-      # Enables the web UI and tells Traefik to listen to docker
-      # Production: to disable Traefik web api, remove --api.insecure=true
+      # Routes the containers Docker runs. No API and no dashboard: nobody needs them, and on the
+      # host's network the API would listen on every address the box has (D_hosting_firewall).
       - --providers.docker
-      - --api.insecure=true
       # Enables https :443 entrypoint
       - --entrypoints.https.address=:443
       # Enables http :80 entrypoint. This is because certain services (e.g. Cloudflare) are capable of unwrapping https to http,
@@ -49,15 +51,9 @@ services:
       - --certificatesresolvers.default_shepherd.acme.email=your@email
       # Certificates storage
       - --certificatesresolvers.default_shepherd.acme.storage=/tls-certificates/acme.json
-    networks:
-      - admin.int
-    ports:
-      # Debug: The Web UI (enabled by --api.insecure=true). Remove on production.
-      - "8080:8080"
-      # The 'https' entrypoint
-      - "443:443"
-      # The 'http' entrypoint.
-      - "80:80"
+    labels:
+      # Traefik routes every container it sees unless told not to, itself included (R_traefik).
+      - "traefik.enable=false"
     restart: always
     volumes:
       # So that Traefik can listen to the Docker events

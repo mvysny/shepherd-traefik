@@ -7,13 +7,10 @@ import com.github.mvysny.shepherd.api.exec
 import com.github.mvysny.shepherd.api.fakeProject
 import com.github.mvysny.shepherd.api.ProjectId
 import org.junit.jupiter.api.AfterAll
-import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
-import org.testcontainers.containers.GenericContainer
-import org.testcontainers.utility.DockerImageName
 import java.nio.file.Path
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.div
@@ -24,11 +21,10 @@ import kotlin.test.expect
 
 /**
  * Runs a project through [TraefikDockerRuntimeContainerSystem] on the local Docker daemon, as on the
- * box: `int_traefik` is the installer's Traefik image, and the app is that same image re-tagged
- * `shepherd/<id>:latest`, since any image that keeps running will do. A slug deploys onto a
- * stand-in for `shepherd-runtime`: Traefik's Alpine image with a `/start` that runs `/app/run`, and a
- * herokuish label. A plain Traefik container stands in for Jenkins' when the builder is capped.
- * Skipped when the daemon already runs an `int_traefik`, a real Shepherd's.
+ * box. The app is the installer's Traefik image re-tagged `shepherd/<id>:latest`, since any image
+ * that keeps running will do. A slug deploys onto a stand-in for `shepherd-runtime`: Traefik's Alpine
+ * image with a `/start` that runs `/app/run`, and a herokuish label. A plain Traefik container stands
+ * in for Jenkins' when the builder is capped.
  */
 class RealDockerTest {
     companion object {
@@ -40,12 +36,9 @@ class RealDockerTest {
         private val runtimeImage = "shepherd-test-runtime-$suffix"
         private val builder = "shepherd-test-$suffix-jenkins"
         private val system = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage, builder)
-        private val traefik = GenericContainer(DockerImageName.parse(TRAEFIK_IMAGE))
-            .withCreateContainerCmdModifier { it.withName("int_traefik") }
 
-        @BeforeAll @JvmStatic fun startTraefik() {
-            assumeFalse(DockerClient.containerExists("int_traefik"), "this Docker daemon runs a real int_traefik")
-            traefik.start()
+        @BeforeAll @JvmStatic fun buildImages() {
+            exec("docker", "pull", "-q", TRAEFIK_IMAGE)
             exec("docker", "tag", TRAEFIK_IMAGE, "shepherd/${id.id}:latest")
             val dockerfile = """
                 FROM $TRAEFIK_IMAGE
@@ -57,12 +50,9 @@ class RealDockerTest {
         }
 
         @AfterAll @JvmStatic fun cleanup() {
-            if (traefik.isRunning) {
-                system.deleteProject(id)
-                system.deleteProject(slugProject.id)
-                exec("docker", "rmi", "-f", "shepherd/${id.id}:latest", "shepherd/${slugProject.id.id}:latest", runtimeImage)
-                traefik.stop()
-            }
+            system.deleteProject(id)
+            system.deleteProject(slugProject.id)
+            exec("docker", "rmi", "-f", runtimeImage)
         }
 
         /**
@@ -99,9 +89,16 @@ class RealDockerTest {
         system.restartProject(project)
         expect(true) { system.isProjectRunning(id) }
 
+        // a network the weekly prune deleted is created again
+        DockerClient.rmForce("shepherd_${id.id}")
+        DockerClient.networkRm("${id.id}.shepherd")
+        system.restartProject(project)
+        expect(true) { system.isProjectRunning(id) }
+
         system.deleteProject(id)
         expect(false) { DockerClient.containerExists("shepherd_${id.id}") }
         expect(false) { DockerClient.doesNetworkExist("${id.id}.shepherd") }
+        expect("") { exec("docker", "image", "ls", "--quiet", "shepherd/${id.id}:latest").trim() }
         system.deleteProject(id) // nothing left to delete
     }
 
@@ -142,6 +139,8 @@ class RealDockerTest {
             DockerClient.rmForce(builder)
         }
         assertThrows<ExecException> { system.capBuilder(Resources(512, 1f)) }
+        // with no builder, the cache can't be deleted, and that is no silent success
+        assertThrows<ExecException> { system.deleteBuildCache(id) }
     }
 
     @Test fun getBuildImage() {

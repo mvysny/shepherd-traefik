@@ -29,6 +29,13 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
         running.remove(id)
     }
 
+    /** The projects with a build cache, which a test adds by hand and [deleteBuildCache] removes. */
+    val buildCaches: MutableSet<ProjectId> = mutableSetOf()
+
+    override fun deleteBuildCache(id: ProjectId) {
+        buildCaches.remove(id)
+    }
+
     override fun updateProjectConfig(newProject: Project, oldProject: Project): Boolean =
         newProject.runtime != oldProject.runtime || newProject.publication != oldProject.publication
 

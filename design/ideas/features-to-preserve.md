@@ -113,7 +113,7 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 | `F_uninstall` ⁿᵉʷ | Tear the box down, symmetric with `install` | `uninstall`; keeps `/etc/shepherd`; its `docker system prune -a -f` leaves named volumes | removes everything but the packages, `/etc/shepherd` and the admin's state included (`D_admin_state`); podman's store with every `cache-<id>`, the AppArmor profile, and Postgres' volumes once they exist. Run on the testbed after builds of three projects (`testing.md` → *podman-build*), not yet on a real box. Keeping the projects is `uninstall-keeps-projects.md` | 🧪 |
 | `F_housekeeping` | Periodic prune of images and build caches | weekly `shepherd-clearcache`: `docker system prune -f`, and a wipe of `/var/cache/shepherd/docker` | the same script, which also prunes podman's store inside `int_jenkins`, every `cache-<id>` and image no build is using; no per-project purge (`D_buildpack`). Run on the testbed (`testing.md` → *podman-build*) | 🧪 |
 | `F_safe_reboot` ⁿᵉʷ | Wait until no build runs before a reboot | `shepherd-cli shutdown` and the admin's *Shutdown* button: Jenkins' quiet-down, then a wait on the build **queue**, not on the running build | `shutdown` waits on the running build, not the queue, tested against the fake client only; the upgrade around it is `safe-box-upgrade.md` | 🔧 |
-| `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unneeded: on the host's network Traefik has no attachments to lose (`D_network_per_project`) | ✂️ decided |
+| `F_traefik_reattach` ⁿᵉʷ | Repair Traefik's per-app networks after a recreate | `shepherd-traefik-connect-networks` | unneeded: on the host's network Traefik has no attachments to lose (`D_network_per_project`); the script is gone, and a forced recreate kept every route (`testing.md` → *isolation*) | ✂️ done |
 
 ## Proposed drops
 
@@ -124,8 +124,8 @@ Say so if any of these is wrong:
 - **Jenkins' public route, `jenkins-admin.<domain>`**: decided and built, Jenkins is hidden
   (`D_single_operator`). The first-run wizard became `casc.yaml`, plugin updates a rebuild of the
   image, and the UI an SSH tunnel.
-- **Traefik's API on :8080** (`--api.insecure=true`, published on the host): decided, it goes
-  (`D_hosting_firewall`).
+- **Traefik's API on :8080** (`--api.insecure=true`, published on the host): decided and gone
+  (`D_hosting_firewall`); nothing answers on :8080 (`testing.md` → *isolation*).
 - **`F_apex_domain`'s toggle**, `publishOnMainDomain`, if `Q_custom_https` drops custom domains.
 - **The containerd snapshotter and `/var/cache/shepherd/docker`**: both serve `docker build`'s local
   cache export only (`v-herd-next.md`).

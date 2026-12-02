@@ -106,24 +106,6 @@ public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
 }
 
 /**
- * Obtain from [LocalFS.cacheFolder].
- */
-public class CacheFolder(
-    public val rootFolder: Path = VAR_CACHE_SHEPHERD
-) {
-    public val docker: Path = rootFolder / "docker"
-    public companion object {
-        private val VAR_CACHE_SHEPHERD = Path("/var/cache/shepherd")
-    }
-    public fun getDockerCachePath(id: ProjectId): Path = docker / id.id
-
-    @OptIn(ExperimentalPathApi::class)
-    public fun deleteCacheIfExists(id: ProjectId) {
-        getDockerCachePath(id).deleteRecursively()
-    }
-}
-
-/**
  * Where the admin's files are on the box. [JenkinsBasedShepherdClient] takes one; production
  * passes the defaults:
  *
@@ -141,7 +123,6 @@ public class CacheFolder(
 public class LocalFS(
     public val configFile: Path = Path("/etc/shepherd/config.json"),
     public val stateFolder: StateFolder = StateFolder(),
-    public val cacheFolder: CacheFolder = CacheFolder(),
     public val jenkinsPasswordFile: Path = Path("/etc/shepherd/jenkins/admin-password"),
     public val deployTokenFile: Path = Path("/etc/shepherd/jenkins/deploy-token"),
 ) {

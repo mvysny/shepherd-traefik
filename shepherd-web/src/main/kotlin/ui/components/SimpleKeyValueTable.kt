@@ -10,10 +10,10 @@ import com.github.mvysny.karibudsl.v10.strong
 import com.github.mvysny.kaributools.HtmlSpan
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.ui.homePage
 import com.github.mvysny.shepherd.web.ui.publishedURLsAsVerticalLayout
 import com.vaadin.flow.component.Component
 import com.vaadin.flow.component.HasComponents
-import com.vaadin.flow.component.html.Anchor
 import com.vaadin.flow.component.html.Span
 import com.vaadin.flow.component.orderedlayout.VerticalLayout
 import org.intellij.lang.annotations.Language
@@ -90,8 +90,7 @@ class ProjectQuickDetailsTable(project: Project? = null) : SimpleKeyValueTable()
         removeAll()
         addRow("Project ID", project.id.id)
         addRow("Description", project.description)
-        val homepage = project.resolveWebpage()
-        addRow("Home Page", Anchor(homepage, homepage))
+        addRow("Home Page", homePage(project))
         addRow("Git", "${project.gitRepo.url} (${project.gitRepo.branch})")
         addRow("Owner", project.owner.toString())
         addRow("Runtime Max Resources", project.runtime.resources.toString())

@@ -16,10 +16,6 @@ internal object DockerClient {
         exec("docker", "network", "create", networkName)
     }
 
-    fun networkConnect(networkName: String, runningContainerName: String) {
-        exec("docker", "network", "connect", networkName, runningContainerName)
-    }
-
     /**
      * Returns names of Docker running containers: `docker ps`.
      */
@@ -53,14 +49,6 @@ internal object DockerClient {
     }
 
     /**
-     * Disconnects given [networkName] from given [containerName]. Fails if either network or container doesn't exist.
-     * Fails if given network isn't connected to given container. Works both with running and stopped containers.
-     */
-    fun networkDisconnect(networkName: String, containerName: String) {
-        exec("docker", "network", "disconnect", networkName, containerName)
-    }
-
-    /**
      * Removes given Docker [networkName]. Fails if no such network exists, or if the network is still connected
      * to any container, running or stopped.
      */
@@ -82,6 +70,16 @@ internal object DockerClient {
      */
     fun containerRm(containerName: String) {
         exec("docker", "container", "rm", containerName)
+    }
+
+    /**
+     * Removes [image], such as `shepherd/foo:latest`: `docker rmi`. Does nothing if there is no such
+     * image; fails if a container still uses it.
+     */
+    fun rmiIfExists(image: String) {
+        if (exec("docker", "image", "ls", "--quiet", image).isNotBlank()) {
+            exec("docker", "rmi", image)
+        }
     }
 
     /**

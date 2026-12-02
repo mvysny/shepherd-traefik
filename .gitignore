@@ -20,3 +20,4 @@ shepherd-web/vite.generated.ts
 .classpath
 .settings/
 bin/
+.playwright-mcp/

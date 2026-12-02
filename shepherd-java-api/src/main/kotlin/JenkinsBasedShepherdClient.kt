@@ -117,7 +117,7 @@ public class JenkinsBasedShepherdClient(
 
     override fun deleteProject(id: ProjectId) {
         jenkins.deleteJobIfExists(id)
-        fs.cacheFolder.deleteCacheIfExists(id)
+        containerSystem.deleteBuildCache(id)
         containerSystem.deleteProject(id)
         descriptors.deleteIfExists(id)
     }

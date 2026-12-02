@@ -5,9 +5,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import kotlin.io.path.createDirectories
 import kotlin.io.path.div
-import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.writeText
 import kotlin.test.expect
@@ -61,19 +59,8 @@ class LocalFSTest {
         expect("shepherd2.test") { fs.loadConfig().hostDNS }
     }
 
-    @Test fun deleteCache() {
-        val cache = CacheFolder(root)
-        val projectCache = cache.getDockerCachePath(fakeProject.id)
-        expect(root / "docker" / "vaadin-boot-example-gradle") { projectCache }
-        (projectCache / "m2").createDirectories()
-        (projectCache / "m2" / "foo.jar").writeText("jar")
-        cache.deleteCacheIfExists(fakeProject.id)
-        expect(false) { projectCache.exists() }
-        cache.deleteCacheIfExists(fakeProject.id)
-    }
-
     @Test fun createClient() {
-        val fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"), root / "jenkins-password")
+        val fs = LocalFS(root / "config.json", StateFolder(root / "state"), root / "jenkins-password")
         JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test"), fs.configFile)
         fs.jenkinsPasswordFile.writeText("secret")
         fs.createClient().use { client ->

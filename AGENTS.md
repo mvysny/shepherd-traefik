@@ -47,7 +47,7 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Module map
 
-- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-traefik-connect-networks`.
+- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`).
 - `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in; and `JenkinsServlet`, Javalin under `/jenkins/`, which the build step calls.

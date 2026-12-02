@@ -34,6 +34,7 @@ import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.UI
 import com.vaadin.flow.component.grid.Grid
 import com.vaadin.flow.component.html.Anchor
+import com.vaadin.flow.component.html.Span
 import com.vaadin.flow.component.icon.VaadinIcon
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout
 import com.vaadin.flow.component.orderedlayout.VerticalLayout
@@ -81,7 +82,7 @@ class ProjectListRoute : KComposite(), BeforeEnterObserver {
                     isExpand = false; isAutoWidth = true; isResizable = true
                     setHeader("Owner")
                 }
-                componentColumn({ p -> val web = p.project.resolveWebpage(); anchor(web, web) }) {
+                componentColumn({ p -> add(homePage(p.project)) }) {
                     isExpand = false; isAutoWidth = true; isResizable = true
                     setHeader("Home Page")
                 }
@@ -139,6 +140,16 @@ private fun (@VaadinDsl HasComponents).buildLinks(project: ProjectView): Horizon
             setRoute(ProjectBuildsRoute::class.java, project.project.id.id)
         }
     }
+}
+
+/**
+ * The project's home page: a link when it is a web address, else its text. A repo's `git://` or
+ * `git@host:` URL, or whatever its owner typed, is none, and Vaadin refuses an [Anchor] to one with
+ * an exception that would fail the whole page.
+ */
+fun homePage(project: Project): Component {
+    val page = project.resolveWebpage()
+    return if (page.startsWith("https://") || page.startsWith("http://")) Anchor(page, page) else Span(page)
 }
 
 fun (@VaadinDsl HasComponents).publishedURLsAsVerticalLayout(project: Project) : VerticalLayout {

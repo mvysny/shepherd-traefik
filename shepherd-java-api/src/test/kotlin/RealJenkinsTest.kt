@@ -12,9 +12,7 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
-import kotlin.io.path.createDirectories
 import kotlin.io.path.div
-import kotlin.io.path.exists
 import kotlin.io.path.writeText
 import kotlin.test.expect
 
@@ -84,7 +82,7 @@ class RealJenkinsTest {
         private val id = fakeProject.id
 
         @BeforeEach fun createClient(@TempDir root: Path) {
-            fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"), root / "jenkins-password")
+            fs = LocalFS(root / "config.json", StateFolder(root / "state"), root / "jenkins-password")
             val config = Config(10240, Resources(512, 1f), Resources(3072, 2f), 15, JenkinsConfig(jenkinsUrl))
             JsonUtils.saveToFile(config, fs.configFile)
             fs.jenkinsPasswordFile.writeText(JenkinsContainer.PASSWORD + "\n")
@@ -125,12 +123,12 @@ class RealJenkinsTest {
             expect(listOf(ProjectView(fakeProject, build))) { client.getAllProjects("mavi@vaadin.com") }
             expect(listOf()) { client.getAllProjects("foo@bar.baz") }
 
-            fs.cacheFolder.getDockerCachePath(id).createDirectories()
+            containers.buildCaches += id
             client.deleteProject(id)
             expect(listOf()) { client.getAllProjectIDs() }
             expect(false) { client.existsProject(id) }
             expect(setOf()) { containers.projects }
-            expect(false) { fs.cacheFolder.getDockerCachePath(id).exists() }
+            expect(setOf()) { containers.buildCaches }
             expect(listOf()) { jenkinsClient.getJobsOverview() }
             client.deleteProject(id) // deleting a deleted project does nothing
         }
@@ -165,9 +163,12 @@ class RealJenkinsTest {
             expect(moreMemory) { containers.running[id] }
             expect(false) { id in client.builder.getQueue() }
 
-            // a build change rebuilds
-            client.updateProject(moreMemory.copy(build = BuildSpec(mapOf("GREETING" to "hi"))))
+            // a build change rebuilds, and the build's log shows no build-time variable's value
+            client.updateProject(moreMemory.copy(build = BuildSpec(mapOf("VAADIN_OFFLINE_KEY" to "canary-5d1e"))))
             expect(true) { id in client.builder.getQueue() }
+            val log = client.builder.getBuildLog(id, awaitBuilds(3).maxOf { it.number })
+            expect(true, log) { log.contains("+ shepherd-build vaadin-boot-example-gradle") }
+            expect(false, log) { log.contains("canary-5d1e") }
         }
 
         @Test fun updateProjectCantChangeGitUrl() {

@@ -42,6 +42,17 @@ class ProjectListRouteTest : AbstractAppTest() {
         grid.expectRow(1,  "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='vaadin-boot-example-gradle']", "Martin Vysny <mavi@vaadin.com>", "Anchor[text='https://github.com/mvysny/vaadin-boot-example-gradle', href='https://github.com/mvysny/vaadin-boot-example-gradle']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
     }
 
+    @Test fun homePageThatIsNoWebAddressIsText() {
+        val gitDaemon = ProjectId("zz-git-daemon")
+        Bootstrap.getClient().createProject(fakeProject.copy(id = gitDaemon, gitRepo = fakeProject.gitRepo.copy(url = "git://10.99.1.1/hello")))
+        try {
+            UI.getCurrent().page.reload()
+            _get<Grid<ProjectView>>().expectRow(2, "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='zz-git-daemon']", "Martin Vysny <mavi@vaadin.com>", "Span[text='git://10.99.1.1/hello']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
+        } finally {
+            Bootstrap.getClient().deleteProject(gitDaemon)
+        }
+    }
+
     @Test fun restart() {
         _get<Grid<ProjectView>>()._clickRenderer(0, "refresh")
         expectNotifications("Project my-fake-project2 restarted successfully")

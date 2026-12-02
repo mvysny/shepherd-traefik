@@ -65,7 +65,11 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
 
     internal fun getJobXml(project: Project): String {
         val emailNotificationSendTo = project.emailNotificationSendTo.joinToString(" ")
-        val command = project.build.buildEnv.map { (name, value) -> "export BUILD_ENV_$name=${value.shellQuoted()}" } +
+        // Jenkins runs a script with no #! line as `sh -xe`, which would print every export, the
+        // licence key's included, into the build log the admin shows.
+        val command = listOf("#!/bin/sh -e") +
+                project.build.buildEnv.map { (name, value) -> "export BUILD_ENV_$name=${value.shellQuoted()}" } +
+                "set -x" +
                 "shepherd-build ${project.id.id}"  // on PATH: shepherd-jenkins' image carries it
         val credentials = if (project.gitRepo.credentialsID == null) {
             ""

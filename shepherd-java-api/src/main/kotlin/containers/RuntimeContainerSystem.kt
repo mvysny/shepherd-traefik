@@ -30,6 +30,13 @@ public interface RuntimeContainerSystem {
     public fun deleteProject(id: ProjectId)
 
     /**
+     * Deletes the project's build cache, `cache-<id>` in the builder's store, so that a project
+     * registered later under the same id starts cold. Does nothing if there is none.
+     * @throws com.github.mvysny.shepherd.api.ExecException if the builder's container isn't running.
+     */
+    public fun deleteBuildCache(id: ProjectId)
+
+    /**
      * Updates runtime system files and objects to the new project configuration.
      *
      * The project exists, but the main container may not be running. However,

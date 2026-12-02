@@ -31,28 +31,39 @@ public class TraefikDockerRuntimeContainerSystem(
 
     override fun createProject(project: Project) {
         require(project.additionalServices.isEmpty()) { "Additional services not yet supported" }
-
-        // Creates a new Docker network for given project and connect the network
-        // to the Traefik container. This way, the projects are separate from each other
-        // and can't reach nor attack each other - they can only see the Traefik container.
-        DockerClient.networkCreate(project.id.dockerNetworkName)
-        DockerClient.networkConnect(project.id.dockerNetworkName, getTraefikContainerId())
-        // The project containers will be connected to the network later on, when Jenkins
-        // finishes its first build of the project.
+        ensureNetwork(project.id)
     }
 
-    private fun getTraefikContainerId(): String {
-        val containers = DockerClient.ps()
-        check(containers.contains("int_traefik")) { "Traefik Docker Container is not running" }
-        return "int_traefik"
+    /**
+     * Creates the project's own network if it is missing. Traefik, on the host's network, joins none
+     * (`D_network_per_project`), and nothing keeps a network without a container alive: the weekly
+     * `docker system prune` deletes it.
+     */
+    private fun ensureNetwork(id: ProjectId) {
+        if (!DockerClient.doesNetworkExist(id.dockerNetworkName)) {
+            DockerClient.networkCreate(id.dockerNetworkName)
+        }
     }
 
     override fun deleteProject(id: ProjectId) {
         DockerClient.killIfExists(id.dockerContainerName)
         DockerClient.killIfExists(id.dockerPostgresContainerName)
+        // The weekly prune removes only dangling images, and a project registered later under the
+        // same id would run this one's image until its first build passed.
+        DockerClient.rmiIfExists("${id.dockerImageName}:latest")
         if (DockerClient.doesNetworkExist(id.dockerNetworkName)) {
-            DockerClient.networkDisconnect(id.dockerNetworkName, getTraefikContainerId())
             DockerClient.networkRm(id.dockerNetworkName)
+        }
+    }
+
+    override fun deleteBuildCache(id: ProjectId) {
+        val volume = "cache-${id.id}"
+        // As Jenkins' own user, whose rootless store holds the volume (D_rootless_build). Listed
+        // first: `podman volume rm` fails on a missing volume.
+        val volumes = exec("docker", "exec", "--user", "jenkins", builderContainer, "podman", "volume", "ls", "--quiet")
+        if (volume in volumes.lines()) {
+            // --force: a build still running on the volume goes with it.
+            exec("docker", "exec", "--user", "jenkins", builderContainer, "podman", "volume", "rm", "--force", volume)
         }
     }
 
@@ -114,6 +125,7 @@ public class TraefikDockerRuntimeContainerSystem(
 
         // @todo if the project now uses a database, start the database as well.
 
+        ensureNetwork(project.id)
         // start the main project container. Runtime env vars may hold secrets, which a failure
         // message must not carry.
         execSecret(calculateDockerRunCommand(project), calculateDockerRunCommand(project, redactEnv = true))

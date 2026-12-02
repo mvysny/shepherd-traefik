@@ -282,8 +282,7 @@ whole kernel, user namespaces included, as uid 1000. **A build shares its cap wi
 (`D_quota`). **Two container engines on one box**: the herokuish image sits in podman's store for
 builds, 1.06 GB, and in Docker's to build `shepherd-runtime`; the weekly purge prunes both.
 **An AppArmor profile on the host**, which `install` loads and `uninstall` removes. **A build
-reaches `admin.int`**: the admin's endpoints, and Traefik's dashboard on 8080 while
-`--api.insecure` is on. About the same speed: `hello-maven` built in 43 s warm, against 34 s under
+reaches `admin.int`**: the admin's endpoints, where the token is required. About the same speed: `hello-maven` built in 43 s warm, against 34 s under
 the socket (`testing.md` → *podman-build*).
 
 ## D_poll_scm — Why does Jenkins poll each repo, rather than take a webhook or a push?
@@ -345,9 +344,7 @@ starts, so it must be in place before the 29th network is wanted (`R_address_poo
 keeps an idle network alive**: a project with no container, its first build pending or failed, has
 a network no container uses, which the weekly `docker system prune` deletes; hence the admin
 creating it before each start. **Traefik shares the host's network namespace**, so whatever it
-listens on is on the host; it holds the Docker socket, root on the box, either way. Not yet so:
-`docker-compose.yaml` runs Traefik on `admin.int`, the admin connects it to each new network, and
-`shepherd-traefik-connect-networks` repairs a recreate.
+listens on is on the host; it holds the Docker socket, root on the box, either way.
 
 ## D_hosting_firewall — Why does the hosting provider's firewall guard the box, with no ufw and no firewall rules of ours?
 
@@ -376,8 +373,7 @@ The cost. **What a container sends to the host or the provider never reaches the
 firewall**, which filters the machine's traffic from outside. So every app and every build reaches
 the host's sshd (keys only) and anything listening on the host's `0.0.0.0`, through its gateway
 (`R_bridge`), and the cloud metadata endpoint, `169.254.169.254`, which on Hetzner serves the
-server's cloud-init user-data **[unverified]**: nothing secret goes into the user-data. Not yet so:
-`docker-compose.yaml` runs Traefik with `--api.insecure` and publishes :8080.
+server's cloud-init user-data **[unverified]**: nothing secret goes into the user-data.
 
 ## D_wildcard_cert — Why one wildcard certificate that Traefik issues over Cloudflare DNS-01, and why does the testbed serve a self-signed one?
 

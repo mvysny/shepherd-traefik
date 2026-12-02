@@ -20,9 +20,9 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    `installer/jenkins/` and run in a Testcontainers container, signing in with a password where the
    box mounts it; a job clones its repo from GitHub, so the test needs the network, and its build
    fails in the image's `shepherd-build`, which finds no deploy token. `RealDockerTest` creates, runs, restarts
-   and deletes a project's network and container through the `docker` CLI, with the installer's
-   Traefik image as `int_traefik` and as the app, and skips itself where an `int_traefik` already
-   runs. Box-free, and blind to the installer, Traefik's routing and the build step.
+   and deletes a project's network, container and image through the `docker` CLI, with the
+   installer's Traefik image as the app. Box-free, and blind to the installer, Traefik's routing,
+   podman's store and the build step.
 2. **The testbed: a real box in a VM on the dev box**, reset to a fresh Ubuntu 26.04 in seconds
    (`D_host_os`). The installer, Docker, Jenkins, Traefik, the admin and the build step run for
    real, laid out as on the box (`D_docker_traefik`), and builds fetch their buildpacks and
