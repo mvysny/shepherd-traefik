@@ -88,13 +88,13 @@ is the previous build's result, which Jenkins keeps; worth it, or failure only?
 
 ## To check before building it
 
-Either of these could block the Gmail route, and both are the owner's to look up:
+One question could still block the Gmail route, and it is the owner's to look up: **whether
+Vaadin's Workspace admins restrict Gmail API scopes** for third-party apps **[unverified]**.
 
-1. **Which Google Cloud project holds the sign-in client, and whether it belongs to Vaadin's
-   organisation**, so that the OAuth consent screen can be *Internal*. An *External* one left in
-   *Testing* gets refresh tokens that expire after 7 days **[unverified]**.
-2. **Whether Vaadin's Workspace admins restrict Gmail API scopes** for third-party apps
-   **[unverified]**.
+The other question is settled (the owner, in the console, 2026-12-02). The sign-in clients sit in
+the owner's Google Cloud project `v-herd`, in Vaadin's organisation, and its consent screen is
+*Internal*. So the 7-day refresh-token expiry of an *External* app in *Testing* **[unverified]**
+does not apply. The project declares no scopes yet, because sign-in needs none.
 
 A refresh token unused for about six months may lapse **[unverified]**; a weekly refresh keeps it
 alive. And there must be a `shepherd-cli notify --test`-shaped way to prove mail works at install,
