@@ -853,7 +853,8 @@ nothing rolls back, and it would double every app's images (the owner, 2026-12-0
 The cost. **A build needs the admin up at both ends**: a deploy that meets the admin restarting
 fails, and the next commit or the *Build* button retries it. **A deploy whose `docker run` fails
 after the commit leaves the app down**: the old container goes before the new one starts under its
-name, and the new image already holds the tag. **The slug crosses `admin.int` once
+name, and the new image already holds the tag. Accepted (the owner, 2026-12-02): it takes a broken
+daemon or a full disk, and closing it would start every restart's container under a second name. **The slug crosses `admin.int` once
 per build**, and sits on Jenkins' disk for the build's last minute. **A second web framework in the
 admin**, Javalin beside Vaadin, for two routes. **Whoever holds the token deploys any project**:
 Jenkins holds it, so a hole in Jenkins replaces any app's code, and the replacement starts with that
