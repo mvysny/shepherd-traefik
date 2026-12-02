@@ -29,7 +29,11 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   upstream's `lts-jdk21`, the plugins `plugins.txt` names, and `casc.yaml`, applied at every start,
   so nothing set in its UI survives a restart. Its one account's password is
   `/etc/shepherd/jenkins/admin-password`, mounted at `/run/secrets` (`D_single_operator`), beside
-  `deploy-token`, which its build step shows the admin (`D_deploy_endpoint`).
+  `deploy-token`, which its build step shows the admin (`D_deploy_endpoint`). It holds no Docker
+  socket: every build runs on rootless podman inside it, as Jenkins' uid 1000, its store mounted
+  from `/var/opt/shepherd/podman`, under the four relaxations `docker-compose.yaml` gives the
+  container and the AppArmor profile `shepherd-jenkins`, and with podman's run state on a tmpfs
+  (`D_rootless_build`). The admin caps the container as a whole as each build starts (`D_quota`).
 - **`int_shepherd`**: the admin, from an image the box builds itself, serving the web admin on 8080
   behind Traefik at `admin.v-herd.app`, with the CLI inside (`D_java_admin`). On the same port,
   `/jenkins/` answers Jenkins' build step on `admin.int`, token required, and Traefik's router
@@ -40,11 +44,11 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   `installer/runtime/Dockerfile`: Heroku's run image `heroku/heroku:24` with herokuish's `/start`
   and daemontools' `setuidgid`, both copied from the pinned herokuish image, and `herokuishuser`,
   uid 32767; no build tools (`D_buildpack`). Its label `shepherd.herokuish` names that herokuish
-  image, and `shepherd-build` builds on the image the label names, so the pin lives in the
+  image, and the admin hands the build step the image the label names, so the pin lives in the
   `Dockerfile` alone and a new pin rebuilds it; an app moves onto a new one at its next build.
 - Per project `<id>`: the descriptor `/var/opt/shepherd/admin/projects/<id>.json`, the source of
-  truth; the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`
-  (`D_buildpack`); the image `shepherd/<id>`, on `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's
+  truth; the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`, in
+  Jenkins' podman store (`D_buildpack`); the image `shepherd/<id>`, on `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's
   restart policy.
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, root-only,
   then the operator's: the memory quota, the per-project runtime maxima and every build's cap
@@ -52,13 +56,18 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   user, `hostDNS`, Google sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
   `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
   `jenkins/admin-password` there, and the build step's token from `jenkins/deploy-token`.
-- **`/var/opt/shepherd`**: Jenkins' home; Traefik's certificates; and `admin`, the admin's state,
+- **`/var/opt/shepherd`**: Jenkins' home; `podman`, Jenkins' rootless store, the herokuish image and
+  every `cache-<id>`, its files owned by Jenkins' subordinate uids; Traefik's certificates; and
+  `admin`, the admin's state,
   root-only and mounted read-write into `int_shepherd` at the same path: the descriptors in
   `projects/`, the user registry `users.json` (`D_admin_state`). The admin writes each file
   atomically, and nothing else writes them: the operator changes a descriptor through
   `shepherd-cli update -f -`.
-- **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: prunes images and
-  the per-project caches weekly.
+- **`/etc/apparmor.d/shepherd-jenkins`**, the profile `int_jenkins` runs under, which `install`
+  copies from `installer/jenkins/` and loads (`D_rootless_build`).
+- **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: weekly, it prunes
+  Docker's dangling images, and podman's store inside `int_jenkins`: the per-project caches and the
+  herokuish image.
 - **`/usr/local/bin/shepherd-cli`**, a link to the installer's wrapper, which runs the admin's CLI
   inside `int_shepherd` with `docker exec`; a descriptor goes in on stdin, as `-f -`.
 
@@ -72,12 +81,13 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 - `JenkinsBasedShepherdClient` composes `SimpleJenkinsClient` (Jenkins' REST API; a job's name is
   the project id, its build step calls `<shepherdHome>/shepherd-build <id>`) with
   `TraefikDockerRuntimeContainerSystem` (the `docker` CLI: networks, `docker run` with Traefik
-  labels, logs and stats).
+  labels, logs and stats, and `docker update` of `int_jenkins`).
 - In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
   swap in fakes through `Services.newFake()`.
 - The build step is a script Jenkins runs, not admin code: it reaches the admin only over HTTP, at
   `http://int_shepherd:8080/jenkins/` with the token, which `shepherd-web`'s `JenkinsServlet`
-  answers: `build-limits` for its caps, the slug's upload at the end, which
+  answers: `projects/<id>/build` as a build starts, which `ShepherdClient.startBuild()` answers with
+  the caps it set, the deadline and the herokuish image, and the slug's upload at the end, which
   `ShepherdClient.deploy()` imports and restarts the project on (`D_deploy_endpoint`). Jenkins sees
   the installer at the host's path.
 
@@ -87,13 +97,15 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 
 1. Jenkins' git trigger sees the branch moved and runs the job, which exports the project's build
    env vars and calls `shepherd-build <id>` in the checkout.
-2. `shepherd-build` asks the admin for the build cap, `buildResources`, and streams the checkout
-   and the env vars into a build container from the pinned herokuish image, run as `herokuishuser`,
-   with `cache-<id>` mounted and that cap as its memory and CPU limits, and `/build` cut after
-   `buildTimeoutMinutes` (`D_build_timeout`); the buildpack the repo names, or else the one the build step picks for its
+2. `shepherd-build` calls the admin's `/jenkins/projects/<id>/build`, which caps `int_jenkins` at
+   `buildResources` and answers it, with `buildTimeoutMinutes` and the herokuish image
+   `shepherd-runtime` was built on (`D_quota`). Then it streams the checkout and the env vars into a
+   rootless podman container from that image, run as `herokuishuser` at `oom_score_adj` 1000, with
+   `cache-<id>` mounted, and `/build` cut after `buildTimeoutMinutes` (`D_rootless_build`,
+   `D_build_timeout`); the buildpack the repo names, or else the one the build step picks for its
    `pom.xml` or `build.gradle`, compiles it; a repo with neither is refused (`D_buildpack`).
-3. The built `/app` comes out of the build container as a tar, the slug, into a file, and the build
-   container is removed; `shepherd-build` uploads the slug to the admin's
+3. Once `/build` is done, the build container writes `/app` as a tar on its stdout, the slug, into a
+   file, and is removed; `shepherd-build` uploads the slug to the admin's
    `/jenkins/projects/<id>/slug` and waits for its answer (`D_deploy_endpoint`).
 4. The admin unpacks the slug's `app/` as root, owners kept, in a container from `shepherd-runtime`,
    commits it as `shepherd/<id>` with `/start web` as its command, and removes it. Then it stops and
@@ -125,6 +137,7 @@ and `installer/docker-compose.yaml`.
 
 - A scheduler or registry: a container is found by its name (`D_docker_traefik`).
 - Builds from an app's own `Dockerfile` (`D_buildpack`).
+- A Docker socket in Jenkins (`D_rootless_build`).
 - Webhooks and push-to-deploy (`D_poll_scm`).
 - Zero-downtime redeploys: the old container stops before the new one starts (`D_docker_traefik`).
 - A second node (`D_docker_traefik`).

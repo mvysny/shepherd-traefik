@@ -38,7 +38,8 @@ Every fact lives in exactly one of these; the others link to it.
 - **The platform names a project's build cache; the repo never does.** Isolation is a property of the build command. See `D_buildpack`.
 - **No firewall on the box.** ufw stays off and nothing but Docker writes iptables or nftables rules; the hosting provider's firewall filters the box. See `D_hosting_firewall`.
 - **Traefik runs on the host's network and joins no app network**, so a project's network is the admin's to create before each `docker run`. See `D_network_per_project`.
-- **One build at a time on the box**, Jenkins' one executor: the memory quota budgets a single build. See `D_quota`.
+- **Jenkins never holds the Docker socket**: every build runs on rootless podman inside `int_jenkins`, so a hole in Jenkins is not root on the box. See `D_rootless_build`.
+- **One build at a time on the box**, Jenkins' one executor: every build shares `int_jenkins`' one cap, which the memory quota counts once. See `D_quota`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove, and nothing but the packages survives an uninstall. See `D_admin_state`.
 - **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is deleted; a pull breaks every build there.
@@ -46,7 +47,7 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Module map
 
-- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `shepherd-build` (Jenkins' build step), `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-traefik-connect-networks`.
+- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `shepherd-build` (Jenkins' build step, on podman), `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-traefik-connect-networks`.
 - `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in; and `JenkinsServlet`, Javalin under `/jenkins/`, which the build step calls.

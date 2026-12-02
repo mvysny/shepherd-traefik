@@ -216,13 +216,14 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
 The `memoryQuotaMb` is the memory available both for project runtime and for project builds.
 Every project's runtime memory + one build's `buildResources` memory is guaranteed by Shepherd; if a project would be created
 that overflows this quota, the project creation is prohibited. Calculate the quota value
-as follows: take the total host machine memory, subtract memory for Jenkins (a 256mb heap, about 500mb
-in all), for Traefik and the Web Admin, and finally subtract memory for OS usage (say 200mb).
+as follows: take the total host machine memory, subtract memory for Traefik and the Web Admin, and
+finally subtract memory for OS usage (say 200mb). Jenkins needs nothing of its own: it lives inside
+`buildResources`, which caps Jenkins and its one build together, and takes about 500mb of it.
 
 Additional configuration options:
 
-* `buildResources`: every build's memory and CPUs, the same for every project; a project can't ask for
-  more or less. Each build reads it afresh, so an edit applies at the next build. A box with fewer CPUs
+* `buildResources`: every build's memory and CPUs, Jenkins' own included, the same for every project; a
+  project can't ask for more or less. Each build reads it afresh, so an edit applies at the next build. A box with fewer CPUs
   than `cpu` gives a build all of its own.
 * `buildTimeoutMinutes`: how long every build may run before it is killed, read afresh at each build
   too; at most 50. Jenkins aborts any job after 60 minutes regardless, a backstop for a hang outside
@@ -417,8 +418,8 @@ it's best to shut down Jenkins gracefully first.
 
 Jenkins runs as a docker image and is never upgraded via `apt`. Its image, `shepherd-jenkins`, is
 built on the box from `installer/jenkins/`: upstream's LTS and the newest of each plugin
-`plugins.txt` names. Jenkins fetches every registered repo and holds the Docker socket, so keep it
-current: after shutting the builds down as above, rebuild it on the newest LTS and plugins, and
+`plugins.txt` names, and podman, which runs every build inside it. Jenkins fetches and builds every
+registered repo, so keep it current: after shutting the builds down as above, rebuild it on the newest LTS and plugins, and
 restart it:
 
 ```bash

@@ -11,11 +11,12 @@ import kotlin.io.path.inputStream
 
 /**
  * @property memoryQuotaMb The max memory for running projects and their builds: the machine memory minus
- * Jenkins (its heap is 256mb), minus Traefik and the web admin, minus the OS (say 200mb).
+ * Traefik and the web admin, minus the OS (say 200mb). Jenkins counts inside [buildResources].
  * @property maxProjectRuntimeResources how much memory+cpu a project can ask for its runtime.
  * @property buildResources the memory and CPUs of every build, the same for every project: a project
- * can't ask for more or less. `shepherd-build` reads it at each build's start, from the admin's
- * `/jenkins/build-limits`, so an edit takes effect at the next build.
+ * can't ask for more or less. The admin caps Jenkins' container at it, the build and Jenkins
+ * together, as each build starts ([ShepherdClient.startBuild]), so an edit takes effect at the next
+ * build.
  * @property buildTimeoutMinutes how long every build may run before it is killed, read as
  * [buildResources] is. At most [MAX_BUILD_TIMEOUT_MINUTES].
  * @property jenkins where Jenkins is and whom the admin signs in as; the password is

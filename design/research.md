@@ -412,6 +412,9 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   network. **[verified 2026-12-02, podman 5.4.2]**
 - Rootless podman writes no firewall rules on the host: `nft -s list ruleset` was the same before
   and after a nested run. **[verified 2026-12-02, Ubuntu 26.04]**
+- On a host, rather than nested, Ubuntu 26.04's `user@.service` delegates the `cpu`, `memory` and
+  `pids` controllers to a user's systemd instance, which rootless podman puts a container's cgroup
+  under. **[verified 2026-12-02, the dev box's 26.04; podman applying `--memory` there unverified]**
 - herokuish's `/build` runs in a nested rootless container: `testbed/hello-maven` built on
   heroku-buildpack-java v84 in 50 s cold and 21 s warm on a podman volume as its cache, where the
   same build under Docker took 43 s cold. **[verified 2026-12-02, herokuish v0.11.28]**
@@ -425,6 +428,9 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   podman 5.4.2]**
 - The herokuish image takes 1.06 GB in podman's store. **[verified 2026-12-02, herokuish
   v0.11.28]**
+- Rootless `podman cp <container>:/app -` writes every entry's owner as `0/0`, where a `tar -c`
+  run inside the container keeps `32767/32767`. **[verified 2026-12-02, podman on the dev box, an
+  `ubuntu:26.04` container]**
 - `tar -c -C / app` run inside that build container writes every entry as `herokuishuser`
   (32767); the tar, unpacked by `tar -x -C / app` as root in a container from the run image and
   committed, gives an image whose app answers on `$PORT`, with `/start` still root's.
@@ -1071,6 +1077,9 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
   set. **[unverified]**
 - A build's `logText/progressiveText` carries Jenkins' console notes encoded in place: `Started by
   user` is followed by `ESC[8mha:////…ESC[0m` and then `admin`. **[verified 2026-12-01]**
+- Ubuntu 26.04's archive has no Jenkins: `apt-cache policy jenkins` shows no candidate. It comes
+  from pkg.jenkins.io's own apt repository or as the `.war`. **[verified 2026-12-02, Ubuntu
+  26.04]**
 
 ## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
 

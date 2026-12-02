@@ -56,8 +56,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
   and hidden (done), the fixed values written into `config.json` (done), the testbed's self-signed
   certificate;
 - **the admin built on the box** by its redeploy script, since no image of it is published any more;
-- **the build step**, herokuish under `docker run`, picking the buildpack: written, and run under
-  Jenkins on the testbed;
+- **the build step**, herokuish on rootless podman inside `int_jenkins`, picking the buildpack:
+  written, and run under Jenkins on the testbed;
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
   (`R_traefik`): written, to run on the testbed;
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
@@ -97,7 +97,7 @@ The build step was the sidecar `nx-build`, since become `installer/shepherd-buil
 - **2 GB is too little for a cold Vaadin Gradle build**, and karibu's build runs Vaadin's frontend
   tooling (`R_vaadin_builds`, `R_memory_cap`): a build gets 3 GB (`D_buildpack`).
 - **v2's build caps never applied** (`R_buildkit_flags`), so v2 building karibu said nothing about
-  2 GB. Capping a build takes `docker run`, as `shepherd-build` does.
+  2 GB. Capping a build takes a cap around its container, as `D_quota`'s on `int_jenkins` is.
 - **A Maven Vaadin Boot app needs a recipe** (`R_vaadin_builds`). What worked, for the migration
   guide: `MAVEN_CUSTOM_GOALS=clean package dependency:copy-dependencies`, `MAVEN_CUSTOM_OPTS=-DskipTests
   -DincludeScope=runtime -DexcludeArtifactIds=vaadin-dev,vaadin-dev-server,vaadin-dev-bundle,flow-devloop-daemon,copilot`,

@@ -228,7 +228,7 @@ Traefik and Compose did is research: new bullets in `R_jenkins_image`, `R_traefi
 ### nested-podman — a build on rootless podman inside `shepherd-jenkins`, without the socket
 
 **Run 2026-12-02**, on the 8 GB VM reset to `fresh`, after `install`: the spike of
-`ideas/podman-in-jenkins.md`. An image `FROM shepherd-jenkins` added podman, `uidmap`, `passt` and a
+building on podman inside Jenkins, which became `D_rootless_build`. An image `FROM shepherd-jenkins` added podman, `uidmap`, `passt` and a
 subuid range for `jenkins`, and ran by hand as `int_jenkins` on `admin.int`, with Compose's mounts
 but neither the socket nor the host's `docker`; a stand-in `int_shepherd` (the JDK's `jwebserver`)
 answered on 8080 beside it. The herokuish image went into podman's store by `docker save`, with no
@@ -304,7 +304,7 @@ a new bullet in `R_traefik`.
 ### podman-build — every build on rootless podman inside `int_jenkins`, Jenkins without the socket
 
 **Run 2026-12-02**, on the 8 GB VM reset to `fresh`, from the branch `podman-in-jenkins`: the
-`ideas/podman-in-jenkins.md` change built for real. `install`, the admin's image built on the dev
+change that became `D_rootless_build`, built for real. `install`, the admin's image built on the dev
 box and loaded, and `docker-compose.yaml` given `shepherd2.test` and the testbed's certificate by
 hand, as in *deploy-endpoint*. Three repos served from the VM by `git daemon` and registered with
 `shepherd-cli create`: `testbed/hello-maven`; `karibu-helloworld-application` (Vaadin 25.2.8,

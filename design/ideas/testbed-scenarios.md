@@ -46,8 +46,8 @@ Traefik's own layout and the testbed's certificate, and the app's memory and CPU
 `karibu-helloworld-application` (Gradle) and `vaadin-boot-example-maven` (Maven), with the repo files
 the trial used, now through Jenkins rather than by hand.
 
-- **Checks**: `cache-<id>` created on the first build, warm on the second; the build container's
-  `memory.max` and `cpu.max` as the project asks; the buildpack picked from `pom.xml` or
+- **Checks**: `cache-<id>` created on the first build, warm on the second; `int_jenkins`'
+  `memory.max` and `cpu.max` at the box's build cap; the buildpack picked from `pom.xml` or
   `build.gradle`, so a root `package.json` doesn't build Node, a repo's `.env` or `.buildpacks`
   overriding the pick, and a repo with neither build file refused (`D_buildpack`); a canary
   build-time variable in neither the image's configuration nor its files; `shepherd/<id>` running `/start web` on `PORT=8080`, reached through
