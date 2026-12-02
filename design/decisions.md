@@ -412,6 +412,11 @@ app, ever.**
   verifies the certificate with `curl --cacert`, never `-k` (`design/testing.md`). Which of the two
   a box runs is fixed at install by the domain the installer writes as `hostDNS` (`D_java_admin`),
   and never switched on a live box.
+- **Every test box orders from Let's Encrypt staging**: `testbed/testbed install` hands staging's
+  directory to `install-box` as `SHEPHERD_ACME_CASERVER`, and `install` writes it into `.env` at
+  every run, for both resolvers; unset, as on the real box, it is production's. The https
+  rehearsal (`design/testing.md`, level 3) is the testbed installed for v-herd.app, the same flags
+  ordering the same wildcard, from staging.
 
 **A wildcard is DNS-01 by definition** (`R_tls_wildcard`), and DNS-01 issues before any app exists,
 without the box answering anything. **On `.app`, a certificate error is a dead end**: all of `.app`
@@ -424,7 +429,12 @@ issuance and renewal are configuration, with no timer, hook or certificate file 
 more domains or a paid plan, and its key reaches every domain on the account, where a Cloudflare
 token is scoped to one zone (`R_dns_api`). **One provider**, because each provider is a code path
 nobody drills. **Rate limits stop mattering**: one certificate, renewed every sixty days or so, is
-far below every Let's Encrypt limit. **A mode is its domain, so it is never switched**: no browser
+far below every Let's Encrypt limit. **The rehearsal orders from staging, set by the testbed rather
+than by hand**: production allows five certificates a week for one set of names, counted whichever
+account orders (`R_le_rate_limits`), so a rehearsal run a few times, its reinstall included, could
+leave the real box without its wildcard for a week; and a hand edit of the compose file comes too
+late, since `install` starts Traefik and `install-box` the admin in one run, whose router has
+Traefik order at once, and the next push replaces the file. **A mode is its domain, so it is never switched**: no browser
 gets past a self-signed certificate on v-herd.app, all of `.app` being preloaded, and
 `shepherd2.test`, a reserved name with no public zone, can never get a certificate over DNS-01.
 Switching a box is therefore a new `hostDNS`: every app's URL, the `Host` rule baked into every

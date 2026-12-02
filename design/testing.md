@@ -32,7 +32,8 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    domains' HTTP-01 orders, which need no DNS provider, run against Pebble, Let's Encrypt's test CA,
    on the VM (*custom-https*). Everything that can be tested before Hetzner is tested here.
 3. **The https rehearsal, before go-live**: the same VM, with Traefik issuing the wildcard for
-   v-herd.app's Cloudflare zone against Let's Encrypt **staging** (`D_wildcard_cert`). DNS-01 never
+   v-herd.app's Cloudflare zone against Let's Encrypt **staging**, where `testbed/testbed install`
+   points every test box (`D_wildcard_cert`). DNS-01 never
    contacts the box, so a VM behind NAT issues as well as the real box does. It needs the zone on
    Cloudflare and a token for it, which stays on the VM. Staging's certificates are untrusted, and
    all of `.app` is on the browsers' HSTS preload list, so its checks run with `curl`, never in a
@@ -67,6 +68,8 @@ trimmed.
 - **`install` installs the working tree as the operator installs a box**: it runs `install-box`
   through the testbed's own ssh, with `SHEPHERD_DOMAIN` set to the testbed's domain, so the VM gets
   the working tree's `installer/` and its admin, built on the dev box, and nothing else of the repo.
+  It also sets `SHEPHERD_ACME_CASERVER` to Let's Encrypt staging's directory: no test box orders
+  from production (`D_wildcard_cert`).
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
   `curl --resolve` on :443, the box's self-signed certificate passed as `--cacert`, so the check
   also proves the wildcard is what Traefik served; `testbed/testbed`'s header has the line. Never
@@ -670,3 +673,19 @@ then again on the running box, then `install` alone after an edit of the box's c
   `int_jenkins` and `int_shepherd` running, and the admin answered over https again.
 - **It does not prove**: a recreate of Jenkins while a build runs, which kills the build as
   `install`'s header says; v-herd.app, where the same lines run.
+
+### acme-staging — every test box pointed at Let's Encrypt staging
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `testbed/testbed install` at `098ed1f-dirty`,
+then `install` alone on the box, with no knob and with a bad one.
+
+- **The testbed's install named staging**: in 227 s, `.env` held
+  `SHEPHERD_ACME_CASERVER=https://acme-staging-v02.api.letsencrypt.org/directory`, and `int_traefik`
+  ran with it as both resolvers' `caserver`. Its log stayed empty, and the admin answered 200 over
+  https, verified by `--cacert`.
+- **`install` alone went back to production**: it rewrote `.env` with production's directory and
+  recreated `int_traefik` alone, with both flags changed and an empty log; `int_jenkins` and
+  `int_shepherd` kept their creation times.
+- **A directory that isn't https stopped `install`** before anything ran, naming the value.
+- **It does not prove**: an order from staging, which needs v-herd.app's token (the https
+  rehearsal).

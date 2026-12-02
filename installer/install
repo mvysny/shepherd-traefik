@@ -31,6 +31,10 @@
 #                    a file holding the Cloudflare API token v-herd.app's Traefik orders the wildcard
 #                    with, which ../install-box hands over. Copied when the box has no token yet,
 #                    ignored on any other domain, and a missing file is no error.
+#   SHEPHERD_ACME_CASERVER
+#                    the ACME directory both of Traefik's resolvers order from, written into .env at
+#                    every run. Default Let's Encrypt's production directory; the testbed passes
+#                    staging's, so that a test box never orders from production (D_wildcard_cert).
 #
 # PREREQUISITES
 # -------------
@@ -52,7 +56,8 @@
 #   tls-certificates, admin, the admin's state (D_admin_state), and admin-image, empty, the build
 #   context of the admin's image, which ../install-box fills from the dev box (D_java_admin);
 # - .env beside this script, the values docker-compose.yaml reads: the domain and the ACME email,
-#   from config.json, and the wildcard's resolver, none on the testbed (D_wildcard_cert);
+#   from config.json, the wildcard's resolver, none on the testbed, and the ACME directory
+#   (D_wildcard_cert);
 # - TLS: on v-herd.app the Cloudflare token, /etc/shepherd/traefik/cloudflare-token; on any other
 #   domain, the testbed's, a self-signed wildcard for it, testbed.crt and testbed.key in
 #   /var/opt/shepherd/tls-certificates, and dynamic/testbed.yaml there, which makes it Traefik's
@@ -66,11 +71,13 @@ set -euo pipefail
 
 readonly INSTALLER_DIR=/opt/shepherd-traefik/installer
 readonly DOMAIN="${SHEPHERD_DOMAIN:-v-herd.app}"
+readonly CASERVER="${SHEPHERD_ACME_CASERVER:-https://acme-v02.api.letsencrypt.org/directory}"
 
 log() { printf '==> %s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run as root"
+[[ "$CASERVER" =~ ^https://[A-Za-z0-9./:_-]+$ ]] || die "SHEPHERD_ACME_CASERVER is not an https URL: $CASERVER"
 [[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$INSTALLER_DIR" ]] \
   || die "run it from $INSTALLER_DIR: the links it makes point there"
 
@@ -253,11 +260,13 @@ EOT
 fi
 
 # --- .env: the values docker-compose.yaml reads, the domain and the ACME email from config.json, which
-# owns them, and the wildcard's resolver. install-box replaces this folder at every push, so a re-run
-# writes it again ------------------------------------------------------------------------------------------------
+# owns them, the wildcard's resolver, and the ACME directory, from this run's environment. install-box
+# replaces this folder at every push, so a re-run writes it again; a changed directory recreates Traefik
+# below ------------------------------------------------------------------------------------------------------------
 dotenv="SHEPHERD_DOMAIN=$host_dns
 SHEPHERD_ACME_EMAIL=$(jq -r .adminEmail /etc/shepherd/config.json)
-SHEPHERD_CERT_RESOLVER=$resolver"
+SHEPHERD_CERT_RESOLVER=$resolver
+SHEPHERD_ACME_CASERVER=$CASERVER"
 if [[ "$(cat "$INSTALLER_DIR/.env" 2>/dev/null || true)" != "$dotenv" ]]; then
   log "writing $INSTALLER_DIR/.env"
   printf '%s\n' "$dotenv" > "$INSTALLER_DIR/.env"

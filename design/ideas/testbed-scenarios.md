@@ -10,9 +10,10 @@ note is deleted when the list is empty.
 Cloudflare and pointed at Let's Encrypt **staging**. v-herd.app's zone is on Cloudflare since
 2026-12-02; what it waits on is the token, Zone:Read and DNS:Edit on that zone, in
 `~/.config/shepherd/cloudflare-token` on the dev box, which `TESTBED_DOMAIN=v-herd.app testbed/testbed
-install` carries to the VM as `install-box` does to a box (`D_wildcard_cert`). Staging takes a
-`caserver` flag on `default_shepherd`, by hand in the box's compose file, which the next install
-replaces. Checks: one order,
+install` carries to the VM as `install-box` does to a box (`D_wildcard_cert`). Staging is
+`testbed/testbed install`'s own, on every test box; `install` run alone on the VM goes back to
+production, so every re-run goes through `testbed/testbed install`. Checks: `.env` naming staging's directory; one
+order,
 for `*.v-herd.app`; a new app answers with that certificate and triggers no order of its own; the
 admin at `admin.v-herd.app` under the same certificate; all with `curl --resolve … :443:<vm>` and
 staging's root, since `.app` is HSTS-preloaded and staging is untrusted. Then `uninstall`, which
@@ -20,8 +21,6 @@ deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it
 
 ## 2. later, as the work lands
 
-- **The admin's login**: the seeded admin's random password (`D_admin_login`), and Google sign-in
-  only on the real box, which alone has a certificate a browser trusts.
 - **The fixes since the last run, at the next**: `jenkins_home` 0700 with `nobody` unable to read
   a job's `config.xml`; the web admin's delete leaving no `workspace/<id>`; the stats above the
   list counting one project fewer after it; a rebuild leaving one `shepherd/<id>` image, its

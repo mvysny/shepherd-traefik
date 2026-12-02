@@ -33,6 +33,10 @@
 # -----------
 #   SHEPHERD_DOMAIN  handed to installer/install, which reads it only when it first writes
 #                    config.json, so on a fresh box alone. Unset: install's default, v-herd.app.
+#   SHEPHERD_ACME_CASERVER
+#                    handed to installer/install, which writes it into .env at every run: the ACME
+#                    directory Traefik orders from. Unset: install's default, Let's Encrypt's
+#                    production; `testbed/testbed install` passes staging's.
 #
 # PREREQUISITES
 # -------------
@@ -66,6 +70,11 @@ install_env=''
 if [[ -n "${SHEPHERD_DOMAIN:-}" ]]; then
   [[ "$SHEPHERD_DOMAIN" =~ ^[a-z0-9.-]+$ ]] || die "SHEPHERD_DOMAIN is not a domain: $SHEPHERD_DOMAIN"
   install_env="SHEPHERD_DOMAIN=$SHEPHERD_DOMAIN"
+fi
+if [[ -n "${SHEPHERD_ACME_CASERVER:-}" ]]; then
+  [[ "$SHEPHERD_ACME_CASERVER" =~ ^https://[A-Za-z0-9./:_-]+$ ]] \
+    || die "SHEPHERD_ACME_CASERVER is not an https URL: $SHEPHERD_ACME_CASERVER"
+  install_env+=" SHEPHERD_ACME_CASERVER=$SHEPHERD_ACME_CASERVER"
 fi
 
 # The Cloudflare token goes to v-herd.app alone, as the push's cloudflare-token.

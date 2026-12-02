@@ -20,7 +20,8 @@
 #   testbed/testbed reset            revert the VM to `fresh` and boot it
 #   testbed/testbed install          install the working tree for the testbed's domain as an operator
 #                                    would, with ./install-box: installer/ pushed and run, the admin
-#                                    built here and started there
+#                                    built here and started there; Traefik orders from Let's Encrypt
+#                                    staging, never production
 #   testbed/testbed ssh [CMD...]     a shell, or one command, in the VM as `ubuntu` (sudo for root)
 #   testbed/testbed ip               print the VM's address
 #   testbed/testbed destroy          remove the VM, its snapshot and its disk; the image stays
@@ -50,8 +51,10 @@
 #   TESTBED_DISK_GB    the disk's virtual size. Default 40; it is a qcow2 overlay on the image, so the
 #                      host pays only for what the VM writes.
 #   TESTBED_SSH_KEY    the public key the VM's `ubuntu` user accepts. Default ~/.ssh/id_ed25519.pub.
-#   TESTBED_DOMAIN     the test box's domain, under a self-signed certificate. Default shepherd2.test,
-#                      a reserved TLD.
+#   TESTBED_DOMAIN     the test box's domain. Default shepherd2.test, a reserved TLD, under a
+#                      self-signed certificate; v-herd.app is the https rehearsal, whose wildcard
+#                      comes from Let's Encrypt staging with the dev box's Cloudflare token
+#                      (design/testing.md, level 3).
 #   TESTBED_OWNER_PID  the process a lease is held by. Default $CLAUDE_PID, else the calling shell.
 #   TESTBED_LEASE_DIR  where the leases live. Default /run/user/<uid>/shepherd-testbed.
 #
@@ -383,11 +386,16 @@ cmd_reset() {
 }
 
 # As the operator installs a box: install-box pushes installer/ and runs it, then ships the working
-# tree's admin, back in through this script's ssh. The installer prompts for nothing; the testbed's
-# domain is the one thing it is told. The inner ssh holds the same lease, through TESTBED_OWNER_PID.
+# tree's admin, back in through this script's ssh. The installer prompts for nothing; it is told the
+# testbed's domain, and Let's Encrypt's staging directory, since on v-herd.app Traefik orders the
+# wildcard as soon as the admin's router appears, within this one run, and production allows five
+# identical certificates a week, the real box's among them. The inner ssh holds the same lease,
+# through TESTBED_OWNER_PID.
+readonly LE_STAGING='https://acme-staging-v02.api.letsencrypt.org/directory'
 cmd_install() {
-  log "installing the working tree for $DOMAIN"
-  SHEPHERD_DOMAIN="$DOMAIN" "$REPO_DIR/install-box" "$REPO_DIR/testbed/testbed" ssh
+  log "installing the working tree for $DOMAIN, against Let's Encrypt staging"
+  SHEPHERD_DOMAIN="$DOMAIN" SHEPHERD_ACME_CASERVER="$LE_STAGING" \
+    "$REPO_DIR/install-box" "$REPO_DIR/testbed/testbed" ssh
 }
 
 cmd_ssh() { vm_ssh "$@"; }

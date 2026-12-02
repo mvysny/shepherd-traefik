@@ -10,7 +10,8 @@
 # 3. Created private network: `docker network create admin.int`
 # 4. The AppArmor profile shepherd-jenkins loaded, from `jenkins/shepherd-jenkins.apparmor`
 # 5. `.env` beside this file: `SHEPHERD_DOMAIN`, config.json's hostDNS; `SHEPHERD_ACME_EMAIL`, its
-#    adminEmail; `SHEPHERD_CERT_RESOLVER`, `default_shepherd` on v-herd.app and empty on the testbed.
+#    adminEmail; `SHEPHERD_CERT_RESOLVER`, `default_shepherd` on v-herd.app and empty on the testbed;
+#    `SHEPHERD_ACME_CASERVER`, Let's Encrypt's production directory, or staging's on a test box.
 #    On v-herd.app the Cloudflare token in `/etc/shepherd/traefik/cloudflare-token`; on the testbed
 #    the self-signed wildcard in `/var/opt/shepherd/tls-certificates` and `dynamic/testbed.yaml` there
 # 6. The admin's build in `/var/opt/shepherd/admin-image`, which `../install-box` ships from the
@@ -65,14 +66,17 @@ services:
       - "--entrypoints.https.http.tls.domains[0].main=${SHEPHERD_DOMAIN:?run ./install: it writes .env}"
       - --entrypoints.https.http.tls.domains[0].sans=*.${SHEPHERD_DOMAIN}
       # The wildcard's resolver: Let's Encrypt over DNS-01 at Cloudflare, where v-herd.app's zone is.
-      # The email is config.json's adminEmail.
+      # The email is config.json's adminEmail. The directory is production's, or on a test box
+      # staging's, for both resolvers (D_wildcard_cert).
       - "--certificatesresolvers.default_shepherd.acme.email=${SHEPHERD_ACME_EMAIL:?run ./install: it writes .env}"
+      - "--certificatesresolvers.default_shepherd.acme.caserver=${SHEPHERD_ACME_CASERVER:?run ./install: it writes .env}"
       - --certificatesresolvers.default_shepherd.acme.storage=/tls-certificates/acme.json
       - --certificatesresolvers.default_shepherd.acme.dnschallenge.provider=cloudflare
       # A certificate per custom domain over HTTP-01 on :80, for the routers whose own label names
       # this resolver; a wildcard can't cover a domain we don't own (D_custom_https). The same email,
       # the same file: acme.json keeps each resolver's account and certificates apart.
       - --certificatesresolvers.custom_domains.acme.email=${SHEPHERD_ACME_EMAIL}
+      - --certificatesresolvers.custom_domains.acme.caserver=${SHEPHERD_ACME_CASERVER}
       - --certificatesresolvers.custom_domains.acme.storage=/tls-certificates/acme.json
       - --certificatesresolvers.custom_domains.acme.httpchallenge.entrypoint=http
     environment:
