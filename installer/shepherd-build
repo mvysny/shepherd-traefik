@@ -12,10 +12,16 @@
 #   BUILD_ENV_<NAME>  a build-time config var NAME, such as BUILD_ENV_VAADIN_OFFLINE_KEY: it reaches
 #                     the buildpack through herokuish's env dir, and no image.
 #
-# The build's memory and CPUs are config.json's buildResources, the same for every project, which
-# the admin prints through `shepherd-cli build-resources` at each build, so an edit to config.json
-# applies at the next build. A box with fewer CPUs than that gets all of its own: Docker refuses a
-# --cpus above the host's CPU count.
+# The build's memory, CPUs and minutes are config.json's buildResources and buildTimeoutMinutes,
+# the same for every project, which the admin prints through `shepherd-cli build-limits` at each
+# build, so an edit to config.json applies at the next build. A box with fewer CPUs than that gets
+# all of its own: Docker refuses a --cpus above the host's CPU count.
+#
+# WHY THE TIME LIMIT RUNS INSIDE THE BUILD CONTAINER
+#   `timeout` wraps herokuish's /build, so at the deadline the build's processes die and the
+#   container exits by itself. Jenkins' own timeout, a backstop at SimpleJenkinsClient's
+#   JOB_TIMEOUT_MINUTES, kills only this script and the docker client, which forwards the signal to
+#   the container's PID 1, which ignores it: the build would run on until Jenkins escalates to KILL.
 #
 # PREREQUISITES
 #   - The image shepherd-runtime, which `install` builds from runtime/Dockerfile.
@@ -39,10 +45,10 @@ id="${1:-}"
 [[ "$id" =~ ^[a-z0-9][a-z0-9-]{0,52}[a-z0-9]$ ]] ||
   die "'$id' is not a project id: at most 54 lowercase alphanumerics and '-', alphanumeric at both ends"
 
-resources="$("$shepherd_cli" build-resources </dev/null)"
-read -r mem_mb cpus <<< "$resources"
-[[ "$mem_mb" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ ]] ||
-  die "shepherd-cli build-resources printed '$resources', not 'MEMORY_MB CPUS'"
+limits="$("$shepherd_cli" build-limits </dev/null)"
+read -r mem_mb cpus minutes <<< "$limits"
+[[ "$mem_mb" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ && "$minutes" =~ ^[0-9]+$ ]] ||
+  die "shepherd-cli build-limits printed '$limits', not 'MEMORY_MB CPUS MINUTES'"
 mem="${mem_mb}m"
 cpus="$(awk -v want="$cpus" -v host="$(nproc)" 'BEGIN { print (want > host ? host : want) }')"
 build="build-$id"
@@ -89,17 +95,20 @@ docker volume create "cache-$id" >/dev/null
 # so the build needs no bind mount, and Jenkins' own paths don't matter.
 docker create -i --name "$build" --memory "$mem" --memory-swap "$mem" --cpus "$cpus" \
   -e USER=herokuishuser -v "cache-$id:/tmp/cache" "${bp[@]}" "$herokuish" \
-  bash -c 'tar -xi -C /tmp && /build' >/dev/null
+  bash -c "tar -xi -C /tmp && timeout -k 10 ${minutes}m /build" >/dev/null
 
-echo "Building $id on $herokuish, capped at $mem and $cpus CPUs"
+echo "Building $id on $herokuish, capped at $mem, $cpus CPUs and $minutes minutes"
 set +e
 { tar --exclude=.git --transform 's,^\.,app,' -c .
   tar -C "$envdir" --transform 's,^\.,env,' -c .; } | docker start -ai "$build"
 rc=$?
 set -e
 if (( rc != 0 )); then
+  # timeout exits 124, or 137 when its KILL, ten seconds after the TERM, was needed.
   if [[ "$(docker inspect -f '{{.State.OOMKilled}}' "$build" 2>/dev/null)" == true ]]; then
     echo "shepherd-build: the build ran out of its $mem of memory" >&2
+  elif (( rc == 124 || rc == 137 )); then
+    echo "shepherd-build: the build ran past its ${minutes}-minute limit" >&2
   fi
   die "the build of $id failed (exit $rc); shepherd/$id is unchanged"
 fi

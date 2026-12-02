@@ -29,7 +29,7 @@ things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
 | `F_poll_rebuild` | Rebuild on a schedule, not on push: we host repos we don't own | a Jenkins job per project, git trigger `H/5 * * * *` (`SimpleJenkinsClient.getJobXml`) | unchanged (`D_poll_scm`) | ✅ |
 | `F_build_dockerfile` | Build from the `Dockerfile` at the repo root | `shepherd-build` → `docker build` | never read (`D_buildpack`) | ✂️ decided |
 | `F_build_buildpack` ⁿᵉʷ | Build with a named buildpack from a `Procfile` and `system.properties` | — | the build step: herokuish under `docker run`, its `/app` moved onto `shepherd-runtime` and committed as `shepherd/<id>` (`installer/shepherd-build`); build settings in the repo's `.env`; the buildpack the repo's own or picked from its `pom.xml` or `build.gradle` (`D_buildpack`) | 🧪 |
-| `F_build_mem_limit` | Cap build memory | `-m` on `docker build`, **which BuildKit ignores** (`R_buildkit_flags`): never applied | `docker run --memory --memory-swap` on the build container, 3 GB (`D_buildpack`) | 🧪 |
+| `F_build_mem_limit` | Cap build memory | `-m` on `docker build`, **which BuildKit ignores** (`R_buildkit_flags`): never applied | `docker run --memory --memory-swap` on the build container, `config.json`'s `buildResources`, the same for every project, 4 GB by default (`D_quota`) | 🧪 |
 | `F_build_cpu_limit` | Cap build CPU | `--cpu-quota` on `docker build`, ignored the same way | `docker run --cpus` | 🧪 |
 | `F_build_args` | Per-project build-time values: the Vaadin licence key must exist at build time | `build.buildArgs` → `--build-arg`, received by the repo's own `ARG`/`ENV` | `BuildSpec.buildEnv`, exported as `BUILD_ENV_<name>` and written a file each into herokuish's env dir; the key arrives as `VAADIN_OFFLINE_KEY`, with no `Dockerfile` plumbing | 🧪 |
 | `F_custom_dockerfile` | A per-project `Dockerfile` path | `build.dockerFile` → `DOCKERFILE` | no `Dockerfile` at all, no escape hatch (`D_buildpack`) | ✂️ decided |
@@ -37,7 +37,7 @@ things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
 | `F_cache_isolation` | …and that cache is the project's own | the layer cache per project; a `RUN --mount=type=cache` in the repo is shared box-wide | by construction: the volume's name is ours, and a buildpack has no syntax to name another (`D_buildpack`) | 🔧 |
 | `F_build_serial` ⁿᵉʷ | Never two builds at once | `concurrentJenkinsBuilders: 1` in `config.json`, which only the quota reads; **the installer's printed step 5 sets Jenkins to 2 executors** | one executor, `numExecutors: 1` in `installer/jenkins/casc.yaml`; run on the testbed (`testing.md` → *jenkins*) | 🧪 |
 | `F_build_history` ⁿᵉʷ | Past builds and each one's log | Jenkins' job history, console log with the git SHA; `shepherd-cli builds` / `buildlog`; the web admin's builds page; kept 3 days (`LogRotator`) | unchanged | ✅ |
-| `F_build_timeout` ⁿᵉʷ | A hung build is killed | 15 minutes, absolute (build-timeout plugin, in the job XML) | the same; `shepherd-build` removes its containers when killed (`testing.md` → *build-step*), but a cold Vaadin build near its cap can thrash for 27 minutes (`R_memory_cap`) | 🔧 |
+| `F_build_timeout` ⁿᵉʷ | A hung build is killed | 15 minutes, absolute (build-timeout plugin, in the job XML) | `config.json`'s `buildTimeoutMinutes`, 15 by default, cut by `timeout` inside the build container; Jenkins' own timeout a 60-minute backstop (`D_build_timeout`, `testing.md` → *build-timeout*) | 🧪 |
 | `F_build_notify` ⁿᵉʷ | Mail a project's admins when its build fails | a `Mailer` publisher in the job XML, to the owner and `additionalAdmins`; **the installer configures no SMTP**, so nothing leaves the box | `build-failure-notifications.md` | 🕳️ |
 | `F_private_repos` ⁿᵉʷ | Build a private repo with a credential per project | the job XML carries `gitRepo.credentialsID`, but `ClientFeatures` says unsupported, so `validate()` refuses it | `private-repo-credentials.md` | 🔧 |
 
@@ -51,11 +51,11 @@ one build; the printed step 5 tells the operator to set Jenkins' executors to 2.
 letter of the steps runs two builds at once against a quota sized for one. The installer now sets
 Jenkins up itself, with one executor, and the step is gone.
 
-**`F_build_timeout` cuts both ways under herokuish.** The build runs in a container that
-`shepherd-build` starts; Jenkins killing the shell detaches the client and, as far as known, leaves
-the container building **[unverified]**, so the build step must remove `build-<id>` on its way out.
-And 15 minutes is short of a cold Vaadin Gradle build under too small a cap; under the 3 GB it
-gets (`D_buildpack`), karibu's cold build took 250 s (`R_vaadin_builds`).
+**`F_build_timeout` moved into the build container.** Jenkins killing the shell leaves the
+container building: the `docker` client forwards the signal to its PID 1, which ignores it
+(`R_resource_limits`). So the deadline is `timeout` around `/build`, and Jenkins' own timeout only a
+backstop (`D_build_timeout`). Karibu's cold build took 250 s under 3 GB (`R_vaadin_builds`), well
+inside 15 minutes.
 
 ## B. Run
 

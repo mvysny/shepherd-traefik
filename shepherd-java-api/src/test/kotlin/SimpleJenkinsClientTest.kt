@@ -67,7 +67,7 @@ class SimpleJenkinsClientTest {
     <hudson.plugins.timestamper.TimestamperBuildWrapper plugin="timestamper"/>
     <hudson.plugins.build__timeout.BuildTimeoutWrapper plugin="build-timeout">
       <strategy class="hudson.plugins.build_timeout.impl.AbsoluteTimeOutStrategy">
-        <timeoutMinutes>15</timeoutMinutes>
+        <timeoutMinutes>60</timeoutMinutes>
       </strategy>
       <operationList/>
     </hudson.plugins.build__timeout.BuildTimeoutWrapper>
@@ -142,7 +142,7 @@ export BUILD_ENV_GREETING=&apos;it&apos;\&apos;&apos;s ok&apos;
     <hudson.plugins.timestamper.TimestamperBuildWrapper plugin="timestamper"/>
     <hudson.plugins.build__timeout.BuildTimeoutWrapper plugin="build-timeout">
       <strategy class="hudson.plugins.build_timeout.impl.AbsoluteTimeOutStrategy">
-        <timeoutMinutes>15</timeoutMinutes>
+        <timeoutMinutes>60</timeoutMinutes>
       </strategy>
       <operationList/>
     </hudson.plugins.build__timeout.BuildTimeoutWrapper>

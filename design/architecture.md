@@ -22,8 +22,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   networks (`D_network_per_project`), and holds the one wildcard certificate, set with its resolver
   on the `https` entrypoint, so no router carries a TLS label (`D_wildcard_cert`).
   It gives a request ten minutes to arrive, upload body included (`D_upload_timeout`).
-- **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`); one executor, so one
-  build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
+- **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`), aborted after an hour
+  as a backstop (`D_build_timeout`); one executor, so one build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
   no Traefik route, which takes `traefik.enable=false`, since Traefik routes an unlabelled container
   too (`R_traefik`). It runs `shepherd-jenkins`, built on the box from `installer/jenkins/`:
   upstream's `lts-jdk21`, the plugins `plugins.txt` names, and `casc.yaml`, applied at every start,
@@ -75,7 +75,7 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   swap in fakes through `Services.newFake()`.
 - The build step is a script Jenkins runs, not admin code: it reaches the admin only through the
   installer's `shepherd-cli` wrapper beside it, which `docker exec`s the CLI in `int_shepherd` as the
-  operator's link does: `build-resources` for its caps, `restart -p <id>` at the end. Jenkins sees
+  operator's link does: `build-limits` for its caps, `restart -p <id>` at the end. Jenkins sees
   the installer at the host's path.
 
 ## Flows
@@ -86,7 +86,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
    env vars and calls `shepherd-build <id>` in the checkout.
 2. `shepherd-build` asks the admin for the build cap, `buildResources`, and streams the checkout
    and the env vars into a build container from the pinned herokuish image, run as `herokuishuser`,
-   with `cache-<id>` mounted and that cap as its memory and CPU limits; the buildpack the repo names, or else the one the build step picks for its
+   with `cache-<id>` mounted and that cap as its memory and CPU limits, and `/build` cut after
+   `buildTimeoutMinutes` (`D_build_timeout`); the buildpack the repo names, or else the one the build step picks for its
    `pom.xml` or `build.gradle`, compiles it; a repo with neither is refused (`D_buildpack`).
 3. The built `/app` streams out of the build container into a container from `shepherd-runtime`,
    which unpacks it as root, owners kept; that container is committed as `shepherd/<id>` with

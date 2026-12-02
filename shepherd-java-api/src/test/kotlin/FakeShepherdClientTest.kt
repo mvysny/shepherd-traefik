@@ -36,7 +36,8 @@ class FakeShepherdClientTest {
                 4500,
                 2,
                 maxProjectRuntimeResources = Resources(512, 1f),
-                buildResources = Resources(3072, 2f)
+                buildResources = Resources(3072, 2f),
+                buildTimeoutMinutes = 15
             )
             val client = FakeShepherdClient(cfg)
             client.createProject(fakeProject)
@@ -49,7 +50,8 @@ class FakeShepherdClientTest {
                 5200,
                 2,
                 maxProjectRuntimeResources = Resources(64, 1f),
-                buildResources = Resources(3072, 2f)
+                buildResources = Resources(3072, 2f),
+                buildTimeoutMinutes = 15
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)
@@ -60,7 +62,8 @@ class FakeShepherdClientTest {
                 5200,
                 2,
                 maxProjectRuntimeResources = Resources(512, 0.1f),
-                buildResources = Resources(3072, 2f)
+                buildResources = Resources(3072, 2f),
+                buildTimeoutMinutes = 15
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)
@@ -71,7 +74,8 @@ class FakeShepherdClientTest {
                 3000,
                 2,
                 maxProjectRuntimeResources = Resources(512, 1f),
-                buildResources = Resources(3072, 2f)
+                buildResources = Resources(3072, 2f),
+                buildTimeoutMinutes = 15
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)

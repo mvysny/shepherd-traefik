@@ -100,7 +100,7 @@ Under podman, what changes:
   what Jenkins and its one build use together: Jenkins' JVM sat at 280 MB, so a build gets about
   3.7 GB of the 4096.
 - **The admin applies it**, `docker update --memory X --memory-swap X --cpus Y int_jenkins`, when
-  the build's first step calls the endpoint, in place of today's `shepherd-cli build-resources`.
+  the build's first step calls the endpoint, in place of today's `shepherd-cli build-limits`.
   Not once at the admin's start: `docker compose up -d` after `docker compose build --pull jenkins`
   recreates `int_jenkins` uncapped while the admin keeps running. Not in `docker-compose.yaml`:
   Compose can't read `config.json`, and a copy in `.env` would be the fact in two places. A live

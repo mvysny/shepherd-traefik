@@ -254,3 +254,20 @@ podman did is research: `R_nested_podman`.
   under `--oom-score-adj` with Jenkins competing, an AppArmor or seccomp profile narrower than
   unconfined, the admin's side of the slug's handoff, or `install` and `uninstall` laying the
   AppArmor profile down and taking it away.
+
+### build-timeout — `shepherd-build`'s deadline and the box-wide caps, outside Jenkins
+
+**Run 2026-12-02**, on the 8 GB VM still holding *nested-podman*'s install, with the working tree's
+`installer/` pushed and a stand-in `shepherd-cli` that printed the build limits it was given and
+echoed the rest. Each case ran `shepherd-build` as root in a checkout, as the Jenkins job would.
+What `timeout` and Docker did is research: new bullets in `R_resource_limits`.
+
+- **A hung build is cut**: a buildpack served by `git daemon` and named in the checkout's
+  `.buildpacks`, whose `bin/compile` slept in the foreground and in the background. Under a
+  1-minute limit the build step failed after 63 s with its deadline message and exit 124; no build
+  or slug container, no `sleep` and no `shepherd/hang` image were left.
+- **A normal build is untouched**: `hello-maven` under the 15-minute limit and the 4096 MB, 4-CPU
+  cap built in 42 s, committed its image and called the restart; the app answered `marker=dotenv`.
+- **It does not prove**: the deadline under a Jenkins job, Jenkins' 60-minute backstop firing,
+  `shepherd-cli build-limits` from the real admin, or the CPU clamp on a box with fewer CPUs than
+  the cap.

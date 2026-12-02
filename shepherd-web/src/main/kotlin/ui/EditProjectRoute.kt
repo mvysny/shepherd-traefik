@@ -157,7 +157,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         h3("Build") {
             colspan = 2
         }
-        span("Every build gets ${config.buildResources}, the same for every project.") {
+        span("Every build gets ${config.buildResources} and at most ${config.buildTimeoutMinutes} minutes, the same for every project.") {
             colspan = 2
         }
         namedVarSetField("Optional build-time environment variables, for what the repo must not commit, such as the Vaadin licence key VAADIN_OFFLINE_KEY. The buildpack sees them during the build; the app's image never holds them. Settings the repo can commit belong in its own .env file.") {

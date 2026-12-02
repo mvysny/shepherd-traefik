@@ -20,6 +20,7 @@ class ConfigTest {
                 "memoryMb": 4096,
                 "cpu": 4
         },
+        "buildTimeoutMinutes": 15,
         "jenkins": {
           "url": "http://localhost:8080/jenkins",
           "username": "jenkins-admin"
@@ -29,6 +30,7 @@ class ConfigTest {
         val config = Config.load(temp.toPath())
         expect(JenkinsConfig("http://localhost:8080/jenkins", "jenkins-admin")) { config.jenkins }
         expect(Resources(4096, 4f)) { config.buildResources }
+        expect(15) { config.buildTimeoutMinutes }
         temp.delete()
     }
 
@@ -38,11 +40,21 @@ class ConfigTest {
         temp.writeText("""{
         "memoryQuotaMb": 14102, "concurrentJenkinsBuilders": 1,
         "maxProjectRuntimeResources": { "memoryMb": 512, "cpu": 1 },
-        "buildResources": { "memoryMb": 4096, "cpu": 4 },
+        "buildResources": { "memoryMb": 4096, "cpu": 4 }, "buildTimeoutMinutes": 15,
         "jenkins": { "url": "http://jenkins:8080", "username": "admin", "password": "admin" }
 }
 """)
         assertThrows<SerializationException> { Config.load(temp.toPath()) }
         temp.delete()
+    }
+
+    /** A build must end before the Jenkins job's own timeout does, with room for the clone and the deploy. */
+    @Test fun buildTimeoutMinutes() {
+        val config = Config(4000, 1, Resources(512, 1f), Resources(4096, 4f), 15)
+        config.copy(buildTimeoutMinutes = 1)
+        config.copy(buildTimeoutMinutes = Config.MAX_BUILD_TIMEOUT_MINUTES)
+        assertThrows<IllegalArgumentException> { config.copy(buildTimeoutMinutes = 0) }
+        assertThrows<IllegalArgumentException> { config.copy(buildTimeoutMinutes = Config.MAX_BUILD_TIMEOUT_MINUTES + 1) }
+        expect(true) { Config.MAX_BUILD_TIMEOUT_MINUTES < SimpleJenkinsClient.JOB_TIMEOUT_MINUTES }
     }
 }

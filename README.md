@@ -203,6 +203,7 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
     "memoryMb": 4096,
     "cpu": 4
   },
+  "buildTimeoutMinutes": 15,
   "jenkins": {
     "url": "http://jenkins:8080",
     "username": "admin"
@@ -224,6 +225,9 @@ Additional configuration options:
 * `buildResources`: every build's memory and CPUs, the same for every project; a project can't ask for
   more or less. Each build reads it afresh, so an edit applies at the next build. A box with fewer CPUs
   than `cpu` gives a build all of its own.
+* `buildTimeoutMinutes`: how long every build may run before it is killed, read afresh at each build
+  too; at most 50. Jenkins aborts any job after 60 minutes regardless, a backstop for a hang outside
+  the build.
 * `hostDNS`: where Shepherd is running; apps are published at `https://PROJECTID.hostDNS`.
 * `googleSSOClientId` (Shepherd-Web only): enable Google SSO login and use this client ID. See [vaadin-google-oauth](https://mvysny.github.io/vaadin-google-oauth/) for more details.
 * `ssoOnlyAllowEmailsEndingWith` (Shepherd-Web only): if not null, only e-mails ending with this string are allowed. Example: `@vaadin.com`. If null or empty, all e-mails are allowed.

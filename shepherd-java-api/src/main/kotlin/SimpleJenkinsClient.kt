@@ -136,7 +136,7 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
     <hudson.plugins.timestamper.TimestamperBuildWrapper plugin="timestamper"/>
     <hudson.plugins.build__timeout.BuildTimeoutWrapper plugin="build-timeout">
       <strategy class="hudson.plugins.build_timeout.impl.AbsoluteTimeOutStrategy">
-        <timeoutMinutes>15</timeoutMinutes>
+        <timeoutMinutes>$JOB_TIMEOUT_MINUTES</timeoutMinutes>
       </strategy>
       <operationList/>
     </hudson.plugins.build__timeout.BuildTimeoutWrapper>
@@ -324,6 +324,19 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
                     newProject.owner != oldProject.owner
 
         private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
+
+        /**
+         * Jenkins aborts every job after this long: a backstop for a hang outside the build
+         * container, such as the clone or the deploy. The build itself is cut sooner, at
+         * [Config.buildTimeoutMinutes], inside its container.
+         *
+         * ## Implementation notes
+         * Not Jenkins' timeout alone: an abort kills the `docker` client, which forwards the signal
+         * to the build container's PID 1, which ignores it, so the build runs on until Jenkins
+         * escalates to KILL. And a job's XML is rewritten only when its project is saved, so an
+         * edited `config.json` would not reach it.
+         */
+        const val JOB_TIMEOUT_MINUTES: Int = 60
     }
 
     /**

@@ -85,7 +85,7 @@ class RealJenkinsTest {
 
         @BeforeEach fun createClient(@TempDir root: Path) {
             fs = LocalFS(root / "config.json", StateFolder(root / "state"), CacheFolder(root / "cache"), root / "jenkins-password")
-            val config = Config(10240, 1, Resources(512, 1f), Resources(3072, 2f), JenkinsConfig(jenkinsUrl))
+            val config = Config(10240, 1, Resources(512, 1f), Resources(3072, 2f), 15, JenkinsConfig(jenkinsUrl))
             JsonUtils.saveToFile(config, fs.configFile)
             fs.jenkinsPasswordFile.writeText(JenkinsContainer.PASSWORD + "\n")
             client = JenkinsBasedShepherdClient(fs, containers)

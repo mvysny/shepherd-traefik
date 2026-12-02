@@ -4,5 +4,5 @@
 configuration-as-code  # casc.yaml configures Jenkins at every start, with no setup wizard
 git                    # SimpleJenkinsClient.getJobXml: the job's SCM and its H/5 poll
 timestamper            # getJobXml: the job's TimestamperBuildWrapper
-build-timeout          # getJobXml: the job's 15-minute BuildTimeoutWrapper
+build-timeout          # getJobXml: the job's BuildTimeoutWrapper, a backstop at JOB_TIMEOUT_MINUTES
 mailer                 # getJobXml: the job's Mailer publisher, until build-failure-notifications.md decides

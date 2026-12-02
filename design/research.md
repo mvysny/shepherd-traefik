@@ -323,6 +323,15 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - A Maven build under that cap peaked at 202 % CPU on a 4-core host, capped and using the cap.
   **[verified 2026-09-11]**
 - Docker takes a `--memory` of `256m` as binary (MiB), and a bare number as bytes. **[src]**
+- `docker start -a` forwards the signals its client receives to the container ("Attach
+  STDOUT/STDERR and forward signals"). **[docs, Docker 29.1.3]**
+- A namespace's init ignores a signal it has no handler for, `SIGTERM` included, when it comes from
+  inside its namespace; from an ancestor namespace only `SIGKILL` and `SIGSTOP` reach it regardless
+  (`pid_namespaces(7)`). So a forwarded `SIGTERM` leaves a `bash -c` PID 1 running. **[docs]**
+- `timeout -k 10 1m /build` inside the build container ended a `bin/compile` that slept in the
+  foreground with a second `sleep` in the background: herokuish logged `signal: terminated`, the
+  container exited 124 by itself after 60 s, and no `sleep` outlived it. **[verified 2026-12-02,
+  herokuish v0.11.28, coreutils of heroku-24]**
 
 ## R_nested_podman — Rootless podman inside a Docker container, without the socket
 

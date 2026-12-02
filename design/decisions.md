@@ -637,7 +637,7 @@ on promise, and nothing in Docker sums the promises or refuses the one that does
 - **One build cap for every project** (the owner, 2026-12-02): `buildResources` in `config.json`,
   4 GB and 4 CPUs as `install` writes it; a project can't ask for more or less. "That's also how
   Heroku used to work: unconfigurable caps for projects I think". `shepherd-build` asks the admin
-  for it at each build, through `shepherd-cli build-resources`, so an edit to `config.json` applies
+  for it at each build, through `shepherd-cli build-limits`, so an edit to `config.json` applies
   at the next build. A box with fewer CPUs than the cap gives a build all of its own, since Docker
   refuses a `--cpus` above the host's count.
 - **The sum is read from the descriptors**, the source of truth Docker is converged onto, so a
@@ -677,6 +677,31 @@ its cap through the admin's CLI before it starts, as it restarts the app through
 **`concurrentJenkinsBuilders` must match Jenkins' executors by hand**, the `numExecutors` in
 `installer/jenkins/casc.yaml`: the quota trusts the config, and nothing reads the number off
 Jenkins.
+
+## D_build_timeout — Why is every build cut at one deadline, inside its own container, rather than by Jenkins?
+
+**Every build gets the same time, `buildTimeoutMinutes` in `config.json`, 15 as `install` writes
+it** (the owner, 2026-12-02: "for a demo, 15 minutes should be plenty", "a global setting"). The
+build step asks the admin for it with the build's caps (`D_quota`) and runs herokuish's `/build`
+under `timeout`, inside the build container: at the deadline the build's processes die, the
+container exits by itself, and the build step removes it and fails the job with "the build ran past
+its 15-minute limit". **Jenkins' own timeout stays, at 60 minutes**, a backstop for a hang outside
+the build container, the clone or the deploy; the setting is held to 50, so those still fit.
+Fifteen minutes is room to spare: `hello-maven` builds in under a minute and a Vaadin Gradle app
+cold in under five (`R_vaadin_builds`), while a build thrashing at its memory cap ran 27 minutes
+before the kernel killed it (`R_memory_cap`), the one executor held all along.
+
+Why not Jenkins' timeout alone, at the configured minutes, which every job carried at 15 until
+2026-12-02: an abort kills the build step and its `docker` client, and the client forwards the
+signal to the build container's PID 1, which ignores it (`R_resource_limits`), so the build runs on
+until Jenkins escalates to KILL, and the container goes only if the build step's cleanup gets to run
+first. And a job's XML is written when its project is saved, so an edited `config.json` would not
+reach the jobs already there. Why not a deadline per project: the same answer as the build cap's
+(`D_quota`).
+
+The cost. **A build that genuinely needs longer fails**, every time, until the operator raises the
+deadline for every project. **Two timers**, the build's and Jenkins' backstop, which the config's
+ceiling keeps in order.
 
 ## D_admin_namespace — Why are project ids beginning with `admin` or ending in `-admin` reserved?
 

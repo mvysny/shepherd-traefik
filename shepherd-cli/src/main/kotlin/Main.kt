@@ -142,23 +142,23 @@ enum class Command(val argName: String) {
             println("Jenkins:")
             println("   Building: ${client.builder.getCurrentlyBeingBuilt()}; Queue: ${client.builder.getQueue()}")
             println("   Max concurrent build jobs: ${stats.concurrentJenkinsBuilders}")
-            println("   Every build's cap: ${stats.buildResources}")
+            println("   Every build's cap: ${stats.buildResources}; ${stats.buildTimeoutMinutes} minutes")
             println("   Is shutting down: ${client.builder.isShuttingDown()}")
         }
     },
 
     /**
-     * The `build-resources` command: every build's memory in MB and its CPUs, [Config.buildResources],
-     * on one line for `shepherd-build` to read:
+     * The `build-limits` command: every build's memory in MB, its CPUs and its minutes,
+     * [Config.buildResources] and [Config.buildTimeoutMinutes], on one line for `shepherd-build`:
      *
      * ```
-     * 4096 4.0
+     * 4096 4.0 15
      * ```
      */
-    BuildResources("build-resources") {
+    BuildLimits("build-limits") {
         override fun run(args: Args, client: ShepherdClient) {
-            val resources = client.getConfig().buildResources
-            println("${resources.memoryMb} ${resources.cpu}")
+            val config = client.getConfig()
+            println("${config.buildResources.memoryMb} ${config.buildResources.cpu} ${config.buildTimeoutMinutes}")
         }
     },
 

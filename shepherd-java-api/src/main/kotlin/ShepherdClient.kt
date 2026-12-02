@@ -291,6 +291,7 @@ public data class Build(
  * Runtime statistics, both of Shepherd and of the host machine.
  * @property concurrentJenkinsBuilders [Config.concurrentJenkinsBuilders]
  * @property buildResources [Config.buildResources]
+ * @property buildTimeoutMinutes [Config.buildTimeoutMinutes]
  * @property projectCount number of projects registered to Shepherd
  * @property projectMemoryStats the project quota
  * @property hostMemoryStats the memory stats of the host machine
@@ -301,6 +302,7 @@ public data class Build(
 public data class Stats(
     val concurrentJenkinsBuilders: Int,
     val buildResources: Resources,
+    val buildTimeoutMinutes: Int,
     val projectCount: Int,
     val projectMemoryStats: ProjectMemoryStats,
     val hostMemoryStats: HostMemoryUsageStats,
@@ -319,6 +321,7 @@ public data class Stats(
             return Stats(
                 config.concurrentJenkinsBuilders,
                 config.buildResources,
+                config.buildTimeoutMinutes,
                 projects.size,
                 projectQuota,
                 HostMemoryUsageStats.getHostStats(),

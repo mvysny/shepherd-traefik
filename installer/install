@@ -154,9 +154,9 @@ fi
 
 # --- config.json, the box-wide settings: written once, root-only, and never rewritten.
 # concurrentJenkinsBuilders is 1 because the memory quota budgets one build at a time (D_quota), as
-# jenkins/casc.yaml's one executor runs; buildResources is every build's cap, the same for every
-# project (D_quota); ssoOnlyAllowEmailsEndingWith is what holds Google sign-in to Vaadin
-# (D_admin_login) ------------------------------------------------------------------------------------------
+# jenkins/casc.yaml's one executor runs; buildResources and buildTimeoutMinutes are every build's caps,
+# the same for every project (D_quota, D_build_timeout); ssoOnlyAllowEmailsEndingWith is what holds
+# Google sign-in to Vaadin (D_admin_login) -----------------------------------------------------------------
 if [[ ! -e /etc/shepherd/config.json ]]; then
   log "writing /etc/shepherd/config.json for $DOMAIN"
   tmp=$(mktemp /etc/shepherd/.config.json.XXXXXX)  # mode 0600; renamed into place, never half-written
@@ -172,6 +172,7 @@ if [[ ! -e /etc/shepherd/config.json ]]; then
     "memoryMb": 4096,
     "cpu": 4
   },
+  "buildTimeoutMinutes": 15,
   "jenkins": {
     "url": "http://jenkins:8080",
     "username": "admin"
