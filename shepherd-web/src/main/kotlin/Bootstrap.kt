@@ -24,6 +24,12 @@ import org.slf4j.LoggerFactory
 
 lateinit var host: String
 
+/**
+ * The commit the admin was built from, as `install-box` stamped it with `git describe`, e.g.
+ * `430c857-dirty`; `dev` when run from the IDE or a test.
+ */
+val shepherdVersion: String = Bootstrap::class.java.`package`.implementationVersion ?: "dev"
+
 @WebListener
 class Bootstrap : ServletContextListener {
     companion object {

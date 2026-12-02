@@ -40,25 +40,24 @@ admin where anyone with a vaadin.com Google account registers and runs their own
 
 ssh into the machine as root & update all packages & reboot.
 
-Clone this project on the target machine, into `/opt` — the path matters, since it is what
-`docker-compose.yaml` bind-mounts into Jenkins:
+Then, from a checkout of this repo on your own machine, with JDK 21:
 ```bash
-$ cd /opt && git clone https://github.com/mvysny/shepherd-traefik && cd shepherd-traefik
+$ ./install-box ssh root@v-herd.app
 ```
 
-Then run the installer from its directory:
-```bash
-$ cd installer && sudo ./install
-```
+It pushes `installer/` to `/opt/shepherd-traefik/installer` on the box and runs `install` there,
+then builds the admin here and starts it there. The box needs no checkout of this repo. `install`
+installs Docker itself, so there is nothing to `apt install` beforehand. It is intended for Ubuntu
+26.04; on anything else, don't run it — read it and replicate its commands by hand. Both prompt for
+nothing and are safe to run again (each step runs only when its result is missing), and `install`
+**ends by printing a numbered list of manual follow-up steps** (Traefik's ACME email,
+`docker compose up -d`). Those steps are not optional and are not repeated here — work through them
+from the terminal. Jenkins needs none: `install` builds its image, `shepherd-jenkins`, configured as
+code with no setup wizard, and gives its one account a random password in
+`/etc/shepherd/jenkins/admin-password`.
 
-It installs Docker itself, so there is nothing to `apt install` beforehand. It is intended for
-Ubuntu 26.04; on anything else, don't run it — read it and replicate its commands by hand. It
-prompts for nothing, is safe to run again (each step runs only when its result is missing), and
-**ends by printing a numbered list of manual follow-up steps** (the admin's image, your DNS domain
-in `docker-compose.yaml`, `docker compose up -d`). Those steps are not optional and are not
-repeated here — work through them from the terminal. Jenkins needs none: `install` builds its
-image, `shepherd-jenkins`, configured as code with no setup wizard, and gives its one account a
-random password in `/etc/shepherd/jenkins/admin-password`.
+Nothing in `/opt/shepherd-traefik` is edited on the box: the next `./install-box` replaces it. A
+change goes into this repo and reaches the box by `./install-box` again.
 
 ## https
 
@@ -83,13 +82,15 @@ sooner, run `shepherd-clearcache` by hand, which also purges every project's bui
 
 ## Scripts you run
 
-All scripts live in `/opt/shepherd-traefik/installer` and are plain Bash. **Each one's comment header is its
-reference documentation** — arguments, env knobs, prerequisites and warnings live there, not here.
-Run them as root.
+All scripts are plain Bash. `install-box` lives at this repo's root and runs on your own machine; the
+rest live in `/opt/shepherd-traefik/installer` on the box, where `install-box` pushes them, and run
+as root. **Each one's comment header is its reference documentation** — arguments, env knobs,
+prerequisites and warnings live there, not here.
 
 | Script | When you run it |
 |---|---|
-| `./install` | to provision a fresh box (see [Installation](#installation)); safe to run again, it only does what is missing |
+| `./install-box ssh root@BOX` | on your own machine: to install a fresh box, push a change to `installer/`, or redeploy the admin (see [Installation](#installation)); safe to run again |
+| `./install` | run by `install-box`; alone, it converges the box without touching the admin, and only does what is missing |
 | `./shepherd-clearcache` | never by hand normally — `install` wires it as a weekly cron; run it manually if the disk fills, or to drop a removed custom domain's certificate now (see [https](#https)) |
 | `./uninstall` | to tear the box down. **Kills *all* Docker containers, not just Shepherd's** |
 
@@ -176,7 +177,8 @@ For addons that run via test-scoped Spring Boot, see the `Dockerfile` of the [pa
 
 The Web Admin and the CLI are the three Gradle modules in this repo: `shepherd-java-api` (the Kotlin library
 both are built on), `shepherd-web` and `shepherd-cli`. They require Java 21. In v2 the Web Admin runs as the
-`int_shepherd` container, from the image `mvysny/shepherd-java:latest` that this repo's `Dockerfile` builds.
+`int_shepherd` container, from the image `shepherd-admin`, which the box builds with this repo's `Dockerfile`
+from what `./install-box` ships ([Updating the Web Admin container](#updating-the-web-admin-container)).
 
 ## Configuration
 
@@ -418,23 +420,36 @@ $ cd /opt/shepherd-traefik/installer
 $ docker compose build --pull jenkins && docker compose up -d jenkins
 ```
 
-The same two commands apply a change to `plugins.txt`, `casc.yaml` or `shepherd-build`; for
+The same two commands apply a change to `plugins.txt`, `casc.yaml` or `shepherd-build`, once
+`./install-box` has pushed it; for
 `shepherd-build` alone, leave out `--pull`, and the LTS and the plugins stay as they are. One
 exception: a plugin dropped from `plugins.txt` stays in `/var/opt/shepherd/jenkins_home/plugins` until that folder is
 emptied while Jenkins is stopped, and the next start then copies in the image's plugins alone.
 
 ## Updating the Web Admin container
 
-1. `docker build -t mvysny/shepherd-java:latest /opt/shepherd-traefik`, from this repo's checkout:
-   Docker Hub's image of that name is not this repo's admin
-2. `cd /opt/shepherd-traefik/installer`
-3. `docker compose up -d --no-deps shepherd`
+From a checkout of this repo on your own machine, the commit you want on the box:
 
-Docker will re-create shepherd container from the new image, and will automatically
-join it to the correct 'admin.int' network.
+```bash
+$ ./install-box ssh root@v-herd.app
+```
+
+It builds the admin in production mode, ships it, has the box build the image `shepherd-admin` on
+the newest JRE, recreates `int_shepherd` alone, and waits until the admin answers. The admin's menu
+names the commit it was built from. It runs the installer too, which on a live box does little or
+nothing. A build that hands its app to the admin during the restart fails; its next build
+redeploys it.
+
+To patch the admin's JRE with no new build, as root on the box:
+
+```bash
+$ cd /opt/shepherd-traefik/installer
+$ docker compose build --pull shepherd && docker compose up -d shepherd
+```
 
 ## Updating Traefik
 
-Traefik is upgraded like any compose service: change its tag in `docker-compose.yaml`, then
-`docker compose up -d traefik` in `/opt/shepherd-traefik/installer`. It runs on the host's network
+Traefik is upgraded like any compose service: change its tag in this repo's
+`installer/docker-compose.yaml`, push it with `./install-box`, then run `docker compose up -d
+traefik` in `/opt/shepherd-traefik/installer` on the box. It runs on the host's network
 and joins no app's, so a recreated Traefik routes to every app at once (`D_network_per_project`).

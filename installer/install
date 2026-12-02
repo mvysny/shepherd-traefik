@@ -9,6 +9,9 @@
 # -----
 #   sudo /opt/shepherd-traefik/installer/install
 #
+# Usually run by ../install-box from the dev box, which pushes this folder to the box first and then
+# builds and starts the admin; run alone, it installs everything but the admin.
+#
 # Prompts for nothing, and is safe to run again: each step first checks whether its result is already
 # on the box, and does nothing if it is. A re-run finishes what an interrupted run left out and leaves
 # the rest alone; in particular it never rewrites an existing config.json, which holds whatever the
@@ -25,7 +28,8 @@
 # PREREQUISITES
 # -------------
 # - Ubuntu 26.04, x86-64 or arm64 (D_host_os). Root.
-# - This repo cloned to /opt/shepherd-traefik: the links below point into it.
+# - This folder at /opt/shepherd-traefik/installer, where ../install-box pushes it: the links below
+#   point into it.
 #
 # WHAT IT CREATES
 # ---------------
@@ -38,7 +42,9 @@
 # - the AppArmor profile shepherd-jenkins, in /etc/apparmor.d, which int_jenkins runs under so that
 #   rootless podman builds inside it (R_nested_podman);
 # - /var/opt/shepherd: jenkins_home, podman, Jenkins' podman store with every project's build cache,
-#   tls-certificates, and admin, the admin's state (D_admin_state);
+#   tls-certificates, admin, the admin's state (D_admin_state), and admin-image, empty, the build
+#   context of the admin's image, which ../install-box fills from the dev box (D_java_admin);
+# - .env beside this script, the domain docker-compose.yaml's labels read, from config.json's hostDNS;
 # - /etc/shepherd/config.json, the box-wide settings (D_admin_state); in /etc/shepherd/jenkins,
 #   admin-password, the password of Jenkins' one account, and deploy-token, which Jenkins' build step
 #   shows the admin's /jenkins/ endpoints (D_deploy_endpoint): both random, both read by Jenkins and
@@ -112,6 +118,7 @@ mkdir_once /var/opt/shepherd/jenkins_home 0700 1000  # Jenkins runs as uid 1000;
 mkdir_once /var/opt/shepherd/podman 0700 1000        # Jenkins' rootless podman store
 mkdir_once /var/opt/shepherd/tls-certificates 0700   # Traefik's acme.json holds the certificate's key
 mkdir_once /var/opt/shepherd/admin 0700              # descriptors with env vars, password hashes
+mkdir_once /var/opt/shepherd/admin-image 0755        # the admin's build, shipped by install-box
 mkdir_once /etc/shepherd 0755
 
 # --- Links: the weekly purge of images and build caches, and the admin's CLI on root's PATH, a wrapper
@@ -189,18 +196,27 @@ EOT
   mv "$tmp" /etc/shepherd/config.json
 fi
 
+# --- .env: the domain for docker-compose.yaml's labels, from config.json, which owns it. install-box
+# replaces this folder at every push, so a re-run writes it again --------------------------------------------
+host_dns=$(jq -r .hostDNS /etc/shepherd/config.json)
+dotenv="SHEPHERD_DOMAIN=$host_dns"
+if [[ "$(cat "$INSTALLER_DIR/.env" 2>/dev/null || true)" != "$dotenv" ]]; then
+  log "writing $INSTALLER_DIR/.env"
+  printf '%s\n' "$dotenv" > "$INSTALLER_DIR/.env"
+fi
+
 # --- What is left to the operator ----------------------------------------------------------------------------
 cat <<EOT
 
 Installed. Still by hand, until the installer does it:
 
-1. The admin's image: Docker Hub's mvysny/shepherd-java is not this repo's admin. Build it here:
-     docker build -t mvysny/shepherd-java:latest /opt/shepherd-traefik
-2. In $INSTALLER_DIR/docker-compose.yaml, replace mydomain.me with $DOMAIN and set the ACME
-   email of both of Traefik's resolvers.
-3. Start everything:
+1. The admin, built on the dev box: from a checkout of this repo there, ./install-box ssh root@<this
+   box>. When it was ./install-box that ran this, the admin is next, with nothing to do.
+2. Traefik's ACME email, the placeholder your@email in installer/docker-compose.yaml: set it in the
+   repo, not here, since install-box replaces this folder.
+3. Start Traefik and Jenkins:
      cd $INSTALLER_DIR && docker compose up -d
-4. Sign in at https://admin.$DOMAIN as mavi@vaadin.com with the password 'admin', and change it.
+4. Sign in at https://admin.$host_dns as mavi@vaadin.com with the password 'admin', and change it.
 
 Then try: shepherd-cli stats
 EOT

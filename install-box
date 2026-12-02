@@ -1,0 +1,125 @@
+#!/bin/bash
+# install-box
+# ===========
+# Installs this working tree onto a Shepherd box from the dev box, the admin included, in one command.
+# It pushes installer/ to the box and runs it there, then builds the admin (shepherd-web and
+# shepherd-cli) here in production mode, ships it, and has the box build the image shepherd-admin on a
+# freshly pulled JRE and recreate int_shepherd (D_java_admin in design/decisions.md). The same command
+# installs a fresh box, updates a live one and redeploys the admin.
+#
+# USAGE
+# -----
+#   ./install-box SSH_COMMAND...
+#
+#   ./install-box ssh root@v-herd.app
+#   ./install-box testbed/testbed ssh       # the testbed VM, which `testbed/testbed install` does
+#
+# SSH_COMMAND runs one shell command on the box: the script appends that command as the last argument
+# and feeds everything it pushes to it on stdin. It logs in as root, or as a user with passwordless
+# sudo.
+#
+# On the box, in order:
+# 1. The push lands whole in /opt/shepherd-traefik/.incoming.*, before anything is replaced.
+# 2. /opt/shepherd-traefik/installer is replaced by this working tree's installer/: its tracked files
+#    and the untracked ones git does not ignore.
+# 3. installer/install runs, which does only what is missing: on a live box, little or nothing.
+# 4. The admin's build replaces /var/opt/shepherd/admin-image, the image's build context.
+# 5. `docker compose build --pull shepherd` and `docker compose up -d shepherd`: int_shepherd alone is
+#    recreated, and only if its image or its compose service changed.
+# 6. A wait, two minutes at most, until the admin answers on admin.int.
+# Traefik and Jenkins keep running as they were started: `docker compose up -d` applies a change to
+# their services, and starts them on a fresh box.
+#
+# ENVIRONMENT
+# -----------
+#   SHEPHERD_DOMAIN  handed to installer/install, which reads it only when it first writes
+#                    config.json, so on a fresh box alone. Unset: install's default, v-herd.app.
+#
+# PREREQUISITES
+# -------------
+# - Here: JDK 21 for Gradle, git, GNU tar.
+# - The box: Ubuntu 26.04 (installer/install says what else), reachable over SSH_COMMAND, with curl.
+#
+# WHY THIS IS NEEDED
+# ------------------
+# The admin's image is published nowhere and the box carries no JDK, no Gradle and no checkout of this
+# repo: the dev box builds the admin and the box packages it, and the installer and the admin a box
+# runs come from one working tree. The build is stamped with `git describe`, which the admin shows at
+# the foot of its menu, so a box tells which commit it runs.
+#
+# A build that hands its app to the admin while int_shepherd restarts fails, and the app keeps its
+# previous image until its next build.
+set -euo pipefail
+
+REPO="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+readonly REPO
+
+log() { printf '==> %s\n' "$*" >&2; }
+die() { printf 'install-box: %s\n' "$*" >&2; exit 1; }
+
+(( $# > 0 )) || die "usage: $0 SSH_COMMAND...   e.g. $0 ssh root@v-herd.app"
+
+install_env=''
+if [[ -n "${SHEPHERD_DOMAIN:-}" ]]; then
+  [[ "$SHEPHERD_DOMAIN" =~ ^[a-z0-9.-]+$ ]] || die "SHEPHERD_DOMAIN is not a domain: $SHEPHERD_DOMAIN"
+  install_env="SHEPHERD_DOMAIN=$SHEPHERD_DOMAIN"
+fi
+
+# --- The admin, built here --------------------------------------------------------------------------------
+version="$(git -C "$REPO" describe --always --dirty)"
+log "building the admin $version in production mode"
+(cd "$REPO" && ./gradlew -Pvaadin.productionMode "-PshepherdVersion=$version" \
+  clean :shepherd-web:installDist :shepherd-cli:installDist)
+# vaadin-dev is left out only in production mode (shepherd-web/build.gradle.kts): its absence is the proof.
+if compgen -G "$REPO/shepherd-web/build/install/shepherd-web/lib/vaadin-dev-*.jar" >/dev/null; then
+  die "shepherd-web was built in development mode: vaadin-dev is in its lib/"
+fi
+
+# --- The box ----------------------------------------------------------------------------------------------
+# One POSIX sh script, run by `sudo sh -c '...'`: it holds no single quote, so it passes through ssh and
+# the box's login shell whole. tar reads the whole push before anything runs; install gets no stdin.
+# shellcheck disable=SC2016  # $dir, $in, $ctx and $ip are the box's variables, expanded there
+remote='set -e
+dir=/opt/shepherd-traefik
+ctx=/var/opt/shepherd/admin-image
+mkdir -p "$dir"
+in=$(mktemp -d "$dir/.incoming.XXXXXX")
+trap "rm -rf $in" EXIT
+tar -xzf - -C "$in"
+rm -rf "$dir/installer.old"
+if [ -d "$dir/installer" ]; then mv "$dir/installer" "$dir/installer.old"; fi
+mv "$in/installer" "$dir/installer"
+rm -rf "$dir/installer.old"
+'"$install_env"' "$dir/installer/install" </dev/null
+rm -rf "$ctx.old"
+mv "$ctx" "$ctx.old"
+mv "$in/admin-image" "$ctx"
+rm -rf "$ctx.old"
+cd "$dir/installer"
+docker compose build --pull shepherd
+docker compose up -d shepherd
+ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"admin.int\").IPAddress}}" int_shepherd)
+echo "==> waiting for the admin to answer at http://$ip:8080/"
+tries=0
+until curl -fs -o /dev/null "http://$ip:8080/"; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 120 ]; then
+    echo "install-box: the admin did not answer within 2 minutes; see docker logs int_shepherd" >&2
+    exit 1
+  fi
+  sleep 1
+done
+echo "==> the admin answers"'
+
+# The push, one tar: installer/ as it is in the working tree, and the admin's build context laid out as
+# the root Dockerfile expects it, under admin-image/.
+log "pushing installer/ and the admin to the box"
+{
+  git -C "$REPO" ls-files -z -- installer
+  git -C "$REPO" ls-files -z --others --exclude-standard -- installer
+  printf '%s\0' Dockerfile shepherd-web/build/install/shepherd-web shepherd-cli/build/install/shepherd-cli
+} | tar -C "$REPO" --null -T - -czf - --owner=0 --group=0 --numeric-owner \
+      --transform 's,^Dockerfile$,admin-image/Dockerfile,' \
+      --transform 's,^shepherd-\(web\|cli\)/build/install/,admin-image/,' |
+  "$@" "sudo sh -c '$remote'"
+log "installed, with the admin $version"

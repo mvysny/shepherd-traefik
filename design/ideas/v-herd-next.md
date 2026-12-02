@@ -19,17 +19,6 @@ once its projects have moved; nothing migrates from its install.
   on its own `<id>.shepherd` network, Traefik labels. Its `docker run` passes no command, so the
   image's `/start web` runs, with `PORT=8080` and the runtime env vars, and a label names 8080 to
   Traefik, since the image exposes no port (`R_traefik`).
-- **The admin's redeploy**, a script in this repo run on the dev box (`D_java_admin`): it builds
-  `shepherd-web` and `shepherd-cli` with `-Pvaadin.productionMode`, stamped with `git describe` for
-  the admin's footer, copies them to the box, and there runs `docker compose build --pull shepherd
-  && docker compose up -d shepherd`, which recreates `int_shepherd` alone; compose's `build:`, with
-  `image: shepherd-admin` and `pull_policy: never` as Jenkins' service has them (`R_install`),
-  replaces `image: mvysny/shepherd-java:latest`. With no new build it rebuilds from what is already
-  on the box, so a JDK-only refresh is the same command, and the weekly upgrade runs it. The
-  `Dockerfile` keeps only its runtime stage, on a JRE base. **The image is `shepherd-admin`** (the
-  owner, 2026-12-01), beside `shepherd-jenkins` and `shepherd-runtime`: a `shepherd-` name never
-  collides with a project's `shepherd/<id>`. Open: whether `install` expects the build on the box
-  or ends by calling the redeploy.
 - **Traefik** routes `https://<id>.v-herd.app` from the host's network, joining no app's
   (`D_network_per_project`), with no API (`D_hosting_firewall`), and issues the wildcard itself over
   Cloudflare DNS-01, its resolver and names on the `https` entrypoint and no TLS label on any
@@ -40,10 +29,11 @@ once its projects have moved; nothing migrates from its install.
   changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). Rewritten
   2026-12-01 and run on the testbed (`testing.md` → *installer*): no prompts, each step only when
   its result is missing (the owner's rule), `config.json` written once with `hostDNS` from
-  `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then Jenkins' image and password (`testing.md` → *jenkins*). Still to come: the admin's
-  image, the testbed's certificate,
-  `googleSSOClientId`, `docker compose up -d` and the doctor; until then its closing block lists
-  them as manual steps.
+  `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then Jenkins' image and password (`testing.md` → *jenkins*); then
+  `.env` for compose's labels, and the admin's image through `install-box`, which pushes and runs it
+  from the dev box (`D_java_admin`). Still to come: the testbed's certificate,
+  `googleSSOClientId`, Traefik's ACME email, `docker compose up -d` and the doctor; until then its
+  closing block lists them as manual steps.
 
 ## The first cut
 
@@ -54,7 +44,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
   and hidden (done), the fixed values written into `config.json` (done), the testbed's self-signed
   certificate;
-- **the admin built on the box** by its redeploy script, since no image of it is published any more;
+- **the admin built on the box**, since no image of it is published any more: `install-box`
+  (`D_java_admin`);
 - **the build step**, herokuish on rootless podman inside `int_jenkins`, picking the buildpack:
   written, and run under Jenkins on the testbed;
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs

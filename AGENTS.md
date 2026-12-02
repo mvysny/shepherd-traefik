@@ -42,17 +42,19 @@ Every fact lives in exactly one of these; the others link to it.
 - **One build at a time on the box**, Jenkins' one executor: every build shares `int_jenkins`' one cap, which the memory quota counts once. See `D_quota`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove, and nothing but the packages survives an uninstall. See `D_admin_state`.
+- **The box's `/opt/shepherd-traefik` is `install-box`'s**: every push replaces `installer/` whole, so a change lands in this repo, never on the box. See `D_java_admin`.
 - **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is deleted; a pull breaks every build there.
 - **No secrets in this repo; it is public.** Not a Jenkins password, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
 
 ## Module map
 
-- `installer/` — Bash scripts and `docker-compose.yaml`, deployed to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`).
+- `installer/` — Bash scripts and `docker-compose.yaml`, pushed by `install-box` to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`).
 - `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in; and `JenkinsServlet`, Javalin under `/jenkins/`, which the build step calls.
-- `Dockerfile` — the admin's image, `mvysny/shepherd-java`, which `docker-compose.yaml` runs.
-- `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, with `installer/` pushed in; `hello-maven`, the smallest app on the repo contract.
+- `install-box` — run on the dev box: pushes `installer/` to a box and runs it, then builds the admin and ships it there.
+- `Dockerfile` — the admin's image, `shepherd-admin`, built on the box from what `install-box` ships.
+- `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, installed by `install-box`; `hello-maven`, the smallest app on the repo contract.
 
 ## Conventions
 
@@ -73,11 +75,11 @@ Every fact lives in exactly one of these; the others link to it.
 ./gradlew build                     # the admin: build and all tests (JDK 21); CI runs it on push (.github/workflows/gradle.yml)
 ./gradlew :shepherd-java-api:test --tests "com.github.mvysny.shepherd.api.ProjectTest"   # one test class
 ./gradlew koverHtmlReport koverLog            # test coverage, all modules merged: build/reports/kover/html/index.html
-./gradlew build -Pvaadin.productionMode       # the web admin in production mode, as the Dockerfile builds it
+./gradlew build -Pvaadin.productionMode       # the web admin in production mode, as install-box builds it
 ./gradlew :shepherd-cli:installDist && shepherd-cli/build/install/shepherd-cli/bin/shepherd-cli list   # the CLI
-docker build -t mvysny/shepherd-java:latest .  # the admin image docker-compose.yaml runs
+./install-box ssh root@v-herd.app            # install or update the box from this working tree, the admin included
 design/verify_design_tripwires.sh             # the doc tripwires, after every doc change; CI runs it too
-testbed/testbed lease && testbed/testbed reset && testbed/testbed push && testbed/testbed install   # install the box into the testbed VM, held by this session alone
+testbed/testbed lease && testbed/testbed reset && testbed/testbed install   # install the working tree into the testbed VM, held by this session alone
 testbed/testbed release --shutdown            # give the VM back and stop it afterwards; it holds 8 GB of the dev box
 ```
 

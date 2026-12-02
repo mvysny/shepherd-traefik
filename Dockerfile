@@ -1,42 +1,19 @@
-# Packages Shepherd-Java as a docker container.
-# Requires the docker buildkit/buildx extension.
+# The admin's image, shepherd-admin: the web admin, serving on 8080, and its CLI at
+# /opt/shepherd-cli/bin/shepherd-cli, which the box's installer/shepherd-cli runs with `docker exec`.
 #
-# This image:
-# 1. Starts shepherd-java web service which listens on 8080
-# 2. Provides the CLI at /opt/shepherd-cli/bin/shepherd-cli, which the host's
-#    installer/shepherd-cli wrapper runs via `docker exec`.
+# Built on the box and published nowhere (D_java_admin in design/decisions.md). `./install-box`
+# builds shepherd-web and shepherd-cli in production mode on the dev box and ships them with this file
+# into /var/opt/shepherd/admin-image, the build context docker-compose.yaml names:
 #
-## Usage ##
+#   admin-image/Dockerfile
+#   admin-image/shepherd-web/{bin,lib}    shepherd-web/build/install/shepherd-web
+#   admin-image/shepherd-cli/{bin,lib}    shepherd-cli/build/install/shepherd-cli
 #
-# Install Shepherd-Traefik as per instructions at https://github.com/mvysny/shepherd-traefik .
-# Once everything is configured, Shepherd-Web starts as part of running `docker-compose up -d`.
-#
-# To run shepherd-cli commands, as root on the box:
-# $ shepherd-cli stats
-#
-## Building ##
-#
-# Build the image with:
-# $ docker build -t mvysny/shepherd-java:latest .
-
-# The "builder" stage. Copies the entire project into the container, into the /app/ folder, and builds it.
-FROM --platform=$BUILDPLATFORM eclipse-temurin:21 AS builder
-COPY . /app/
-WORKDIR /app/
-RUN --mount=type=cache,target=/root/.gradle,sharing=locked --mount=type=cache,target=/root/.vaadin,sharing=locked ./gradlew clean build -Pvaadin.productionMode --no-daemon -x test
-WORKDIR /app/shepherd-web/build/distributions/
-RUN tar xvf shepherd-web-*.tar && rm shepherd-web-*.tar shepherd-web-*.zip
-WORKDIR /app/shepherd-cli/build/distributions/
-RUN tar xvf shepherd-cli-*.tar && rm shepherd-cli-*.tar shepherd-cli-*.zip
-# At this point, we have:
-# 1. the webapp (executable bash scrip plus a bunch of jars) in the /app/shepherd-web/build/distributions/shepherd-web-VERSION/ folder.
-# 2. the cli (executable bash scrip plus a bunch of jars) in the /app/shepherd-cli/build/distributions/shepherd-cli-VERSION/ folder.
-
-# The "Run" stage. Start with a clean image, and copy over just the app itself, omitting gradle, npm and any intermediate build files.
-FROM eclipse-temurin:21
-COPY --from=builder /app/shepherd-web/build/distributions/shepherd-web-* /opt/shepherd-web/
-COPY --from=builder /app/shepherd-cli/build/distributions/shepherd-cli-* /opt/shepherd-cli/
+# The same build on the newest JRE, as root on the box, which is how the admin's JRE gets patched:
+#   cd /opt/shepherd-traefik/installer && docker compose build --pull shepherd && docker compose up -d shepherd
+FROM eclipse-temurin:21-jre
+COPY shepherd-web /opt/shepherd-web/
+COPY shepherd-cli /opt/shepherd-cli/
 WORKDIR /opt/shepherd-web/bin
 EXPOSE 8080
 CMD ["./shepherd-web"]
-

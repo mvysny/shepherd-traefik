@@ -39,3 +39,10 @@ application {
     mainClass = "com.github.mvysny.shepherd.web.MainKt"
     applicationDefaultJvmArgs = listOf("-Xmx200m")
 }
+
+// The admin shows which build it runs: install-box passes `git describe` as -PshepherdVersion.
+tasks.jar {
+    manifest {
+        attributes("Implementation-Version" to providers.gradleProperty("shepherdVersion").getOrElse("dev"))
+    }
+}

@@ -2,3 +2,11 @@ label[slot="label"] {
     overflow-wrap: break-word;
     white-space: break-spaces;
 }
+
+/* The admin's build, at the foot of the menu (MainLayout). */
+.shepherd-version {
+    margin-top: auto;
+    padding: var(--lumo-space-m);
+    font-size: var(--lumo-font-size-xs);
+    color: var(--lumo-secondary-text-color);
+}

@@ -9,6 +9,9 @@
 #    `/etc/shepherd/jenkins/admin-password`, owned by uid 1000
 # 3. Created private network: `docker network create admin.int`
 # 4. The AppArmor profile shepherd-jenkins loaded, from `jenkins/shepherd-jenkins.apparmor`
+# 5. `.env` beside this file, with `SHEPHERD_DOMAIN=` config.json's hostDNS, which the labels read
+# 6. The admin's build in `/var/opt/shepherd/admin-image`, which `../install-box` ships from the
+#    dev box (not `./install`)
 #
 # Bring the stack up with `docker compose up -d`. Any service, Traefik included, may be recreated:
 # Traefik runs on the host's network and joins no app's (D_network_per_project).
@@ -112,7 +115,12 @@ services:
       - "traefik.enable=false"
     restart: always
   shepherd:
-    image: mvysny/shepherd-java:latest
+    # The admin, built on the box from what ../install-box ships from the dev box into
+    # /var/opt/shepherd/admin-image (the Dockerfile at this repo's root). `docker compose build --pull
+    # shepherd` rebuilds it from what is there, on the newest JRE. Never pulled: no registry has it.
+    build: /var/opt/shepherd/admin-image
+    image: shepherd-admin
+    pull_policy: never
     container_name: int_shepherd
     volumes:
       # config.json, read-only: the operator edits it, the admin only reads it. The folder rather than
@@ -131,9 +139,10 @@ services:
     labels:
       - "traefik.http.routers.admin_shepherd.entrypoints=https"
       # /jenkins/ is Jenkins' alone, on admin.int: Traefik answers it with a 404 (D_deploy_endpoint).
-      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.mydomain.me`) && !PathPrefix(`/jenkins`)"
+      # The domain is .env's, which `install` writes from config.json.
+      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN:?run ./install: it writes .env}`) && !PathPrefix(`/jenkins`)"
       - "traefik.http.routers.admin_shepherd.tls=true"
       - "traefik.http.routers.admin_shepherd.tls.certresolver=default_shepherd"
-      - "traefik.http.routers.admin_shepherd.tls.domains[0].main=mydomain.me"
-      - "traefik.http.routers.admin_shepherd.tls.domains[0].sans=*.mydomain.me"
+      - "traefik.http.routers.admin_shepherd.tls.domains[0].main=${SHEPHERD_DOMAIN}"
+      - "traefik.http.routers.admin_shepherd.tls.domains[0].sans=*.${SHEPHERD_DOMAIN}"
     restart: always

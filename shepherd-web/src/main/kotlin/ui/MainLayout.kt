@@ -11,6 +11,7 @@ import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v23.route
 import com.github.mvysny.karibudsl.v23.sideNav
 import com.github.mvysny.shepherd.web.host
+import com.github.mvysny.shepherd.web.shepherdVersion
 import com.github.mvysny.shepherd.web.security.UserLoginService
 import com.github.mvysny.shepherd.web.security.getCurrentUser
 import com.vaadin.flow.component.HasElement
@@ -46,6 +47,7 @@ class MainLayout : AppLayout() {
                     route(AdminRoute::class, VaadinIcon.COG, "Admin")
                 }
             }
+            span("Shepherd $shepherdVersion") { addClassName("shepherd-version") }
         }
     }
 

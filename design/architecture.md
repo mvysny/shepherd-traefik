@@ -37,7 +37,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   from `/var/opt/shepherd/podman`, under the four relaxations `docker-compose.yaml` gives the
   container and the AppArmor profile `shepherd-jenkins`, and with podman's run state on a tmpfs
   (`D_rootless_build`). The admin caps the container as a whole as each build starts (`D_quota`).
-- **`int_shepherd`**: the admin, from an image the box builds itself, serving the web admin on 8080
+- **`int_shepherd`**: the admin, from `shepherd-admin`, an image the box builds itself from what
+  `install-box` ships from the dev box into `/var/opt/shepherd/admin-image`, serving the web admin on 8080
   behind Traefik at `admin.v-herd.app`, with the CLI inside (`D_java_admin`). On the same port,
   `/jenkins/` answers Jenkins' build step on `admin.int`, token required, and Traefik's router
   leaves it out (`D_deploy_endpoint`). It holds the Docker socket.

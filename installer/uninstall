@@ -8,6 +8,8 @@
 # -----
 #   sudo /opt/shepherd-traefik/installer/uninstall
 #
+# Leaves /opt/shepherd-traefik, where install-box pushed this folder; nothing runs from it any more.
+#
 # Prompts twice for ENTER: once before killing containers, once before restarting
 # the docker daemon.
 #
@@ -20,10 +22,11 @@
 # NOTHING SURVIVES
 # ----------------
 # All of /etc/shepherd: config.json and Jenkins' password. All of /var/opt/shepherd: the admin's
-# state (every project's descriptor and the user registry), Jenkins' home, its podman store with
-# every project's build cache, and the TLS certificates, which a reinstall issues again. Also
-# /etc/docker/daemon.json (so the enlarged address pools revert), every image (shepherd-runtime and
-# shepherd-jenkins included), the AppArmor profile shepherd-jenkins, and the cron and shepherd-cli
+# state (every project's descriptor and the user registry), the admin's build that install-box
+# shipped, Jenkins' home, its podman store with every project's build cache, and the TLS
+# certificates, which a reinstall issues again. Also /etc/docker/daemon.json (so the enlarged address
+# pools revert), every image (shepherd-runtime, shepherd-jenkins and shepherd-admin included), the
+# AppArmor profile shepherd-jenkins, and the cron and shepherd-cli
 # links. A later `install` starts from no state; the projects are registered again (D_admin_state in
 # design/decisions.md). The packages docker.io, docker-buildx and docker-compose-v2 stay.
 set -euo pipefail
@@ -57,6 +60,10 @@ if [[ -f /etc/apparmor.d/shepherd-jenkins ]] && grep -q '^shepherd-jenkins ' /sy
   apparmor_parser -R /etc/apparmor.d/shepherd-jenkins
 fi
 rm -f /etc/apparmor.d/shepherd-jenkins
+
+# The domain docker-compose.yaml read, which `install` wrote beside it. The folder itself stays, with
+# this script in it; install-box replaces it at the next push.
+rm -f /opt/shepherd-traefik/installer/.env
 
 # Remove the weekly cache-purge cron job installed by `install`.
 rm -rf /etc/cron.weekly/shepherd-clearcache

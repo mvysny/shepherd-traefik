@@ -589,13 +589,23 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
   code. The testbed is the one box that gets other values (`D_admin_login`, `D_wildcard_cert`). Not
   yet so: the installer writes no `googleSSOClientId`, `Config` defaults `hostDNS` to
   `v-herd.app`, and the admin's address is a literal in `UserRegistry`.
-- **It runs in a container, `int_shepherd` on `admin.int`, from an image the box builds** (the
-  owner, 2026-12-01). No image is published: the dev box builds `shepherd-web` and `shepherd-cli`
-  in production mode, they are copied to the box, and the box builds the image on a freshly pulled
-  JRE base and recreates `int_shepherd`, so a redeploy is also how the admin's JDK gets patched. It
-  drives Docker with the host's own `docker` binary, mounted in, so its CLI always matches the
-  daemon. Not yet so: the `Dockerfile` runs Gradle inside the build, and `docker-compose.yaml` runs
-  `mvysny/shepherd-java:latest` from Docker Hub.
+- **It runs in a container, `int_shepherd` on `admin.int`, from the image `shepherd-admin`, which
+  the box builds** (the owner, 2026-12-01); a `shepherd-` name never collides with a project's
+  `shepherd/<id>`. No image is published: `install-box`, run on the dev box, builds `shepherd-web`
+  and `shepherd-cli` in production mode, stamped with `git describe` for the menu's foot, and ships
+  them into `/var/opt/shepherd/admin-image`, the build context `docker-compose.yaml` names; there
+  `docker compose build --pull shepherd && docker compose up -d shepherd` builds the image on a
+  freshly pulled JRE and recreates `int_shepherd` alone. The same two commands with no new build
+  are how the admin's JRE gets patched. It drives Docker with the host's own `docker` binary,
+  mounted in, so its CLI always matches the daemon.
+- **One command from the dev box installs the box, updates it and redeploys the admin** (the
+  owner, 2026-12-02): `install-box` pushes the working tree's `installer/` to
+  `/opt/shepherd-traefik/installer`, runs `install` there, which does only what is missing, and
+  then ships the admin. The box holds no checkout of this repo and no git, and its installer and
+  admin come from one working tree; the testbed is installed by the same command. `install` runs on
+  the box as root, builds nothing of the admin, and stays runnable alone. A push replaces
+  `installer/` whole, so nothing is edited there by hand: what the box's compose file needs of the
+  box, its domain, `install` writes beside it into `.env`, from `config.json`.
 
 **It already exists, and it is the only road that meets the requirement whole**: every road below
 either writes a browser UI with sign-in and ownership from scratch or goes without one. **It is a
@@ -658,7 +668,9 @@ all, where a project is registered in one line rather than through a form behind
 costs one module and one wrapper (the owner, 2026-12-02).
 
 The cost. **A JVM runs on the box**, the admin's, beside Jenkins'. **Its JDK is as fresh as the
-last redeploy**: nothing else pulls the base image. **The admin holds root over every app**: it drives Docker through
+last redeploy**: nothing else pulls the base image. **A redeploy restarts the admin**, so a build
+that hands its app over in those seconds fails, and the app keeps its previous image until its next
+build. **The admin holds root over every app**: it drives Docker through
 its socket, so its sign-in is the box's real security perimeter (`D_single_operator`,
 `D_admin_login`). **The Vaadin app is ours to keep up**: Vaadin, Kotlin and every other dependency
 move, and nobody else upgrades them. **A fix v1 also needs is made twice** until v-herd.eu retires,
@@ -726,7 +738,10 @@ seeds `mavi@vaadin.com` with the password `admin` into any empty registry, produ
 - **Every user registers themselves through Google.** A first sign-in by an unknown address that
   the domain allowlist accepts creates an ordinary `USER`: shepherd-java's `loginViaGoogleSSO`, and
   the self-service of `D_java_admin`. The allowlist is `ssoOnlyAllowEmailsEndingWith`, which the
-  installer sets to `@vaadin.com`; the button also asks Google for that domain's accounts only.
+  installer sets to `@vaadin.com`; the button also asks Google for that domain's accounts only. On
+  top of both, the OAuth clients sit in the owner's Google Cloud project `v-herd`, in Vaadin's
+  organisation, whose consent screen is *Internal* (2026-12-02), so Google itself refuses any
+  account outside Vaadin's Workspace.
 - **`mavi@vaadin.com` is the one `ADMIN`**, its address read from `config.json` (`D_java_admin`).
   On first start with an empty registry the admin creates it with a random long password, written
   to `/var/opt/shepherd/admin/admin-password`, mode 0600, root-only (`D_admin_state`); the log
@@ -735,9 +750,9 @@ seeds `mavi@vaadin.com` with the password `admin` into any empty registry, produ
   read once with `sudo cat`. Not yet built: `UserRegistry` still seeds the literal address with
   `admin`, and the installer's closing steps tell the operator to log in with it.
 - **v-herd.app signs in through Google; the testbed has password sign-in only**, under its
-  self-signed certificate (`D_wildcard_cert`). Google redirects only to a URI registered on its
-  OAuth client, under a public suffix **[unverified]**, which `shepherd2.test` is not, so it cannot
-  sign anyone in to a VM there: the testbed's `config.json` leaves `googleSSOClientId` unset, which
+  self-signed certificate (`D_wildcard_cert`). The button gets a token only on a JavaScript origin
+  registered on its OAuth client, and Google takes only `localhost` or a host under a public suffix
+  there **[unverified]**, which `shepherd2.test` is not, so it cannot sign anyone in to a VM there: the testbed's `config.json` leaves `googleSSOClientId` unset, which
   hides the button.
 - **The registry need not survive a reinstall.** It caches who has signed in: Google users come back
   at their next sign-in, and the admin is created again at first start. Only the testbed's password

@@ -56,7 +56,7 @@ trimmed.
 - **One session drives it at a time, under a lease**: `testbed lease` before a run's first
   command, `release --shutdown` after its last. Every command that changes or enters the VM refuses
   a session without the lease and names the one that holds it, so no other session's `reset` or
-  `push` lands in the middle of a run. A lease lapses when its session exits; `testbed/testbed`'s
+  `install` lands in the middle of a run. A lease lapses when its session exits; `testbed/testbed`'s
   header has how it is held.
 - **The base image is Ubuntu's 26.04 cloud image**, fetched by `testbed image`, accepted only
   against Ubuntu's signed `SHA256SUMS`, and read back through libvirt after the upload. It lives in
@@ -64,10 +64,9 @@ trimmed.
 - **The snapshot `fresh`** is the VM right after cloud-init: the `ubuntu` user with the owner's key,
   hostname `shepherd2-tb.shepherd2.test`, nothing installed. `reset` reverts to it, so every run
   starts from the same vanilla box Hetzner would hand over.
-- **`push` copies the working tree's `installer/`**, tracked files and untracked ones git does not
-  ignore, to `/opt/shepherd-traefik/installer`, the path the installer expects; `install`
-  runs it from there with `SHEPHERD_DOMAIN` set to the testbed's domain. Nothing else of the repo
-  reaches the VM.
+- **`install` installs the working tree as the operator installs a box**: it runs `install-box`
+  through the testbed's own ssh, with `SHEPHERD_DOMAIN` set to the testbed's domain, so the VM gets
+  the working tree's `installer/` and its admin, built on the dev box, and nothing else of the repo.
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
   `curl --resolve` on :443, the box's self-signed certificate passed as `--cacert`, so the check
   also proves the wildcard is what Traefik served; `testbed/testbed`'s header has the line. Never
@@ -80,8 +79,8 @@ trimmed.
 - **Until the installer writes TLS (`D_wildcard_cert`), a run gives the box its certificate by
   hand**: a self-signed wildcard for `shepherd2.test` from `openssl` in `tls-certificates`, named
   as the default certificate in a file Traefik's file provider reads, `--entrypoints.https.http.tls=true`,
-  `mydomain.me` replaced, and the admin's router left with `tls=true` alone. The admin under test
-  is the working tree's, its image built on the dev box and loaded into the VM.
+  and the admin's router left with `tls=true` alone. The next `install` replaces the hand-edited
+  compose file.
 - **Custom domains' https runs against Pebble on the VM**: `ghcr.io/letsencrypt/pebble` and
   `pebble-challtestsrv` on a network of their own, Pebble's config validating on :80 and :443
   rather than its test ports, resolving through challtestsrv, whose default AAAA answer, `::1`,
@@ -578,3 +577,32 @@ build failed on a repo that doesn't exist. What Traefik and Let's Encrypt do is 
 - **It does not prove**: Let's Encrypt itself, a real domain's DNS, or :80 through the hosting
   firewall (level 4); a renewal, which `R_traefik_acme` has from the source alone; a domain behind
   Cloudflare's proxy with https on; the cleanup's restart with requests in flight.
+
+### install-box — the working tree installed from the dev box, the admin included
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `testbed/testbed install`, which runs
+`install-box` through the testbed's ssh with `SHEPHERD_DOMAIN=shepherd2.test`; the working tree at
+`430c857-dirty`. Run first on a box installed by the earlier flow, then on a fresh one.
+
+- **A fresh box was installed in 219 s by one command**: the admin built on the dev box in
+  production mode, with no `vaadin-dev` jar; `installer/` pushed to `/opt/shepherd-traefik`, which
+  did not exist; `install` in full, `.env` with `SHEPHERD_DOMAIN=shepherd2.test` among its steps;
+  `shepherd-admin` built on `eclipse-temurin:21-jre`; `int_shepherd` started and answering on
+  `admin.int` in a few seconds. Install's closing block listed the ACME email, `docker compose up
+  -d` and the sign-in.
+- **The push left no trace of itself**: no `.incoming.*`, `installer.old` or `admin-image.old`;
+  `admin-image` held `Dockerfile`, `shepherd-web` and `shepherd-cli`; the cron and CLI links pointed
+  into the pushed folder. `docker compose config` resolved the admin's labels to
+  `admin.shepherd2.test` and `*.shepherd2.test`.
+- **The stamp reached the code**: the jar's manifest carried `Implementation-Version:
+  430c857-dirty`, and `Bootstrap`'s package reported it on the JVM.
+- **`docker compose up -d` then started Traefik and Jenkins** and left `int_shepherd` running as
+  built; `shepherd-cli stats` answered.
+- **A redeploy on that running box took 26 s**: `install` rewrote only `.env`, which the push had
+  replaced, `int_shepherd` alone was recreated and answered, and `int_jenkins` and `int_traefik`
+  kept their creation time.
+- **`uninstall` then left only `/opt/shepherd-traefik/installer`**, as its header says: no `.env`,
+  no `/var/opt/shepherd` with the admin's build, no `/etc/shepherd`, no image, no container.
+- **It does not prove**: a push over a real ssh login as root, rather than the testbed's `ubuntu`
+  with sudo; a build handing its app over during the admin's restart; the admin's menu in a
+  browser, where the stamp is shown.
