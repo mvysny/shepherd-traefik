@@ -35,8 +35,8 @@ once its projects have moved; nothing migrates from its install.
   from the dev box (`D_java_admin`); then `adminEmail`, and v-herd.app's `googleSSOClientId` on
   v-herd.app alone (`D_admin_login`); then TLS, the testbed's certificate or v-herd.app's
   Cloudflare token, which `install-box` carries from the dev box, and `.env` with the ACME email,
-  `adminEmail` (`D_wildcard_cert`). Still to come: `docker compose up -d` and the doctor; until then
-  its closing block lists the first as a manual step.
+  `adminEmail` (`D_wildcard_cert`); last, `docker compose up -d` of Traefik and Jenkins, the admin
+  being `install-box`'s (`testing.md` → *install-up*). Still to come: the doctor.
 
 ## The first cut
 
@@ -46,7 +46,7 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 
 - **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
   and hidden (done), the fixed values written into `config.json` (done), the testbed's self-signed
-  certificate (done), `docker compose up -d`;
+  certificate (done), `docker compose up -d` (done);
 - **the admin built on the box**, since no image of it is published any more: `install-box`
   (`D_java_admin`), done;
 - **the build step**, herokuish on rootless podman inside `int_jenkins`, picking the buildpack:

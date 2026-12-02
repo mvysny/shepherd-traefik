@@ -653,3 +653,20 @@ research: new bullets in `R_traefik_tls`.
   `install-box` carries (level 3 or 4); the token's trip, run only as the `tar` invocation on the
   dev box, the token at 0600 in the archive; `uninstall` taking `/etc/shepherd/traefik`, which its
   `rm -rf /etc/shepherd` covers.
+
+### install-up — `install` starting Traefik and Jenkins
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `testbed/testbed install` at `eb1b4c8-dirty`,
+then again on the running box, then `install` alone after an edit of the box's compose file.
+
+- **A fresh box came up in 223 s with no step by hand**: `install` ended with `docker compose up -d
+  traefik jenkins`, which created and started both; `install-box` then built and started the admin.
+  The closing block listed only the admin and the sign-in. The admin answered over https, verified
+  by `--cacert`, and `shepherd-cli stats` once Jenkins was up.
+- **A redeploy recreated neither**, in 17 s: compose reported `int_traefik` and `int_jenkins`
+  `Running`, their creation times unchanged; `int_shepherd` alone was recreated, on the new build.
+- **A changed service was recreated, and only it**: with Traefik's https read timeout edited in the
+  box's `docker-compose.yaml`, `install` alone recreated `int_traefik` with the new flag, left
+  `int_jenkins` and `int_shepherd` running, and the admin answered over https again.
+- **It does not prove**: a recreate of Jenkins while a build runs, which kills the build as
+  `install`'s header says; v-herd.app, where the same lines run.

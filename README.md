@@ -51,7 +51,7 @@ then builds the admin here and starts it there. The box needs no checkout of thi
 installs Docker itself, so there is nothing to `apt install` beforehand. It is intended for Ubuntu
 26.04; on anything else, don't run it — read it and replicate its commands by hand. Both prompt for
 nothing and are safe to run again (each step runs only when its result is missing), and `install`
-**ends by printing a numbered list of manual follow-up steps** (`docker compose up -d`, the
+starts Traefik and Jenkins, and **ends by printing a numbered list of manual follow-up steps** (the
 first sign-in). Those steps are not optional and are not repeated here — work through them
 from the terminal. Jenkins needs none: `install` builds its image, `shepherd-jenkins`, configured as
 code with no setup wizard, and gives its one account a random password in
@@ -472,6 +472,6 @@ $ docker compose build --pull shepherd && docker compose up -d shepherd
 ## Updating Traefik
 
 Traefik is upgraded like any compose service: change its tag in this repo's
-`installer/docker-compose.yaml`, push it with `./install-box`, then run `docker compose up -d
-traefik` in `/opt/shepherd-traefik/installer` on the box. It runs on the host's network
-and joins no app's, so a recreated Traefik routes to every app at once (`D_network_per_project`).
+`installer/docker-compose.yaml` and push it with `./install-box`, whose `install` recreates
+Traefik on the new image. It runs on the host's network and joins no app's, so a recreated Traefik
+routes to every app at once (`D_network_per_project`).

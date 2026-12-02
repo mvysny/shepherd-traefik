@@ -16,10 +16,9 @@
 # 6. The admin's build in `/var/opt/shepherd/admin-image`, which `../install-box` ships from the
 #    dev box (not `./install`)
 #
-# Bring the stack up with `docker compose up -d`. Any service, Traefik included, may be recreated:
-# Traefik runs on the host's network and joins no app's (D_network_per_project).
-
-version: '3'
+# `./install` brings up Traefik and Jenkins, and `../install-box` the admin; `docker compose up -d`
+# brings up all three. Any service, Traefik included, may be recreated: Traefik runs on the host's
+# network and joins no app's (D_network_per_project).
 
 networks:
   admin.int:

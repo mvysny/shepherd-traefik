@@ -2,8 +2,9 @@
 # install
 # =======
 # Prepares an Ubuntu box for Shepherd: Docker and its address pools, the admin's network, the image
-# every app runs on, the box's folders and links, and /etc/shepherd/config.json. It installs only what
-# is decided and built, then prints the steps it does not automate yet.
+# every app runs on, the box's folders and links, /etc/shepherd/config.json and TLS; then starts
+# Traefik and Jenkins. It installs only what is decided and built, then prints the steps it does not
+# automate yet.
 #
 # USAGE
 # -----
@@ -16,7 +17,9 @@
 # on the box, and does nothing if it is. A re-run finishes what an interrupted run left out and leaves
 # the rest alone; in particular it never rewrites an existing config.json, which holds whatever the
 # operator changed, keeps Jenkins' password, rebuilds no image that is there, and restarts Docker
-# only when it rewrites /etc/docker/daemon.json.
+# only when it rewrites /etc/docker/daemon.json. It recreates int_traefik or int_jenkins only when the
+# push changed its service in docker-compose.yaml; every app is offline for Traefik's restart, and a
+# build running in Jenkins dies with it.
 #
 # ENVIRONMENT
 # -----------
@@ -267,6 +270,11 @@ if ! docker image inspect shepherd-jenkins >/dev/null 2>&1; then
   docker compose -f "$INSTALLER_DIR/docker-compose.yaml" build --pull jenkins
 fi
 
+# --- Traefik and Jenkins, started, or recreated where their service in docker-compose.yaml changed;
+# compose leaves a container that matches its service alone. Not the admin: on a fresh box its build
+# context is still empty here, and ../install-box builds and starts it next ----------------------------------
+docker compose -f "$INSTALLER_DIR/docker-compose.yaml" up -d traefik jenkins
+
 # --- What is left to the operator ----------------------------------------------------------------------------
 cat <<EOT
 
@@ -274,9 +282,7 @@ Installed. Still by hand, until the installer does it:
 
 1. The admin, built on the dev box: from a checkout of this repo there, ./install-box ssh root@<this
    box>. When it was ./install-box that ran this, the admin is next, with nothing to do.
-2. Start Traefik and Jenkins:
-     cd $INSTALLER_DIR && docker compose up -d
-3. Sign in at https://admin.$host_dns as $(jq -r .adminEmail /etc/shepherd/config.json), with the password the admin
+2. Sign in at https://admin.$host_dns as $(jq -r .adminEmail /etc/shepherd/config.json), with the password the admin
    wrote at its first start: sudo cat /var/opt/shepherd/admin/admin-password
 EOT
 if [[ "$host_dns" == v-herd.app && ! -s "$TOKEN" ]]; then
