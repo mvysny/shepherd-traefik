@@ -89,6 +89,7 @@ public class ProjectFolder(public val folder: Path) {
  * /var/opt/shepherd/admin/
  *     projects/<id>.json    the descriptors, the source of truth Jenkins and Docker are converged onto
  *     users.json            the web admin's user registry
+ *     admin-password        the admin's random password, written once with users.json; 0600
  * ```
  *
  * Creates `projects/` if missing. The operator changes a descriptor through `shepherd-cli update -f -`,
@@ -97,6 +98,7 @@ public class ProjectFolder(public val folder: Path) {
 public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
     public val projects: ProjectFolder = ProjectFolder(rootFolder / "projects")
     public val users: Path = rootFolder / "users.json"
+    public val adminPassword: Path = rootFolder / "admin-password"
     init {
         Files.createDirectories(projects.folder)
     }

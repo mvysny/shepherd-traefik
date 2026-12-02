@@ -36,7 +36,9 @@ class FakeShepherdClientTest {
                 3500,
                 maxProjectRuntimeResources = Resources(512, 1f),
                 buildResources = Resources(3072, 2f),
-                buildTimeoutMinutes = 15
+                buildTimeoutMinutes = 15,
+                hostDNS = "v-herd.app",
+                adminEmail = "mavi@vaadin.com",
             )
             val client = FakeShepherdClient(cfg)
             client.createProject(fakeProject)
@@ -49,7 +51,9 @@ class FakeShepherdClientTest {
                 5200,
                 maxProjectRuntimeResources = Resources(64, 1f),
                 buildResources = Resources(3072, 2f),
-                buildTimeoutMinutes = 15
+                buildTimeoutMinutes = 15,
+                hostDNS = "v-herd.app",
+                adminEmail = "mavi@vaadin.com",
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)
@@ -60,7 +64,9 @@ class FakeShepherdClientTest {
                 5200,
                 maxProjectRuntimeResources = Resources(512, 0.1f),
                 buildResources = Resources(3072, 2f),
-                buildTimeoutMinutes = 15
+                buildTimeoutMinutes = 15,
+                hostDNS = "v-herd.app",
+                adminEmail = "mavi@vaadin.com",
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)
@@ -71,7 +77,9 @@ class FakeShepherdClientTest {
                 3000,
                 maxProjectRuntimeResources = Resources(512, 1f),
                 buildResources = Resources(3072, 2f),
-                buildTimeoutMinutes = 15
+                buildTimeoutMinutes = 15,
+                hostDNS = "v-herd.app",
+                adminEmail = "mavi@vaadin.com",
             )
             assertThrows<IllegalArgumentException> {
                 FakeShepherdClient(cfg).createProject(fakeProject)

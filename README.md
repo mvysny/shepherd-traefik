@@ -204,6 +204,8 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
     "username": "admin"
   },
   "hostDNS": "v-herd.app",
+  "adminEmail": "mavi@vaadin.com",
+  "googleSSOClientId": "433590615467-vfnvcetfq04lk3o78itf153j21jrocvm.apps.googleusercontent.com",
   "ssoOnlyAllowEmailsEndingWith": "@vaadin.com"
 }
 ```
@@ -223,8 +225,13 @@ Additional configuration options:
 * `buildTimeoutMinutes`: how long every build may run before it is killed, read afresh at each build
   too; at most 50. Jenkins aborts any job after 60 minutes regardless, a backstop for a hang outside
   the build.
-* `hostDNS`: where Shepherd is running; apps are published at `https://PROJECTID.hostDNS`.
-* `googleSSOClientId` (Shepherd-Web only): enable Google SSO login and use this client ID. See [vaadin-google-oauth](https://mvysny.github.io/vaadin-google-oauth/) for more details.
+* `hostDNS`: where Shepherd is running; apps are published at `https://PROJECTID.hostDNS`. Required.
+* `adminEmail`: the one admin. Required. At its first start, with no users yet, the Web Admin creates it with a random
+  password, written to `/var/opt/shepherd/admin/admin-password` (`sudo cat` it); the log names the file. On v-herd.app
+  the admin signs in through Google, and the password is the way in if Google sign-in breaks.
+* `googleSSOClientId` (Shepherd-Web only): enable Google SSO login and use this client ID; `install` writes v-herd.app's,
+  and none for any other domain, since the client works on `admin.v-herd.app` alone. It is no secret: every login page
+  hands it to the browser. See [vaadin-google-oauth](https://mvysny.github.io/vaadin-google-oauth/) for more details.
 * `ssoOnlyAllowEmailsEndingWith` (Shepherd-Web only): if not null, only e-mails ending with this string are allowed. Example: `@vaadin.com`. If null or empty, all e-mails are allowed.
 Jenkins runs in the same private Docker network as the Web Admin, which talks to it directly at
 `http://jenkins:8080`, signing in as `jenkins.username` with the password in

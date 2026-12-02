@@ -22,12 +22,11 @@
 # NOTHING SURVIVES
 # ----------------
 # All of /etc/shepherd: config.json and Jenkins' password. All of /var/opt/shepherd: the admin's
-# state (every project's descriptor and the user registry), the admin's build that install-box
-# shipped, Jenkins' home, its podman store with every project's build cache, and the TLS
-# certificates, which a reinstall issues again. Also /etc/docker/daemon.json (so the enlarged address
-# pools revert), every image (shepherd-runtime, shepherd-jenkins and shepherd-admin included), the
-# AppArmor profile shepherd-jenkins, and the cron and shepherd-cli
-# links. A later `install` starts from no state; the projects are registered again (D_admin_state in
+# state (every project's descriptor, the user registry and the admin's password), the admin's
+# build that install-box shipped, Jenkins' home, its podman store with every project's build cache,
+# and the TLS certificates, which a reinstall issues again. Also /etc/docker/daemon.json (so the
+# enlarged address pools revert), every image (shepherd-runtime, shepherd-jenkins and shepherd-admin
+# included), the AppArmor profile shepherd-jenkins, and the cron and shepherd-cli links. A later `install` starts from no state; the projects are registered again (D_admin_state in
 # design/decisions.md). The packages docker.io, docker-buildx and docker-compose-v2 stay.
 set -euo pipefail
 

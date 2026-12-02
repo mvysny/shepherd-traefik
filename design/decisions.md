@@ -584,11 +584,10 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
   The old repo is frozen as v1's admin until v-herd.eu retires.
 - **It assumes its one deployment** (the owner, 2026-12-01): deployed on v-herd.app,
   `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com` addresses. These are values the
-  installer writes into `/etc/shepherd/config.json` (`hostDNS`, `googleSSOClientId`,
+  installer writes into `/etc/shepherd/config.json` (`hostDNS`, `adminEmail`, `googleSSOClientId`,
   `ssoOnlyAllowEmailsEndingWith` and the rest), never a prompt and never a literal in the Kotlin
-  code. The testbed is the one box that gets other values (`D_admin_login`, `D_wildcard_cert`). Not
-  yet so: the installer writes no `googleSSOClientId`, `Config` defaults `hostDNS` to
-  `v-herd.app`, and the admin's address is a literal in `UserRegistry`.
+  code: `Config` defaults neither the domain nor the admin, so a `config.json` without them stops
+  the admin. The testbed is the one box that gets other values (`D_admin_login`, `D_wildcard_cert`).
 - **It runs in a container, `int_shepherd` on `admin.int`, from the image `shepherd-admin`, which
   the box builds** (the owner, 2026-12-01); a `shepherd-` name never collides with a project's
   `shepherd/<id>`. No image is published: `install-box`, run on the dev box, builds `shepherd-web`
@@ -732,8 +731,9 @@ because the only person who can type one is the operator.
 
 `D_single_operator` puts every user but the operator in the web admin, so its sign-in decides who
 may run code on the box. shepherd-java brings two mechanisms: Google sign-in held to one email
-domain, and passwords in its own `UserRegistry` (`/var/opt/shepherd/admin/users.json`), which
-seeds `mavi@vaadin.com` with the password `admin` into any empty registry, production included.
+domain, and passwords in its own `UserRegistry` (`/var/opt/shepherd/admin/users.json`), which in
+v1 and v2 seeded `mavi@vaadin.com` with the password `admin` into any empty registry, production
+included.
 
 - **Every user registers themselves through Google.** A first sign-in by an unknown address that
   the domain allowlist accepts creates an ordinary `USER`: shepherd-java's `loginViaGoogleSSO`, and
@@ -747,13 +747,15 @@ seeds `mavi@vaadin.com` with the password `admin` into any empty registry, produ
   to `/var/opt/shepherd/admin/admin-password`, mode 0600, root-only (`D_admin_state`); the log
   names the file, never the password. On v-herd.app the operator signs in through Google, and the file is the way back in if
   Google sign-in ever breaks, a misconfigured or expired OAuth client say; on the testbed it is
-  read once with `sudo cat`. Not yet built: `UserRegistry` still seeds the literal address with
-  `admin`, and the installer's closing steps tell the operator to log in with it.
+  read once with `sudo cat`. Only the fake behind the `dummy` argument, which manages no box,
+  seeds the password `admin`, for development and the tests.
 - **v-herd.app signs in through Google; the testbed has password sign-in only**, under its
   self-signed certificate (`D_wildcard_cert`). The button gets a token only on a JavaScript origin
   registered on its OAuth client, and Google takes only `localhost` or a host under a public suffix
-  there **[unverified]**, which `shepherd2.test` is not, so it cannot sign anyone in to a VM there: the testbed's `config.json` leaves `googleSSOClientId` unset, which
-  hides the button.
+  there **[unverified]**, which `shepherd2.test` is not, so it cannot sign anyone in to a VM there:
+  the installer writes v-herd.app's client ID as `googleSSOClientId` only when the domain is
+  v-herd.app, and the testbed's `config.json` goes without, which hides the button. The ID is no
+  secret, since every login page hands it to the browser; the client's secret is never used.
 - **The registry need not survive a reinstall.** It caches who has signed in: Google users come back
   at their next sign-in, and the admin is created again at first start. Only the testbed's password
   users are lost, and the testbed is throwaway.
@@ -978,7 +980,8 @@ operator edits, and its state, which it writes as users work. v2 kept both in `/
   the admin cannot write there even by mistake. Jenkins' password is beside it, in
   `jenkins/admin-password`, owned by Jenkins' uid 1000 (`D_single_operator`).
 - **The state is in `/var/opt/shepherd/admin`**: each project's descriptor as `projects/<id>.json`,
-  the user registry as `users.json`, and `admin-password` once `D_admin_login` is built. The folder
+  the user registry as `users.json`, and the admin's random password as `admin-password`, 0600
+  (`D_admin_login`). The folder
   is root-only and mounted read-write into `int_shepherd` at the same path, so a path the admin logs
   is one the operator can open.
 - **One JSON file per record, each write atomic**: the new content goes to a temp file beside the

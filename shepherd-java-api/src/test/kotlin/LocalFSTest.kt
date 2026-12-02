@@ -51,17 +51,18 @@ class LocalFSTest {
         val state = StateFolder(root / "admin")
         expect(true) { (root / "admin" / "projects").isDirectory() }
         expect(root / "admin" / "users.json") { state.users }
+        expect(root / "admin" / "admin-password") { state.adminPassword }
     }
 
     @Test fun loadConfig() {
         val fs = LocalFS(root / "config.json", StateFolder(root / "state"))
-        JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test"), fs.configFile)
+        JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test", adminEmail = "mavi@vaadin.com"), fs.configFile)
         expect("shepherd2.test") { fs.loadConfig().hostDNS }
     }
 
     @Test fun createClient() {
         val fs = LocalFS(root / "config.json", StateFolder(root / "state"), root / "jenkins-password")
-        JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test"), fs.configFile)
+        JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test", adminEmail = "mavi@vaadin.com"), fs.configFile)
         fs.jenkinsPasswordFile.writeText("secret")
         fs.createClient().use { client ->
             expect("Traefik + Jenkins") { client.description }

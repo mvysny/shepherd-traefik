@@ -168,9 +168,16 @@ fi
 
 # --- config.json, the box-wide settings: written once, root-only, and never rewritten.
 # buildResources and buildTimeoutMinutes are every build's caps,
-# the same for every project (D_quota, D_build_timeout); ssoOnlyAllowEmailsEndingWith is what holds
-# Google sign-in to Vaadin (D_admin_login) -----------------------------------------------------------------
+# the same for every project (D_quota, D_build_timeout); adminEmail is the one ADMIN, whom the admin
+# creates at its first start with a random password, and ssoOnlyAllowEmailsEndingWith is what holds
+# Google sign-in to Vaadin (D_admin_login). googleSSOClientId is v-herd.app's OAuth client, in the
+# owner's Google Cloud project v-herd: public, since every login page hands it to the browser, and
+# valid only on admin.v-herd.app, so any other domain, the testbed's, gets none and signs in with
+# passwords alone -------------------------------------------------------------------------------------------
+readonly GOOGLE_CLIENT_ID=433590615467-vfnvcetfq04lk3o78itf153j21jrocvm.apps.googleusercontent.com
 if [[ ! -e /etc/shepherd/config.json ]]; then
+  google=''
+  [[ "$DOMAIN" != v-herd.app ]] || google="\"googleSSOClientId\": \"$GOOGLE_CLIENT_ID\","
   log "writing /etc/shepherd/config.json for $DOMAIN"
   tmp=$(mktemp /etc/shepherd/.config.json.XXXXXX)  # mode 0600; renamed into place, never half-written
   cat > "$tmp" <<EOT
@@ -190,6 +197,8 @@ if [[ ! -e /etc/shepherd/config.json ]]; then
     "username": "admin"
   },
   "hostDNS": "$DOMAIN",
+  "adminEmail": "mavi@vaadin.com",
+  $google
   "ssoOnlyAllowEmailsEndingWith": "@vaadin.com"
 }
 EOT
@@ -216,7 +225,8 @@ Installed. Still by hand, until the installer does it:
    repo, not here, since install-box replaces this folder.
 3. Start Traefik and Jenkins:
      cd $INSTALLER_DIR && docker compose up -d
-4. Sign in at https://admin.$host_dns as mavi@vaadin.com with the password 'admin', and change it.
+4. Sign in at https://admin.$host_dns as $(jq -r .adminEmail /etc/shepherd/config.json), with the password the admin
+   wrote at its first start: sudo cat /var/opt/shepherd/admin/admin-password
 
 Then try: shepherd-cli stats
 EOT

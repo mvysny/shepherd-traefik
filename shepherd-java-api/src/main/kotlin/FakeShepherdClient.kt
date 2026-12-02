@@ -25,7 +25,9 @@ public class FakeShepherdClient @JvmOverloads constructor(
         10240,
         maxProjectRuntimeResources = Resources(512, 1f),
         buildResources = Resources(4096, 4f),
-        buildTimeoutMinutes = 15
+        buildTimeoutMinutes = 15,
+        hostDNS = "v-herd.app",
+        adminEmail = "mavi@vaadin.com",
     )
 ) : ShepherdClient {
     private val rootFolder = createTempDirectory("shepherd-fake-client")

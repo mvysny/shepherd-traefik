@@ -19,9 +19,11 @@ import kotlin.io.path.inputStream
  * build.
  * @property buildTimeoutMinutes how long every build may run before it is killed, read as
  * [buildResources] is. At most [MAX_BUILD_TIMEOUT_MINUTES].
+ * @property hostDNS where Shepherd is running: apps are published at `https://PROJECTID.hostDNS`.
+ * @property adminEmail the one `ADMIN`, created at the web admin's first start with a random
+ * password in [StateFolder.adminPassword] (D_admin_login in design/decisions.md).
  * @property jenkins where Jenkins is and whom the admin signs in as; the password is
  * [LocalFS.jenkinsPasswordFile].
- * @property hostDNS where Shepherd is running: apps are published at `https://PROJECTID.hostDNS`.
  * @property googleSSOClientId (Shepherd-Web only): enable Google SSO login and use this client ID. See https://mvysny.github.io/vaadin-google-oauth/ for more details.
  * @property ssoOnlyAllowEmailsEndingWith (Shepherd-Web only): if not null, only e-mails ending with this string are allowed. Example: `@vaadin.com`. If null or empty, all e-mails are allowed.
  * @throws IllegalArgumentException if [buildTimeoutMinutes] is outside 1..[MAX_BUILD_TIMEOUT_MINUTES].
@@ -32,8 +34,9 @@ public data class Config(
     val maxProjectRuntimeResources: Resources,
     val buildResources: Resources,
     val buildTimeoutMinutes: Int,
+    val hostDNS: String,
+    val adminEmail: String,
     val jenkins: JenkinsConfig = JenkinsConfig(),
-    val hostDNS: String = "v-herd.app",
     val googleSSOClientId: String? = null,
     val ssoOnlyAllowEmailsEndingWith: String? = null,
 ) {

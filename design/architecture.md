@@ -57,14 +57,16 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, root-only,
   then the operator's: the memory quota, the per-project runtime maxima and every build's cap
   (`D_quota`), Jenkins' address and
-  user, `hostDNS`, Google sign-in (`D_admin_login`). Unknown keys fail the load.
+  user, `hostDNS`, the one admin's address, Google sign-in (`D_admin_login`). Unknown keys, and a
+  missing domain or admin, fail the load.
   `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
   `jenkins/admin-password` there, and the build step's token from `jenkins/deploy-token`.
 - **`/var/opt/shepherd`**: Jenkins' home; `podman`, Jenkins' rootless store, the herokuish image and
   every `cache-<id>`, its files owned by Jenkins' subordinate uids; Traefik's certificates; and
   `admin`, the admin's state,
   root-only and mounted read-write into `int_shepherd` at the same path: the descriptors in
-  `projects/`, the user registry `users.json` (`D_admin_state`). The admin writes each file
+  `projects/`, the user registry `users.json`, the admin's random password `admin-password`
+  (`D_admin_state`, `D_admin_login`). The admin writes each file
   atomically, and nothing else writes them: the operator changes a descriptor through
   `shepherd-cli update -f -`.
 - **`/etc/apparmor.d/shepherd-jenkins`**, the profile `int_jenkins` runs under, which `install`

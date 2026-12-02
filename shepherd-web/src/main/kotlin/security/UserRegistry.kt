@@ -3,41 +3,43 @@ package com.github.mvysny.shepherd.web.security
 import com.github.mvysny.shepherd.api.JsonUtils
 import com.github.mvysny.shepherd.web.Services
 import org.slf4j.LoggerFactory
+import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
+import kotlin.io.path.writeText
 
 /**
  * Manages list of users. The list of users is persisted as a JSON file, `/var/opt/shepherd/admin/users.json` on the box
  * ([com.github.mvysny.shepherd.api.StateFolder.users]).
+ *
+ * An empty registry is never left empty: [seedAdmin] makes its first user, an `ADMIN`, which is saved at
+ * once. On the box that is [randomPasswordAdmin]:
+ *
+ * ```
+ * UserRegistry(state.users, randomPasswordAdmin(config.adminEmail, state.adminPassword))
+ * ```
  */
-class UserRegistry(val configFile: Path) {
+class UserRegistry(val configFile: Path, private val seedAdmin: () -> User) {
     companion object {
         @JvmStatic
         private val log = LoggerFactory.getLogger(UserRegistry::class.java)
         fun get() = Services.get().userRegistry
     }
-    private fun loadUsers(): Users {
-        var users: Users
-        if (configFile.exists()) {
-            users = JsonUtils.fromFile(configFile)
-        } else {
-            log.warn("$configFile missing")
-            users = Users(listOf())
-        }
-        if (users.users.isEmpty()) {
-            log.warn("No users defined, creating a default admin mavi@vaadin.com with password 'admin'")
-            val admin = User("mavi@vaadin.com", "Martin Vysny", setOf(UserRoles.USER, UserRoles.ADMIN), "")
-            admin.setPassword("admin")
-            users = Users(listOf(admin))
-            log.warn("Created admin mavi@vaadin.com with password 'admin'. Please change the password as soon as possible.")
-        }
-        return users
-    }
 
     private fun init() {
-        users.addAll(loadUsers().users)
+        if (configFile.exists()) {
+            users.addAll(JsonUtils.fromFile<Users>(configFile).users)
+        }
+        if (users.isEmpty()) {
+            users.add(seedAdmin())
+            save()
+        }
     }
 
     fun deleteAll() {
@@ -83,4 +85,22 @@ class UserRegistry(val configFile: Path) {
         users.add(user.copy())
         save()
     }
+}
+
+/**
+ * Seeds an empty [UserRegistry] on a box: [email] becomes the `ADMIN`, with a random password written
+ * to [passwordFile], mode 0600, for `sudo cat` (D_admin_login in design/decisions.md). The log names
+ * the file, never the password.
+ */
+fun randomPasswordAdmin(email: String, passwordFile: Path): () -> User = {
+    val bytes = ByteArray(30).also { SecureRandom().nextBytes(it) }
+    val password = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
+    // Created 0600 and renamed into place, so the password is never readable by others, nor half-written.
+    val tmp = Files.createTempFile(passwordFile.parent, ".admin-password", "",
+        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
+    tmp.writeText("$password\n")
+    Files.move(tmp, passwordFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+    LoggerFactory.getLogger(UserRegistry::class.java)
+        .warn("No users: created the admin $email, with the password in $passwordFile")
+    User(email, "Admin", setOf(UserRoles.USER, UserRoles.ADMIN)).apply { setPassword(password) }
 }

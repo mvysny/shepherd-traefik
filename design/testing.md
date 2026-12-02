@@ -606,3 +606,24 @@ build failed on a repo that doesn't exist. What Traefik and Let's Encrypt do is 
 - **It does not prove**: a push over a real ssh login as root, rather than the testbed's `ubuntu`
   with sudo; a build handing its app over during the admin's restart; the admin's menu in a
   browser, where the stamp is shown.
+
+### admin-login — the admin's random password, signed in through the browser
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `testbed/testbed install` at `b5b96b3-dirty`,
+then the web admin driven from the dev box's headless browser through an SSH tunnel to
+`int_shepherd`'s 8080.
+
+- **`config.json` held `adminEmail` and no `googleSSOClientId`**, the testbed's domain not being
+  v-herd.app; the login page showed no Google button.
+- **The admin's first start seeded the registry**: `admin-password`, 41 bytes, and `users.json`, both
+  0600 root in `/var/opt/shepherd/admin`; the log said `No users: created the admin
+  mavi@vaadin.com, with the password in /var/opt/shepherd/admin/admin-password`, and no password.
+  Install's closing block named the file and `sudo cat`.
+- **`admin` was refused** with *Incorrect username or password*; the file's password signed in as
+  the `ADMIN`, with *Users* and *Admin* in the menu.
+- **The menu's foot read `Shepherd b5b96b3-dirty`**, the stamp `install-box` gave the build.
+- **Found on the way, not a bug**: the first page after signing in failed on
+  `UnresolvedAddressException` until `docker compose up -d` started Jenkins, install's step 3; the
+  project list asks Jenkins.
+- **It does not prove**: Google sign-in, which needs v-herd.app's origin (level 4); a restart
+  keeping the password, which `UserRegistryTest` covers.

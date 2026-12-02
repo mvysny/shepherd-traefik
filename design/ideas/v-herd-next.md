@@ -31,9 +31,10 @@ once its projects have moved; nothing migrates from its install.
   its result is missing (the owner's rule), `config.json` written once with `hostDNS` from
   `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then Jenkins' image and password (`testing.md` → *jenkins*); then
   `.env` for compose's labels, and the admin's image through `install-box`, which pushes and runs it
-  from the dev box (`D_java_admin`). Still to come: the testbed's certificate,
-  `googleSSOClientId`, Traefik's ACME email, `docker compose up -d` and the doctor; until then its
-  closing block lists them as manual steps.
+  from the dev box (`D_java_admin`); then `adminEmail`, and v-herd.app's `googleSSOClientId` on
+  v-herd.app alone (`D_admin_login`). Still to come: the testbed's certificate, Traefik's ACME
+  email, `docker compose up -d` and the doctor; until then its closing block lists them as manual
+  steps.
 
 ## The first cut
 
@@ -50,7 +51,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
   written, and run under Jenkins on the testbed;
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
   (`R_traefik`): written, and run on the testbed (`testing.md` → *build-step-jenkins*);
-- **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`);
+- **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`):
+  written; the password run on the testbed, Google's half first on the real box;
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`).
 
 Rehearsed on the testbed first; the https half first runs on the real box, which stays disposable
