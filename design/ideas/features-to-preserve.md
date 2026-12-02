@@ -80,8 +80,8 @@ uses one, which is how it went unnoticed; six of v-herd.eu's projects do. The fi
 | `F_subdomain` | The app at `https://<id>.<domain>` | Traefik `Host()` rule from a label | unchanged | ✅ |
 | `F_port_contract` | The app listens on 8080 | the image's `EXPOSE 8080`, from its own `Dockerfile` | the committed image exposes nothing, and Traefik routes nothing to such a container (`R_traefik`): a `loadbalancer.server.port=8080` label beside `PORT=8080` (`architecture.md` → *A commit lands*); run on the testbed, the app answering on :443 through Traefik (`testing.md` → *deploy-endpoint*, *podman-build*) | 🧪 |
 | `F_wildcard_https` | One wildcard certificate, so a new app is on https at once | one resolver `default_shepherd` and wildcard `tls.domains` labels; the compose file has no `dnsChallenge`, left to the operator | Cloudflare DNS-01, configured by the installer on the `https` entrypoint, no TLS label on any router; a self-signed wildcard on the testbed (`D_wildcard_cert`) | 🔧 |
-| `F_custom_domains` ⁿᵉʷ | Extra domains per project | extra `Host()` rules on the `http` entrypoint, plain http only; `ClientFeatures` refuses https on them | https on them: an HTTP-01 resolver beside the DNS-01 one (`v-herd-next.md`); `Q_custom_https` | ✅ http · 🔧 https |
-| `F_apex_domain` ⁿᵉʷ | One project at the apex | **not a feature**: `publishOnMainDomain` only toggles the `<id>.<domain>` router, so that a project can live on its custom domains alone; nothing serves the apex | drop the toggle with custom domains, or keep it | ✂️ |
+| `F_custom_domains` ⁿᵉʷ | Extra domains per project | extra `Host()` rules on the `http` entrypoint, plain http only; `ClientFeatures` refuses https on them | plain http unchanged; https on them from a second resolver over HTTP-01, a router per domain, http redirected (`D_custom_https`); run against Pebble on the testbed (`testing.md` → *custom-https*) | ✅ http · 🧪 https |
+| `F_apex_domain` ⁿᵉʷ | One project at the apex | **not a feature**: `publishOnMainDomain` only toggles the `<id>.<domain>` router, so that a project can live on its custom domains alone; nothing serves the apex | nothing serves the apex; the toggle stays, as custom domains do (`D_custom_https`) | ✂️ decided |
 | `F_ingress_tuning` ⁿᵉʷ | Per-project max body size and read timeout | gone with `ingressConfig`; Traefik has neither limit, and its entrypoints take ten minutes per request | unchanged (`D_upload_timeout`) | ✂️ decided |
 
 ## D. Project lifecycle
@@ -126,7 +126,6 @@ Say so if any of these is wrong:
   image, and the UI an SSH tunnel.
 - **Traefik's API on :8080** (`--api.insecure=true`, published on the host): decided and gone
   (`D_hosting_firewall`); nothing answers on :8080 (`testing.md` → *isolation*).
-- **`F_apex_domain`'s toggle**, `publishOnMainDomain`, if `Q_custom_https` drops custom domains.
 - **The containerd snapshotter and `/var/cache/shepherd/docker`**: both serve `docker build`'s local
   cache export only (`v-herd-next.md`).
 - **`shepherd-java-api` on Maven Central and the Kubernetes backend**: decided when the admin moved
@@ -135,10 +134,3 @@ Say so if any of these is wrong:
   ten-minute `readTimeout` instead (`D_upload_timeout`).
 - **`mvysny/shepherd-java` on Docker Hub**: decided, the box builds the admin's image
   (`D_java_admin`).
-
-## Open questions
-
-- **`Q_custom_https`**: is https on custom domains needed at go-live? `v-herd-next.md` lists it as
-  something v-herd-next must add; on v-herd.eu two projects use custom domains, and the cutover plan
-  expects both to move elsewhere. If none remains, custom domains could go altogether,
-  `F_apex_domain`'s toggle with them.

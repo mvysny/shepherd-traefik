@@ -108,10 +108,25 @@ public class TraefikDockerRuntimeContainerSystem(
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.tls.domains[0].main=${hostDNS}"))
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}.tls.domains[0].sans=*.${hostDNS}"))
         }
-        if (project.publication.additionalDomains.isNotEmpty()) {
-            val hostClause = project.publication.additionalDomains.joinToString(separator = " || ") { "Host(`${it}`)" }
+        // Sorted, so that updateProjectConfig sees a reordered set as no change.
+        val customDomains = project.publication.additionalDomains.sorted()
+        if (customDomains.isNotEmpty()) {
+            val hostClause = customDomains.joinToString(separator = " || ") { "Host(`${it}`)" }
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}_http.entrypoints=http"))
             cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}_http.rule=$hostClause"))
+            if (project.publication.https) {
+                // Temporary, not permanent: a browser would keep a 301 after the owner turned https off.
+                cmdline.addAll(listOf("--label", "traefik.http.middlewares.shepherd_${project.id.id}_https.redirectscheme.scheme=https"))
+                cmdline.addAll(listOf("--label", "traefik.http.routers.shepherd_${project.id.id}_http.middlewares=shepherd_${project.id.id}_https"))
+                // A router per domain, so a domain whose order fails costs no other its certificate; its own
+                // resolver label opts it out of the wildcard (D_custom_https).
+                customDomains.forEachIndexed { index, domain ->
+                    val router = "shepherd_${project.id.id}_custom$index"
+                    cmdline.addAll(listOf("--label", "traefik.http.routers.$router.entrypoints=https"))
+                    cmdline.addAll(listOf("--label", "traefik.http.routers.$router.rule=Host(`$domain`)"))
+                    cmdline.addAll(listOf("--label", "traefik.http.routers.$router.tls.certresolver=$CUSTOM_DOMAINS_RESOLVER"))
+                }
+            }
         }
         // which image to run. Jenkins is configured to build to `dockerImageName`.
         cmdline.add("${project.id.dockerImageName}:latest")
@@ -196,7 +211,7 @@ public class TraefikDockerRuntimeContainerSystem(
         get() = ClientFeatures(
             supportsPrivateRepos = false,
             supportsCustomDomains = true,
-            supportsHttpsOnCustomDomains = false,
+            supportsHttpsOnCustomDomains = true,
             supportedServices = EnumSet.noneOf(ServiceType::class.java)
         )
 
@@ -208,5 +223,8 @@ public class TraefikDockerRuntimeContainerSystem(
 
         /** On every image [importSlug] commits, naming its project even once it has lost its tag. */
         private const val PROJECT_LABEL = "shepherd.project"
+
+        /** Traefik's HTTP-01 resolver, which `installer/docker-compose.yaml` declares under this name. */
+        private const val CUSTOM_DOMAINS_RESOLVER = "custom_domains"
     }
 }

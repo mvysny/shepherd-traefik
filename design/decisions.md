@@ -382,8 +382,8 @@ app, ever.**
 
 - **One certificate for `*.v-herd.app`, with `v-herd.app` as its second name**, since a wildcard
   does not cover the apex (`R_tls_wildcard`). The pair and the resolver are the `https`
-  entrypoint's TLS defaults, so every router on it, the apps' and the admin's alike, shares the
-  one certificate and carries no TLS label of its own: a router's own `tls` labels replace the
+  entrypoint's TLS defaults, so every router on it for a name under v-herd.app, the apps' and the
+  admin's alike, shares the one certificate and carries no TLS label of its own: a router's own `tls` labels replace the
   entrypoint's settings, resolver included, rather than add to them, and Traefik orders the pair
   once however many routers inherit it (`R_traefik_tls`).
 - **Traefik's own ACME client issues and renews it**, through the resolver `default_shepherd` with
@@ -442,12 +442,60 @@ with no timer of its own, and in Ubuntu's archive a major version behind, on 24.
 (`R_dns_api`). Why not another DNS provider: v-herd.app is registered at Cloudflare, so its zone is
 there with nothing to move; no provider besides GoDaddy was weighed against it.
 
-The cost. **A wildcard covers no custom domain**; how a project's own domain gets https is not
-decided here. **The zone is tied to Cloudflare**; moving it is a change to the resolver's
+The cost. **A wildcard covers no custom domain**; those get a certificate each, over HTTP-01
+(`D_custom_https`). **The zone is tied to Cloudflare**; moving it is a change to the resolver's
 configuration and a new token, not a flag. **A DNS API token lives on the box**, root-only; it can
 rewrite the zone, which makes it a bigger secret than any certificate, and one more reason
 `D_single_operator` holds. **The testbed exercises TLS but not issuance**: the resolver, the token
 and Google sign-in first run on a box with a real zone.
+
+## D_custom_https — Why does each custom domain get its own certificate over HTTP-01, on a router of its own?
+
+**A project's own domain is on https once its DNS points at the box; nobody does anything else.**
+
+- **A second resolver, `custom_domains`**, beside the wildcard's `default_shepherd`: Let's Encrypt
+  over HTTP-01 on the `http` entrypoint, in the same `acme.json`, with the same email
+  (`installer/docker-compose.yaml`). The file keeps each resolver's account and certificates under
+  its own name (`R_traefik_acme`).
+- **An https router per custom domain**, `shepherd_<id>_custom<n>`, its rule one `Host()`, its one
+  TLS label `tls.certresolver=custom_domains`. A router's own TLS label replaces the entrypoint's
+  (`R_traefik_tls`), so it leaves the wildcard for this resolver, and Traefik orders the domain's
+  certificate the moment the router appears (`R_traefik_acme`).
+- **The `http` router redirects to https, with a 302**, while `Publication.https` is on. Off, it
+  serves plain http and there is no https router: the setting for a domain behind a proxy that
+  terminates TLS itself, such as Cloudflare's. Traefik's own challenge router outranks the
+  redirect, so a validation request never meets it (`R_traefik_acme`).
+
+**A wildcard reaches only names in our own zone** (`R_tls_wildcard`), and DNS-01 for a domain we
+don't own would need its owner's DNS token on the box. HTTP-01 needs only the record the domain
+needs anyway, to reach the app. **The order and the renewals are Traefik's**, in the process that
+already keeps the wildcard: the glue is labels, with no timer, hook or certificate file of ours,
+as in `D_wildcard_cert`. **One router per domain, because one router is one order**: two names in
+one rule make one certificate for both, and one name whose DNS points elsewhere fails it for both
+(`R_traefik_acme`). **302, not 301**: a browser keeps a permanent redirect, and would still send the
+domain to https after its owner turned https off. **A resolver of its own is an account of its
+own**, so the custom domains' failures and orders never count against the wildcard's renewals
+(`R_le_rate_limits`).
+
+Why not HTTP-01 for the apps as well, a certificate per `<id>.v-herd.app`: `D_wildcard_cert`
+answers that; custom domains are a handful, and no wildcard of ours can reach them. Why not
+TLS-ALPN-01, which needs only :443: it fails behind a proxy that terminates TLS, and :80 is open
+anyway, for the plain-http domains. Why not `default_shepherd` on a custom domain's router: it
+does DNS-01 against our zone, which proves no name outside it. Why not hold a domain back until its DNS reaches the box: the admin can't tell from DNS alone,
+since a domain behind a proxy resolves to the proxy, and an owner may register the project first
+and set the record after.
+
+The cost. **A domain whose DNS doesn't reach the box is ordered again at every routing change on
+the box**, any project's deploy, restart, create or delete, since Traefik remembers no failure and
+retries on no timer (`R_traefik_acme`). Let's Encrypt holds that to five failures an hour, refusing
+further orders for that name alone, and after 1,152 failures in a row pauses the name for the
+account, about ten days at that rate; from then on its order fails with a link to Let's Encrypt's
+portal, which someone opens once the DNS is right (`R_le_rate_limits`). **A certificate outlives its
+domain**: Traefik renews every certificate in `acme.json` and drops none, so a domain taken off its
+project, or deleted with it, is renewed every sixty days while its DNS still reaches the box, and
+fails once a day after (`R_traefik_acme`); `README.md` → *https* has the cleanup. **Until its order
+succeeds, a domain is served the box's default certificate**, which no browser accepts for it: under
+an HSTS-preloaded TLD such as `.app`, the domain cannot be opened at all until then.
 
 ## D_upload_timeout — Why does Traefik give every request ten minutes, with no proxy settings per project?
 

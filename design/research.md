@@ -927,7 +927,8 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
   ([ACME](https://doc.traefik.io/traefik/reference/install-configuration/tls/certificate-resolvers/acme/)).
   **[docs, read 2026-12-01]**
 - Without a `tls.domains` declaring the wildcard, that is one certificate per router, for the
-  domains of its rule. **[unverified]**
+  domains of its rule (`R_traefik_acme`). **[source, Traefik v3.8.0; verified 2026-12-02, Traefik
+  v3.8.0]**
 - Certificates, TLS options and stores are configured through the file provider: "It is the only
   available method", the one exception being a store's ACME-generated default, which a Docker label
   can name ([TLS certificates](https://doc.traefik.io/traefik/reference/routing-configuration/http/tls/tls-certificates/)).
@@ -946,6 +947,49 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
 - An https response through a router with no middleware carried no `Strict-Transport-Security`
   header. **[verified 2026-12-01, Traefik v3.8]**
 
+## R_traefik_acme — Traefik's ACME resolvers: when they order, retry, renew and keep
+
+Read from Traefik v3.8.0's `pkg/provider/acme/provider.go`
+([source](https://github.com/traefik/traefik/blob/v3.8.0/pkg/provider/acme/provider.go)), and run on
+the testbed VM with `traefik:v3.8` (3.8.0), an HTTP-01 resolver pointed at Pebble
+(`design/testing.md` → *custom-https*).
+
+- A resolver orders for each router whose `tls.certresolver` names it, whenever a dynamic
+  configuration message carries that router: the names of its `tls.domains`, else those of its
+  rule's `Host()`s (`watchNewDomains`). It orders nothing for a name it already holds a
+  certificate for. **[source, v3.8.0]**
+- Several `Host()`s in a rule with no `tls.domains` make one order, the first name as main and the
+  rest as SANs (`resolveDomains`). A rule naming `m1` and `m2` got one certificate for both; one
+  naming `m3` and `m4`, `m4`'s validation refused, got none, `m3` included. **[source, v3.8.0;
+  verified 2026-12-02, Traefik v3.8.0]**
+- A failed order is logged at `ERR`, `Unable to obtain ACME certificate for domains`, and remembered
+  nowhere: no backoff, no cooldown, no negative cache. `resolvingDomains` only keeps two orders for
+  one name from running at once. **[source, v3.8.0]**
+- So a failed name is ordered again at the next configuration message that carries its router, and
+  on no timer: idle for 150 s, Traefik ordered nothing; one unrelated container started with a
+  router, and it ordered the failed names again, twice within a second; recreated, it ordered the
+  failed name once at startup. **[verified 2026-12-02, Traefik v3.8.0]**
+- Renewal runs at startup and then on a ticker, over every certificate the resolver holds, without
+  a look at the routers; for 90-day certificates, 30 days before expiry, checked once a day
+  (`renewCertificates`, `getCertificateRenewDurations`). Nothing removes a certificate from the
+  store, and every stored certificate is published to the TLS store (`buildMessage`). **[source,
+  v3.8.0]**
+- After its project was deleted, a custom domain's certificate stayed in `acme.json`, and Traefik
+  still presented it for the name, the request answering 404. **[verified 2026-12-02, Traefik
+  v3.8.0]**
+- Recreated, Traefik presented the certificate it had stored, the same serial, without an order; a
+  router that came back for a name with a stored certificate made no order either. **[verified
+  2026-12-02, Traefik v3.8.0]**
+- An HTTP-01 resolver adds the router `acme-http@internal` on its entrypoint, rule
+  ``PathPrefix(`/.well-known/acme-challenge/`)``, priority 9223372036854775807. A request there for a
+  token Traefik doesn't hold got its 404, where the rest of the domain got the router's redirect.
+  **[verified 2026-12-02, Traefik v3.8.0]**
+- Two resolvers with one `storage` file keep their data under their own names in it, each with its
+  own `Account` and `Certificates`; a resolver that has ordered nothing holds no account.
+  **[verified 2026-12-02, Traefik v3.8.0]**
+- A `redirectscheme` middleware without `permanent` answered 302, path and query kept. **[verified
+  2026-12-02, Traefik v3.8.0]**
+
 ## R_tls_wildcard — Let's Encrypt wildcards
 
 - Let's Encrypt issues a wildcard certificate over the DNS-01 challenge only: HTTP-01 and
@@ -953,6 +997,27 @@ The trial ran `traefik:v3.8` (pulled 2026-12-01) on the testbed VM, on the host'
   ([challenge types](https://letsencrypt.org/docs/challenge-types/)). **[docs]**
 - A `*.example.com` certificate does not cover the apex `example.com`, which has to be requested as a
   second name on the same certificate. **[docs]**
+
+## R_le_rate_limits — Let's Encrypt's limits, for a name that keeps failing validation
+
+From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: August 5, 2026", read
+2026-12-02. The page says "identifier" for a DNS name.
+
+- "Up to 5 authorization failures per identifier can be incurred by one account every hour",
+  refilling "at a rate of 1 per identifier every 12 minutes"; once exceeded, "preventing any new
+  orders for the same identifier, by the same account until the limit resets". **[docs]**
+- "Up to 1,152 consecutive authorization failures per identifier can be incurred by one account",
+  refilling "at a rate of 1 per identifier every day" and resetting to zero on a successful
+  validation. Once exceeded, the account cannot request certificates for that identifier, and each
+  attempt gets "an error containing a link to our Self-Service Portal where they can unpause
+  issuance". The page's table: 120 failures a day pause in 10 days, 1 a day never. **[docs]**
+- "Up to 300 new orders can be created by a single account every 3 hours." **[docs]**
+- "Up to 50 certificates can be issued per registered domain … every 7 days", and up to 5 per exact
+  set of identifiers; both are global, counted whichever account orders. A renewal of the same set
+  is exempt from the orders-per-account and per-registered-domain limits, not from the failure
+  limits. **[docs]**
+- The failure limits and the orders limit are per account; an account's failures for one name
+  block no other name and no other account. **[docs]**
 
 ## R_dns_api — DNS-provider APIs and ACME clients for a wildcard certificate
 

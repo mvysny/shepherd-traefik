@@ -431,7 +431,7 @@ public class NoSuchProjectException(public val projectId: ProjectId, cause: Thro
  * Features supported by a Shepherd backend.
  * @property supportsPrivateRepos if false, [GitRepo.credentialsID] is not supported and must be null.
  * @property supportsCustomDomains If false, [Publication.additionalDomains] is unsupported and must be empty.
- * @property supportsHttpsOnCustomDomains If false, [Publication.https] is unsupported and must be false.s
+ * @property supportsHttpsOnCustomDomains If false, [Publication.https] is unsupported and must be false.
  * @property supportedServices set of supported service types, may be empty.
  */
 public data class ClientFeatures(

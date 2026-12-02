@@ -65,6 +65,25 @@ random password in `/etc/shepherd/jenkins/admin-password`.
 Configure Traefik to use https via Let's Encrypt in DNS wildcard mode:
 [2 Vaadin Apps 1 Traefik](https://mvysny.github.io/2-vaadin-apps-1-traefik/).
 
+A project's custom domains get a certificate each from Let's Encrypt over HTTP-01, through Traefik's
+second resolver, `custom_domains` (`design/decisions.md` → `D_custom_https`), so the box's port 80
+must be open to the internet as well as 443. The project's owner points the domain at the box, an
+A record or a CNAME; until then Traefik logs `Unable to obtain ACME certificate for domains` for it
+at every deploy on the box. After about ten days of that, Let's Encrypt pauses the name, and the
+log line then carries a link to Let's Encrypt's portal: open it once the DNS is right.
+
+A custom domain's certificate stays in `acme.json` after its project drops the domain, and Traefik
+keeps renewing it. To remove one, stop Traefik, which takes every app offline for those seconds,
+and edit the file:
+
+```bash
+$ cd /opt/shepherd-traefik/installer && docker compose stop traefik
+$ cd /var/opt/shepherd/tls-certificates
+$ jq --arg d demo.example.com '.custom_domains.Certificates |= map(select(.domain.main != $d))' acme.json > acme.json.new
+$ install -m 0600 acme.json.new acme.json && rm acme.json.new
+$ cd /opt/shepherd-traefik/installer && docker compose start traefik
+```
+
 # Maintenance & Troubleshooting
 
 ## Scripts you run
@@ -317,7 +336,7 @@ A more complex example:
 }
 ```
 
-The v2 backend supports custom domains but not private repositories, https on custom domains or Postgres; the
+The v2 backend supports custom domains, https on them included, but not private repositories or Postgres; the
 admin refuses a project that asks for them.
 
 ### Updating a project

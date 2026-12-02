@@ -1,6 +1,6 @@
 # Testbed scenarios still to run
 
-The testbed (`testbed/testbed`, `design/testing.md`) has run fifteen scenarios in this repo by
+The testbed (`testbed/testbed`, `design/testing.md`) has run sixteen scenarios in this repo by
 2026-12-02, each written up in `testing.md`. This note lists the next ones in order, with what each
 needs and checks. A scenario's write-up moves into `design/testing.md` once it has run, and this
 note is deleted when the list is empty.

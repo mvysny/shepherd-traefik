@@ -286,7 +286,8 @@ public data class Service(
  * Say the main domain is `v-herd.app`, then the project will be accessible at `PROJECT_ID.v-herd.app`
  * (consult [ShepherdClient.getMainDomainDeployURL] for exact address).
  * @property https only affects [additionalDomains]; if the project is published on the main domain then it always uses https.
- * Defaults to true. If false, the project is published on [additionalDomains] via plain http.
+ * If true, each of [additionalDomains] gets its own Let's Encrypt certificate, and plain http redirects to https.
+ * If false, the project is published on [additionalDomains] via plain http only.
  * Useful e.g. when CloudFlare unwraps https for us.
  * @property additionalDomains additional domains to publish to project at. Must not contain the main domain.
  * E.g. `yourproject.com`.

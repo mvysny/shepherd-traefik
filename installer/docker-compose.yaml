@@ -51,6 +51,12 @@ services:
       - --certificatesresolvers.default_shepherd.acme.email=your@email
       # Certificates storage
       - --certificatesresolvers.default_shepherd.acme.storage=/tls-certificates/acme.json
+      # A certificate per custom domain over HTTP-01 on :80, for the routers whose own label names
+      # this resolver; a wildcard can't cover a domain we don't own (D_custom_https). The same email,
+      # the same file: acme.json keeps each resolver's account and certificates apart.
+      - --certificatesresolvers.custom_domains.acme.email=your@email
+      - --certificatesresolvers.custom_domains.acme.storage=/tls-certificates/acme.json
+      - --certificatesresolvers.custom_domains.acme.httpchallenge.entrypoint=http
     labels:
       # Traefik routes every container it sees unless told not to, itself included (R_traefik).
       - "traefik.enable=false"

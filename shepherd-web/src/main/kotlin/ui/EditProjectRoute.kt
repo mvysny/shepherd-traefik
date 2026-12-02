@@ -204,7 +204,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         }
         checkBox(
             "Use https for additional domains. Only affects additional domains: if the project is published on the main domain ($host) then it always uses https. " +
-                    "If checked, the project is exposed on port 443 as https; https certificate is obtained automatically from Let's Encrypt. Make sure to configure your domain DNS record to point to $host IP address first! " +
+                    "If checked, the project is exposed on port 443 as https, and plain http on port 80 redirects there; each domain's https certificate is obtained automatically from Let's Encrypt. Make sure to configure your domain DNS record to point to $host IP address first! " +
                     "If unchecked, the project is exposed on port 80 as plain http. This is " +
                     "useful e.g. when CloudFlare unwraps https for us. Ignored if there are no additional domains."
         ) {

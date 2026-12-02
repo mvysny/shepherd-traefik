@@ -26,10 +26,11 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
 2. **The testbed: a real box in a VM on the dev box**, reset to a fresh Ubuntu 26.04 in seconds
    (`D_host_os`). The installer, Docker, Jenkins, Traefik, the admin and the build step run for
    real, laid out as on the box (`D_docker_traefik`), and builds fetch their buildpacks and
-   dependencies from the internet as the box's do (`D_buildpack`, `R_herokuish`). No ACME: the
-   testbed's domain is `shepherd2.test`, which no ACME order can reach, so Traefik serves a
-   self-signed wildcard for it, and routes as on the box (`D_wildcard_cert`). Everything that can
-   be tested before Hetzner is tested here.
+   dependencies from the internet as the box's do (`D_buildpack`, `R_herokuish`). No ACME for its
+   own domain: the testbed's domain is `shepherd2.test`, which no ACME order can reach, so Traefik
+   serves a self-signed wildcard for it, and routes as on the box (`D_wildcard_cert`). Custom
+   domains' HTTP-01 orders, which need no DNS provider, run against Pebble, Let's Encrypt's test CA,
+   on the VM (*custom-https*). Everything that can be tested before Hetzner is tested here.
 3. **The https rehearsal, before go-live**: the same VM, with Traefik issuing the wildcard for
    v-herd.app's Cloudflare zone against Let's Encrypt **staging** (`D_wildcard_cert`). DNS-01 never
    contacts the box, so a VM behind NAT issues as well as the real box does. It needs the zone on
@@ -81,6 +82,12 @@ trimmed.
   as the default certificate in a file Traefik's file provider reads, `--entrypoints.https.http.tls=true`,
   `mydomain.me` replaced, and the admin's router left with `tls=true` alone. The admin under test
   is the working tree's, its image built on the dev box and loaded into the VM.
+- **Custom domains' https runs against Pebble on the VM**: `ghcr.io/letsencrypt/pebble` and
+  `pebble-challtestsrv` on a network of their own, Pebble's config validating on :80 and :443
+  rather than its test ports, resolving through challtestsrv, whose default AAAA answer, `::1`,
+  is cleared first (*custom-https*). Traefik's `custom_domains` gets Pebble's directory as
+  `caServer` and Pebble's CA in `LEGO_CA_CERTIFICATES`. A check passes Pebble's root, from its
+  management port's `/roots/0`, as `--cacert`.
 - **Repos come from `git daemon` on the VM**: copies of `testbed/hello-maven` under `/srv/git`,
   committed to in place, served by a systemd unit so that they survive a reboot, and cloned by
   Jenkins at `git://<admin.int's gateway>/<name>`.
@@ -524,3 +531,41 @@ their first builds took 1 min 46 s, the herokuish image's pull into podman's sto
   label; the next deploy left Traefik's log empty, and `web` answered.
 - **It does not prove**: a reboot during a build, or under `shutdown`'s quiet-down
   (`safe-box-upgrade.md`); the doctor, which does not exist yet.
+
+### custom-https — https on custom domains, against Pebble
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `install`, the testbed's hand configuration,
+the working tree's admin, and Pebble (*The testbed*), both images `latest`, built 2026-11-11 from
+Pebble's `5caaab3`. challtestsrv pointed `demo.custom.test` and `m1` to `m3.custom.test` at the
+VM, and left `broken.custom.test` and `m4.custom.test` at its default, 127.0.0.1, which refused :80
+inside Pebble's container as a domain pointed elsewhere would. The app was `shepherd-runtime` with a
+perl server on `$PORT`, tagged `shepherd/demo` and started with `shepherd-cli restart`; its Jenkins
+build failed on a repo that doesn't exist. What Traefik and Let's Encrypt do is research:
+`R_traefik_acme`, `R_le_rate_limits`, and a bullet in `R_traefik_tls`.
+
+- **A custom domain on https**: `demo`, registered on its main domain plus `demo.custom.test` and
+  `broken.custom.test` with https on, ran with a router per domain under `custom_domains` and the
+  redirect on its `http` router. `demo.custom.test` answered 200 on :443 under Pebble's
+  certificate, verified with `--cacert`, and 302 on :80, path and query kept;
+  `demo.shepherd2.test` answered under the testbed's wildcard as before.
+- **A domain that doesn't reach the box costs no other its certificate**: `broken.custom.test`'s
+  order failed, and it was served the testbed's wildcard, which `curl` refused for the name, while
+  `demo.custom.test` got its own. By hand, one router naming `m1` and `m2` got one certificate for
+  both, and one naming `m3` and `m4` got none, `m3` included.
+- **The challenge outranks the redirect**: `/.well-known/acme-challenge/<unknown>` on :80 got
+  Traefik's 404, not the 302.
+- **A failed domain is ordered again at every routing change, never on a timer**: nothing in 150 s
+  idle; two orders within a second when an unrelated container started; one at Traefik's
+  recreate; one when `demo` was restarted with https back on.
+- **https off and on**: `shepherd-cli update` with `https: false` restarted the container without
+  the per-domain routers and the redirect: 200 on :80, 404 on :443, no order. Back on: 302 and
+  200, the stored certificate reused without an order.
+- **Traefik recreated** presented the stored certificate, the same serial, with no order.
+- **Delete** took the container and its routers: the domain answered 404 on both ports, and its
+  certificate stayed in `acme.json`, still presented for the name.
+- **Found on the way**: challtestsrv answers every AAAA query with `::1` unless told otherwise, and
+  Pebble dialled that first: both first orders failed with `dial tcp [::1]:80: connect: connection
+  refused` until the default was cleared.
+- **It does not prove**: Let's Encrypt itself, a real domain's DNS, or :80 through the hosting
+  firewall (level 4); a renewal, which `R_traefik_acme` has from the source alone; a domain behind
+  Cloudflare's proxy with https on; the cleanup in `README.md` → *https*.

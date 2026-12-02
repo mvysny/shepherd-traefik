@@ -20,7 +20,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   on :80 and :443, with no API or dashboard. It discovers containers through the Docker socket,
   routes `https://<id>.v-herd.app` by their labels to each container's IP, joining none of their
   networks (`D_network_per_project`), and holds the one wildcard certificate, set with its resolver
-  on the `https` entrypoint, so no router carries a TLS label (`D_wildcard_cert`).
+  on the `https` entrypoint, so no router under v-herd.app carries a TLS label (`D_wildcard_cert`).
+  A project's custom domains get a certificate each from a second resolver, `custom_domains`, over
+  HTTP-01, which their routers name (`D_custom_https`); `acme.json` holds both resolvers'.
   It gives a request ten minutes to arrive, upload body included (`D_upload_timeout`).
 - **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`), aborted after an hour
   as a backstop (`D_build_timeout`); one executor, so one build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
@@ -113,9 +115,13 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
    removes `shepherd_<id>`, creates `<id>.shepherd` if the weekly prune took it, then starts the
    container again from the new image on that network, with `PORT=8080`,
    the runtime env vars, memory and CPU limits, and Traefik's labels: the `https` entrypoint, the
-   `Host` rule, and port 8080, which the image does not expose (`R_traefik`). Last, it prunes the
+   `Host` rule, and port 8080, which the image does not expose (`R_traefik`). Custom domains add a
+   router on `http` naming them all; with https on, it redirects to https, and each domain gets a
+   router of its own on `https` under `custom_domains` (`D_custom_https`). Last, it prunes the
    project's images that lost the tag, the previous build's: no rollback (`D_deploy_endpoint`).
-5. Traefik sees the new container and routes `<id>.v-herd.app` to it.
+5. Traefik sees the new container and routes `<id>.v-herd.app` to it, and orders a certificate
+   for each of its custom domains that has none, a failed one again at its next routing change
+   (`R_traefik_acme`).
 
 **A project is registered** (web admin or `shepherd-cli create`):
 

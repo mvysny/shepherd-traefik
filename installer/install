@@ -195,8 +195,8 @@ Installed. Still by hand, until the installer does it:
 
 1. The admin's image: Docker Hub's mvysny/shepherd-java is not this repo's admin. Build it here:
      docker build -t mvysny/shepherd-java:latest /opt/shepherd-traefik
-2. In $INSTALLER_DIR/docker-compose.yaml, replace mydomain.me with $DOMAIN and set Traefik's
-   ACME email.
+2. In $INSTALLER_DIR/docker-compose.yaml, replace mydomain.me with $DOMAIN and set the ACME
+   email of both of Traefik's resolvers.
 3. Start everything:
      cd $INSTALLER_DIR && docker compose up -d
 4. Sign in at https://admin.$DOMAIN as mavi@vaadin.com with the password 'admin', and change it.

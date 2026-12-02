@@ -69,7 +69,7 @@ v-herd.eu's projects move.
 
 What it must add to v2: private repos (v2's `ClientFeatures` says unsupported, although Jenkins
 clones; `private-repo-credentials.md`); Postgres as a container on the project's network
-(`postgres-support.md`); https on custom domains (an HTTP-01 resolver beside the DNS-01 one);
+(`postgres-support.md`); https on custom domains (`D_custom_https`, written and run against Pebble);
 build-failure mail (`build-failure-notifications.md`).
 
 v2's dead weight is gone: with Traefik on the host's network (`D_network_per_project`),
