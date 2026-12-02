@@ -721,6 +721,9 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   `Host: jenkins-installer`. **[verified 2026-12-01, Traefik v3.8]**
 - `traefik.enable=false` on the container removed its router, and the same request answered 404.
   **[verified 2026-12-01, Traefik v3.8]**
+- A router rule ``Host(`admin.shepherd2.test`) && !PathPrefix(`/jenkins`)`` is accepted and
+  enabled; `/` on that host reached the container, while `/jenkins` and `/jenkins/build-limits`
+  answered Traefik's own `404 page not found`. **[verified 2026-12-02, Traefik v3.8]**
 
 ## R_traefik_timeouts — Traefik's timeouts and body size: uploads, WebSockets, slow responses
 

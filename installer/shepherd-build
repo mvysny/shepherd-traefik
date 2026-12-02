@@ -60,7 +60,7 @@ admin() {  # PATH [CURL_ARGS...]
   curl --fail-with-body -sS -H "Authorization: Bearer $token" "$@" "$ADMIN_URL/$path"
 }
 
-limits="$(admin build-limits)" || die "the admin's build-limits failed: $limits"
+limits="$(admin build-limits)" || die "the admin's build-limits failed${limits:+: $limits}"
 read -r mem_mb cpus minutes <<< "$limits"
 [[ "$mem_mb" =~ ^[0-9]+$ && "$cpus" =~ ^[0-9]+(\.[0-9]+)?$ && "$minutes" =~ ^[0-9]+$ ]] ||
   die "the admin's build-limits answered '$limits', not 'MEMORY_MB CPUS MINUTES'"

@@ -270,3 +270,33 @@ What `timeout` and Docker did is research: new bullets in `R_resource_limits`.
   cap built in 42 s, committed its image and called the restart; the app answered `marker=dotenv`.
 - **It does not prove**: the deadline under a Jenkins job, Jenkins' 60-minute backstop firing,
   the caps as the real admin answers them, or the CPU clamp on a box with fewer CPUs than the cap.
+
+### deploy-endpoint — the build step handing the built app to the admin over HTTP
+
+**Run 2026-12-02**, on the 8 GB VM reset to `fresh`: `install`, the admin's image built on the dev
+box and loaded into the VM (install's closing step 1), and `docker-compose.yaml` given
+`shepherd2.test` and the testbed's certificate by hand, as `D_wildcard_cert` has it: a self-signed
+wildcard as the file provider's default certificate, no resolver. `testbed/hello-maven` was served
+from the VM by `git daemon` and registered with `shepherd-cli create`. What Traefik did is research:
+a new bullet in `R_traefik`.
+
+- **`install` wrote the token**: `deploy-token` beside `admin-password`, 0400, uid 1000, 40
+  characters, a secret of its own. A re-run kept it; deleted, a re-run wrote a new one, which the
+  next call from Jenkins passed with neither container restarted.
+- **From `int_jenkins`, as uid 1000**: `build-limits` answered `4096 4.0 15` with the token, 401
+  with none or a wrong one; a slug for an unknown project got 404.
+- **Through Traefik on :443**, verified by `curl --cacert` against the testbed's wildcard: `/`
+  answered 200 from the admin, and `/jenkins` and `/jenkins/build-limits`, token or not, Traefik's
+  own 404.
+- **The whole loop ran under Jenkins**: build #1 logged "Deploying hello: 211M to the admin" and
+  "Deployed hello", 55 s all told, of which the admin's deploy took 14.0 s; the app answered
+  `marker=dotenv` on :443, its `/app` owned by `herokuishuser` and `/start` root's. A commit
+  started build #2 "by an SCM change", 34 s on the warm cache, the deploy 13.6 s, and the app then
+  answered `marker=endpoint`. No `slug-hello` container and no temp folder in `int_jenkins` were
+  left.
+- **A slug that is not a tar** got 500 with tar's error in the body, as `--fail-with-body` puts it
+  in a build log; no slug container was left, and the app ran on, not restarted.
+- **With the admin stopped**, `shepherd-build` run as Jenkins in the job's workspace failed at once,
+  on `curl: (6) Could not resolve host: int_shepherd`.
+- **It does not prove**: a Vaadin app's slug, a deploy that meets the admin restarting, the
+  certificate and labels as the installer will write them, or an existing box's upgrade.
