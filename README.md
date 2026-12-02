@@ -100,8 +100,9 @@ Run them as root.
 | `./shepherd-clearcache` | never by hand normally — `install` wires it as a weekly cron; run it manually if the disk fills |
 | `./uninstall` | to tear the box down. **Kills *all* Docker containers, not just Shepherd's** |
 
-`shepherd-build PROJECTID` is **internal**: Jenkins calls it, the maintainer does not. See its
-comment header if you're debugging a build.
+`jenkins/shepherd-build` is **internal**: Jenkins' image carries it, every job runs it as
+`shepherd-build PROJECTID`, and the maintainer does not. See its comment header if you're debugging
+a build; an edit to it reaches Jenkins only through an image rebuild ([Maintenance](#maintenance)).
 
 # Adding Your Project To Shepherd
 
@@ -208,8 +209,7 @@ editing (see [Updating a project](#updating-a-project)). Example `config.json`:
     "username": "admin"
   },
   "hostDNS": "v-herd.app",
-  "ssoOnlyAllowEmailsEndingWith": "@vaadin.com",
-  "shepherdHome": "/opt/shepherd-traefik/installer"
+  "ssoOnlyAllowEmailsEndingWith": "@vaadin.com"
 }
 ```
 
@@ -231,8 +231,6 @@ Additional configuration options:
 * `hostDNS`: where Shepherd is running; apps are published at `https://PROJECTID.hostDNS`.
 * `googleSSOClientId` (Shepherd-Web only): enable Google SSO login and use this client ID. See [vaadin-google-oauth](https://mvysny.github.io/vaadin-google-oauth/) for more details.
 * `ssoOnlyAllowEmailsEndingWith` (Shepherd-Web only): if not null, only e-mails ending with this string are allowed. Example: `@vaadin.com`. If null or empty, all e-mails are allowed.
-* `shepherdHome`: where the installer's scripts live on the box; each Jenkins job calls `shepherd-build` from there.
-
 Jenkins runs in the same private Docker network as the Web Admin, which talks to it directly at
 `http://jenkins:8080`, signing in as `jenkins.username` with the password in
 `/etc/shepherd/jenkins/admin-password`. Jenkins reads that file too, at every start, so a new
@@ -427,8 +425,9 @@ $ cd /opt/shepherd-traefik/installer
 $ docker compose build --pull jenkins && docker compose up -d jenkins
 ```
 
-The same two commands apply a change to `plugins.txt` or `casc.yaml`, with one exception: a plugin
-dropped from `plugins.txt` stays in `/var/opt/shepherd/jenkins_home/plugins` until that folder is
+The same two commands apply a change to `plugins.txt`, `casc.yaml` or `shepherd-build`; for
+`shepherd-build` alone, leave out `--pull`, and the LTS and the plugins stay as they are. One
+exception: a plugin dropped from `plugins.txt` stays in `/var/opt/shepherd/jenkins_home/plugins` until that folder is
 emptied while Jenkins is stopped, and the next start then copies in the image's plugins alone.
 
 ## Updating the Web Admin container

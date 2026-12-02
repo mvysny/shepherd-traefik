@@ -17,7 +17,7 @@ import kotlin.io.path.readText
 import kotlin.time.measureTime
 
 /**
- * The endpoints Jenkins' build step, `installer/shepherd-build`, calls on `admin.int`, each with the
+ * The endpoints Jenkins' build step, `installer/jenkins/shepherd-build`, calls on `admin.int`, each with the
  * token of [Services.deployTokenFile]:
  *
  * ```

@@ -20,7 +20,7 @@ import kotlin.test.expect
 
 /**
  * Drives shepherd-jenkins, built from `installer/jenkins`, in a Testcontainers container. A job clones
- * its repo from GitHub, then its build fails: the container has no `shepherd-build`. Every test leaves
+ * its repo from GitHub, then its build fails in `shepherd-build`, which finds no deploy token. Every test leaves
  * Jenkins as it found it: no jobs, nothing queued, not quieting down.
  */
 class RealJenkinsTest {
@@ -120,6 +120,7 @@ class RealJenkinsTest {
             expect(true) { build.buildEnded != null }
             val log = client.builder.getBuildLog(id, build.number)
             expect(true, log) { log.contains("shepherd-build vaadin-boot-example-gradle") }
+            expect(true, log) { log.contains("shepherd-build: no /run/secrets/deploy-token") }
             expect(listOf(ProjectView(fakeProject, build))) { client.getAllProjects() }
             expect(listOf(ProjectView(fakeProject, build))) { client.getAllProjects("mavi@vaadin.com") }
             expect(listOf()) { client.getAllProjects("foo@bar.baz") }

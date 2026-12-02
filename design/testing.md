@@ -19,7 +19,7 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    project through creation, builds, updates and deletion on `shepherd-jenkins`, built from
    `installer/jenkins/` and run in a Testcontainers container, signing in with a password where the
    box mounts it; a job clones its repo from GitHub, so the test needs the network, and its build
-   fails at `shepherd-build`, which the container lacks. `RealDockerTest` creates, runs, restarts
+   fails in the image's `shepherd-build`, which finds no deploy token. `RealDockerTest` creates, runs, restarts
    and deletes a project's network and container through the `docker` CLI, with the installer's
    Traefik image as `int_traefik` and as the app, and skips itself where an `int_traefik` already
    runs. Box-free, and blind to the installer, Traefik's routing and the build step.
@@ -59,7 +59,7 @@ trimmed.
   hostname `shepherd2-tb.shepherd2.test`, nothing installed. `reset` reverts to it, so every run
   starts from the same vanilla box Hetzner would hand over.
 - **`push` copies the working tree's `installer/`**, tracked files and untracked ones git does not
-  ignore, to `/opt/shepherd-traefik/installer`, the path the installer and Jenkins expect; `install`
+  ignore, to `/opt/shepherd-traefik/installer`, the path the installer expects; `install`
   runs it from there with `SHEPHERD_DOMAIN` set to the testbed's domain. Nothing else of the repo
   reaches the VM.
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
@@ -103,7 +103,7 @@ operator.
 **Run 2026-12-01**, on the fresh 8 GB VM with only `docker.io` installed, no installer: the two
 alternatives to committing herokuish's build container (`ideas/v-herd-next.md`,
 `ideas/cnb-builder.md`). The scripts were `ideas/v-herd-next/nx-build` with `NX_RUNTIME` and
-`nx-runtime.Dockerfile`, since become `installer/shepherd-build` and `installer/runtime/Dockerfile`,
+`nx-runtime.Dockerfile`, since become `installer/jenkins/shepherd-build` and `installer/runtime/Dockerfile`,
 and `nx-build-cnb`; the apps `testbed/hello-maven`,
 karibu-helloworld-application (Gradle) and vaadin-boot-example-maven (Maven, its repo files
 recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_run_image`,
@@ -125,7 +125,7 @@ recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_ru
   the slug and under CNB (`R_vaadin_builds`). It needed `group = "build"` for `heroku/gradle`
   (`R_cnb_lifecycle`); herokuish took it without.
 
-### build-step — `installer/shepherd-build` on the testbed, outside Jenkins
+### build-step — `installer/jenkins/shepherd-build` on the testbed, outside Jenkins
 
 **Run 2026-12-01**, on the 8 GB VM with `docker.io` and the pushed `installer/`, the runtime image
 built as `install` builds it, and a stand-in `int_shepherd` whose `shepherd-cli` only echoes. Each

@@ -23,13 +23,11 @@ import java.time.Instant
  * @property jenkinsUrl the URL where Jenkins can be controlled
  * @property jenkinsUsername username
  * @property jenkinsPassword password
- * @property shepherdHome where the installer's scripts live on the box, see [Config.shepherdHome].
  */
 internal class SimpleJenkinsClient @JvmOverloads constructor(
     private val jenkinsUrl: String = "http://localhost:8080",
     private val jenkinsUsername: String = "admin",
     private val jenkinsPassword: String = "admin",
-    private val shepherdHome: String = "/opt/shepherd-traefik/installer"
 ) {
     private val ProjectId.jenkinsJobName: String get() = id
     private val Project.jenkinsJobName: String get() = id.jenkinsJobName
@@ -68,7 +66,7 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
     internal fun getJobXml(project: Project): String {
         val emailNotificationSendTo = project.emailNotificationSendTo.joinToString(" ")
         val command = project.build.buildEnv.map { (name, value) -> "export BUILD_ENV_$name=${value.shellQuoted()}" } +
-                "$shepherdHome/shepherd-build ${project.id.id}"
+                "shepherd-build ${project.id.id}"  // on PATH: shepherd-jenkins' image carries it
         val credentials = if (project.gitRepo.credentialsID == null) {
             ""
         } else {

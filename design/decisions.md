@@ -242,6 +242,10 @@ the herokuish image and every project's `cache-<id>`, is `/var/opt/shepherd/podm
   `admin.int`, where the admin's endpoints want the token (`D_deploy_endpoint`).
 - **No `fuse-overlayfs`**: native overlay works, and with the fallback installed a refused mount
   would flip the store to FUSE for good rather than fail the build (`R_nested_podman`).
+- **`shepherd-build` is baked into `shepherd-jenkins`**, on its `PATH`, rather than run from the
+  repo's checkout (the owner, 2026-12-02): Jenkins mounts nothing of the box but its home, its
+  podman store and its secrets, and `RealJenkinsTest` runs the very step the box runs. The cost:
+  an edit to it ships with a rebuild of the image, not with a `git pull`.
 
 **A hole in Jenkins is no longer root on the box.** Jenkins fetches and builds any registered repo;
 with the socket, whatever took it over could start a privileged container. Now the worst it does is
@@ -541,7 +545,7 @@ either writes a browser UI with sign-in and ownership from scratch or goes witho
 Vaadin app, which suits Vaadin the company** and the Vaadiners who use it. **One repo describes the
 box**: the naming contract (`shepherd_<id>`, `shepherd/<id>`, `<id>.shepherd`) is written twice, in
 the installer's Bash and in the admin's Kotlin, and the two call each other — every Jenkins job the
-admin creates runs `shepherd-build` from `shepherdHome`, and `shepherd-build` ends by handing the
+admin creates runs `shepherd-build`, and `shepherd-build` ends by handing the
 built app to the admin's `/jenkins/` endpoint — so a change to either side lands in one commit
 (`D_docker_traefik`). **The
 library stops being published** for the same reason: its scope is one box, and reuse by anybody

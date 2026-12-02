@@ -12,9 +12,8 @@ layout and the installer's remaining manual steps are concerned; for those, this
 ## The box
 
 One Ubuntu 26.04 machine (`D_host_os`) running Docker, behind its hosting provider's firewall and
-no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traefik/installer`
-(`shepherdHome` in the config), its settings in `/etc/shepherd/config.json` and its state under
-`/var/opt/shepherd`:
+no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traefik/installer`, its
+settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 
 - **`int_traefik`**, from `installer/docker-compose.yaml`, on the host's network: the reverse proxy
   on :80 and :443, with no API or dashboard. It discovers containers through the Docker socket,
@@ -27,7 +26,8 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   no Traefik route, which takes `traefik.enable=false`, since Traefik routes an unlabelled container
   too (`R_traefik`). It runs `shepherd-jenkins`, built on the box from `installer/jenkins/`:
   upstream's `lts-jdk21`, the plugins `plugins.txt` names, and `casc.yaml`, applied at every start,
-  so nothing set in its UI survives a restart. Its one account's password is
+  so nothing set in its UI survives a restart; and the build step, `shepherd-build`, on its `PATH`,
+  so Jenkins mounts nothing of the repo. Its one account's password is
   `/etc/shepherd/jenkins/admin-password`, mounted at `/run/secrets` (`D_single_operator`), beside
   `deploy-token`, which its build step shows the admin (`D_deploy_endpoint`). It holds no Docker
   socket: every build runs on rootless podman inside it, as Jenkins' uid 1000, its store mounted
@@ -53,7 +53,7 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, root-only,
   then the operator's: the memory quota, the per-project runtime maxima and every build's cap
   (`D_quota`), Jenkins' address and
-  user, `hostDNS`, Google sign-in (`D_admin_login`), `shepherdHome`. Unknown keys fail the load.
+  user, `hostDNS`, Google sign-in (`D_admin_login`). Unknown keys fail the load.
   `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
   `jenkins/admin-password` there, and the build step's token from `jenkins/deploy-token`.
 - **`/var/opt/shepherd`**: Jenkins' home; `podman`, Jenkins' rootless store, the herokuish image and
@@ -79,7 +79,7 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   `JenkinsBasedShepherdClient` in `LocalFS.createClient()`, from the config; dev mode and the tests
   wire `FakeShepherdClient`, which needs neither Jenkins nor Docker.
 - `JenkinsBasedShepherdClient` composes `SimpleJenkinsClient` (Jenkins' REST API; a job's name is
-  the project id, its build step calls `<shepherdHome>/shepherd-build <id>`) with
+  the project id, its build step calls `shepherd-build <id>`) with
   `TraefikDockerRuntimeContainerSystem` (the `docker` CLI: networks, `docker run` with Traefik
   labels, logs and stats, and `docker update` of `int_jenkins`).
 - In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
@@ -88,8 +88,7 @@ no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traef
   `http://int_shepherd:8080/jenkins/` with the token, which `shepherd-web`'s `JenkinsServlet`
   answers: `projects/<id>/build` as a build starts, which `ShepherdClient.startBuild()` answers with
   the caps it set, the deadline and the herokuish image, and the slug's upload at the end, which
-  `ShepherdClient.deploy()` imports and restarts the project on (`D_deploy_endpoint`). Jenkins sees
-  the installer at the host's path.
+  `ShepherdClient.deploy()` imports and restarts the project on (`D_deploy_endpoint`).
 
 ## Flows
 

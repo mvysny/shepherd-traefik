@@ -10,6 +10,9 @@
 # The admin's password is not in the image: casc.yaml reads it from /run/secrets/admin-password,
 # which docker-compose.yaml mounts from /etc/shepherd/jenkins.
 #
+# shepherd-build, the step every job runs, is copied in last, so an edit to it rebuilds that one
+# layer: `docker compose build jenkins` without --pull keeps the LTS and the plugins as they are.
+#
 # WHY PODMAN IS SET UP SO
 #   - podman, its user-namespace helpers and pasta come from Debian's archive, so `build --pull`
 #     upgrades them with the image. No fuse-overlayfs: native overlay works here, and without the
@@ -37,3 +40,4 @@ RUN jenkins-plugin-cli -f /usr/share/jenkins/ref/plugins.txt
 COPY casc.yaml /usr/share/jenkins/casc.yaml
 ENV CASC_JENKINS_CONFIG=/usr/share/jenkins/casc.yaml \
     JAVA_OPTS="-Djenkins.install.runSetupWizard=false -Djava.awt.headless=true -Xmx256m"
+COPY shepherd-build /usr/local/bin/shepherd-build

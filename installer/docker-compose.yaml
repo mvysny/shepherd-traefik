@@ -81,8 +81,6 @@ services:
       # Rootless podman's store, where each build runs: the herokuish image and every project's
       # build cache (jenkins/storage.conf).
       - /var/opt/shepherd/podman:/var/opt/shepherd/podman
-      # Shepherd-Traefik scripts
-      - /opt/shepherd-traefik:/opt/shepherd-traefik
     # No Docker socket: each build runs on rootless podman in here, and these four are what that
     # needs, with no added capability and not --privileged (R_nested_podman). seccomp: Docker's
     # profile refuses the user namespace. AppArmor: a profile `install` loads, unconfined but for

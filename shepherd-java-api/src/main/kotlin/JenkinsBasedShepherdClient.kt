@@ -65,7 +65,6 @@ public class JenkinsBasedShepherdClient(
             jenkinsUsername = config.jenkins.username,
             // Trimmed as Jenkins trims it: an operator's editor may end the file with a newline.
             jenkinsPassword = fs.jenkinsPasswordFile.readText().trim(),
-            shepherdHome = config.shepherdHome
         )
     }
 

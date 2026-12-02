@@ -87,7 +87,7 @@ Ubuntu 26.04, the testbed.
 On the testbed VM (4 vCPU, 4 GB), two of the owner's apps: `karibu-helloworld-application`
 (Gradle, Kotlin, Vaadin 25.2.8; its `Procfile`, `system.properties` and `.env` from the 2026-09-11
 rehearsal) and `vaadin-boot-example-maven` (Maven, Vaadin 25.3.0; repo files written for the trial).
-The build step was the sidecar `nx-build`, since become `installer/shepherd-build`. What the stack did is research:
+The build step was the sidecar `nx-build`, since become `installer/jenkins/shepherd-build`. What the stack did is research:
 `R_herokuish`, `R_buildkit_flags`, `R_memory_cap`, `R_vaadin_builds`. What it means here:
 
 - **The design holds.** Each project's cache warms and stays its own, no config var reaches the

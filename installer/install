@@ -25,8 +25,7 @@
 # PREREQUISITES
 # -------------
 # - Ubuntu 26.04, x86-64 or arm64 (D_host_os). Root.
-# - This repo cloned to /opt/shepherd-traefik: docker-compose.yaml mounts that path into Jenkins, and
-#   every Jenkins job calls shepherd-build from there.
+# - This repo cloned to /opt/shepherd-traefik: the links below point into it.
 #
 # WHAT IT CREATES
 # ---------------
@@ -54,7 +53,7 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run as root"
 [[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$INSTALLER_DIR" ]] \
-  || die "run it from $INSTALLER_DIR: docker-compose.yaml mounts that path into Jenkins"
+  || die "run it from $INSTALLER_DIR: the links it makes point there"
 
 # --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit ---------
 missing=()
@@ -183,8 +182,7 @@ if [[ ! -e /etc/shepherd/config.json ]]; then
     "username": "admin"
   },
   "hostDNS": "$DOMAIN",
-  "ssoOnlyAllowEmailsEndingWith": "@vaadin.com",
-  "shepherdHome": "$INSTALLER_DIR"
+  "ssoOnlyAllowEmailsEndingWith": "@vaadin.com"
 }
 EOT
   mv "$tmp" /etc/shepherd/config.json
