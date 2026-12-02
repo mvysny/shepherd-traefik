@@ -119,6 +119,36 @@ class RealDockerTest {
         expect("#!/bin/sh\nexec /app/run\n") { exec("docker", "exec", container, "cat", "/start") }
         // the slug's owner is kept, as herokuishuser's is on the box
         expect(exec("id", "-u").trim()) { exec("docker", "exec", container, "stat", "-c", "%u", "/app/run").trim() }
+        val running = { exec("docker", "exec", container, "cat", "/app/run") }
+        val latest = { exec("docker", "image", "inspect", "-f", "{{.Id}}", "shepherd/${sid.id}:latest").trim() }
+        // A label filter alone lists no untagged image on the containerd store; with dangling=true it does.
+        val images = {
+            listOf(listOf(), listOf("--filter", "dangling=true")).flatMap { dangling ->
+                exec("docker", "image", "ls", "--no-trunc", "--quiet", "--filter", "label=shepherd.project=${sid.id}", *dangling.toTypedArray())
+                    .lines()
+            }.filter { it.isNotBlank() }.distinct()
+        }
+        expect(listOf(latest())) { images() }
+
+        // a failed deploy leaves the running app and its image as they were
+        val first = latest()
+        assertThrows<ExecException> { system.importSlug(sid, "not a tar".byteInputStream()) }
+        expect("#!/bin/sh\nexec sleep 600\n") { running() }
+        expect(listOf(first)) { images() }
+
+        // a redeploy leaves one image, the new one: the previous goes once nothing runs it
+        tar(dir, mapOf("app/run" to "#!/bin/sh\nexec sleep 601\n")).inputStream().use { system.importSlug(sid, it) }
+        expect(2) { images().size }
+        system.restartProject(slugProject)
+        expect("#!/bin/sh\nexec sleep 601\n") { running() }
+        expect(false) { latest() == first }
+        expect(listOf(latest())) { images() }
+
+        // a slug imported but never run, then the delete: no image is left, the running one's included
+        tar(dir, mapOf("app/run" to "#!/bin/sh\nexec sleep 602\n")).inputStream().use { system.importSlug(sid, it) }
+        expect(2) { images().size }
+        system.deleteProject(sid)
+        expect(listOf()) { images() }
     }
 
     @Test fun importSlugRefusesWhatIsNotATar() {

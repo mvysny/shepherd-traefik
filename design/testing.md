@@ -424,7 +424,9 @@ install. What Docker did is research: new bullets in `R_run_image` and `R_cache_
 - **What an app costs on disk**: deleting `life` (*project-life*), a `hello-maven` app, freed
   318 MB, its 34 MB build cache included; `cache-karibu` held 1268 MB after its one build; the
   herokuish image takes 1.06 GB in podman's store. Every rebuild leaves the previous image
-  dangling until the weekly prune, a delete or not (`R_run_image`).
+  dangling until the weekly prune, a delete or not (`R_run_image`). Fixed since: the admin prunes
+  them once the new container runs, and at a delete (`D_deploy_endpoint`), which `RealDockerTest`
+  checks; not yet run on the testbed.
 - **It does not prove**: a Node or Python app, which no pin covers; a Vaadin app on Maven under
   Jenkins; a cold build that also pulls the herokuish image.
 

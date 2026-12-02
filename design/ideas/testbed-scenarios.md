@@ -23,9 +23,10 @@ deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it
   label; Traefik's log shows no ACME order and no `port is missing`.
 - **The admin's login**: the seeded admin's random password (`D_admin_login`), and Google sign-in
   only on the real box, which alone has a certificate a browser trusts.
-- **`project-life`'s three fixes, at the next run**: `jenkins_home` 0700 with `nobody` unable to
-  read a job's `config.xml`; the web admin's delete leaving no `workspace/<id>`; the stats above
-  the list counting one project fewer after it.
+- **The fixes since the last run, at the next**: `jenkins_home` 0700 with `nobody` unable to read
+  a job's `config.xml`; the web admin's delete leaving no `workspace/<id>`; the stats above the
+  list counting one project fewer after it; a rebuild leaving one `shepherd/<id>` image, its
+  running one, and a delete none, with `docker system df` showing the space back.
 - **Postgres** (`postgres-support.md`), **a private repo** (`private-repo-credentials.md`),
   **build-failure mail** (`build-failure-notifications.md`), **the upgrade script and the doctor**
   (`safe-box-upgrade.md`), the doctor also after a reboot (`testing.md` → *reboot*): each note ends
@@ -33,7 +34,5 @@ deletes the certificate with `/var/opt/shepherd`, and a reinstall that orders it
 
 ## Open, for the owner
 
-- **A rebuild's old image waits a week** for the prune: about 300 MB for a `hello-maven` app, more
-  for a Vaadin one. The admin could remove it once the new container runs.
 - **Build-time values sit in plain text** in each job's `config.xml`, readable by Jenkins' uid and
   root now that `install` makes `jenkins_home` 0700 (`testing.md` → *project-life*).

@@ -108,11 +108,13 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
    file, and is removed; `shepherd-build` uploads the slug to the admin's
    `/jenkins/projects/<id>/slug` and waits for its answer (`D_deploy_endpoint`).
 4. The admin unpacks the slug's `app/` as root, owners kept, in a container from `shepherd-runtime`,
-   commits it as `shepherd/<id>` with `/start web` as its command, and removes it. Then it stops and
+   commits it as `shepherd/<id>` with `/start web` as its command and the label
+   `shepherd.project=<id>`, and removes it. Then it stops and
    removes `shepherd_<id>`, creates `<id>.shepherd` if the weekly prune took it, then starts the
    container again from the new image on that network, with `PORT=8080`,
    the runtime env vars, memory and CPU limits, and Traefik's labels: the `https` entrypoint, the
-   `Host` rule, and port 8080, which the image does not expose (`R_traefik`).
+   `Host` rule, and port 8080, which the image does not expose (`R_traefik`). Last, it prunes the
+   project's images that lost the tag, the previous build's: no rollback (`D_deploy_endpoint`).
 5. Traefik sees the new container and routes `<id>.v-herd.app` to it.
 
 **A project is registered** (web admin or `shepherd-cli create`):
@@ -131,8 +133,8 @@ anything else (a description, an owner) does neither.
 poll starts another build, its workspace wiped just before it, since Jenkins' delete keeps that
 last checkout (`R_jenkins_image`); then `cache-<id>`, removed from Jenkins' podman store by a `docker exec`
 into `int_jenkins` as `jenkins`, since the admin's Docker sees none of podman's volumes; then the
-container `shepherd_<id>`, the image `shepherd/<id>` and the network `<id>.shepherd`; the descriptor
-last. A project registered later under the same id starts with nothing of this one's.
+container `shepherd_<id>`, the image `shepherd/<id>` with any untagged one of the project's, and
+the network `<id>.shepherd`; the descriptor last. A project registered later under the same id starts with nothing of this one's.
 
 ## Where to start reading
 

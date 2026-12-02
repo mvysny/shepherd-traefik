@@ -178,6 +178,12 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - A commit to a tag another image holds leaves that image dangling, and `docker rmi` of the tag
   removes only the newest: a `hello-maven` app's first image outlived its rebuild and the
   project's delete. **[verified 2026-12-02, Docker 29.1.3, containerd image store]**
+- Such an image keeps its labels, yet `docker image ls --filter label=<k>=<v>` does not list it;
+  with `--filter dangling=true` added, it does. **[verified 2026-12-02, Docker 29.1.3, containerd
+  image store]**
+- `docker image prune --force --filter label=<k>=<v>` passed over such an image while a container
+  ran it, removed it once that container was gone, and left alone the dangling images without the
+  label. **[verified 2026-12-02, Docker 29.1.3, containerd image store]**
 - Deleting a `hello-maven` app, its image, container and 34 MB build cache, freed 318 MB: the
   image's layer is 221 MB unpacked, and containerd's content store keeps a 77 MB compressed blob
   of it besides. `docker system df -v` called the image's unique size 472 MB, which overstates.

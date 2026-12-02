@@ -10,6 +10,7 @@ import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
 import com.github.mvysny.shepherd.api.exec
 import com.github.mvysny.shepherd.api.execSecret
+import org.slf4j.LoggerFactory
 import java.io.InputStream
 import java.util.EnumSet
 
@@ -51,6 +52,7 @@ public class TraefikDockerRuntimeContainerSystem(
         // The weekly prune removes only dangling images, and a project registered later under the
         // same id would run this one's image until its first build passed.
         DockerClient.rmiIfExists("${id.dockerImageName}:latest")
+        pruneOldImages(id)
         if (DockerClient.doesNetworkExist(id.dockerNetworkName)) {
             DockerClient.networkRm(id.dockerNetworkName)
         }
@@ -129,6 +131,21 @@ public class TraefikDockerRuntimeContainerSystem(
         // start the main project container. Runtime env vars may hold secrets, which a failure
         // message must not carry.
         execSecret(calculateDockerRunCommand(project), calculateDockerRunCommand(project, redactEnv = true))
+        pruneOldImages(project.id)
+    }
+
+    /**
+     * Removes the project's images that lost the `shepherd/<id>:latest` tag to a newer build, now
+     * that no container runs them: one build's `/app` each, 200 to 300 MB, which would otherwise wait
+     * for the weekly prune (`D_deploy_endpoint`). A failure is logged and left to that prune, never
+     * failing the deploy or the delete that called it.
+     */
+    private fun pruneOldImages(id: ProjectId) {
+        try {
+            exec("docker", "image", "prune", "--force", "--filter", "label=$PROJECT_LABEL=${id.id}")
+        } catch (e: ExecException) {
+            log.warn("Couldn't remove the old images of ${id.id}; the weekly prune will", e)
+        }
     }
 
     override fun importSlug(id: ProjectId, slug: InputStream) {
@@ -143,7 +160,7 @@ public class TraefikDockerRuntimeContainerSystem(
             exec(listOf("docker", "run", "-i", "--name", container, "--user", "root", "--label", "traefik.enable=false",
                 runtimeImage, "tar", "-x", "-C", "/", "app"), slug)
             exec("docker", "commit", "--change", """CMD ["/start","web"]""", "--change", "LABEL traefik.enable=true",
-                container, "${id.dockerImageName}:latest")
+                "--change", "LABEL $PROJECT_LABEL=${id.id}", container, "${id.dockerImageName}:latest")
         } finally {
             DockerClient.rmForce(container)
         }
@@ -185,4 +202,11 @@ public class TraefikDockerRuntimeContainerSystem(
 
     override val name: String
         get() = "Traefik"
+
+    private companion object {
+        private val log = LoggerFactory.getLogger(TraefikDockerRuntimeContainerSystem::class.java)
+
+        /** On every image [importSlug] commits, naming its project even once it has lost its tag. */
+        private const val PROJECT_LABEL = "shepherd.project"
+    }
 }

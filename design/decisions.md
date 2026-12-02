@@ -820,6 +820,12 @@ Javalin in a servlet beside Vaadin's, `JenkinsServlet`, the way Vaadin Boot docu
   build streams in whole.
 - **The request stays open through the commit and the restart**: Jetty's idle timeout cuts a stalled
   read or write, not a handler at work (`R_jetty_idle_timeout`).
+- **One image per project, and no rollback** (the owner, 2026-12-02). Each commit carries the label
+  `shepherd.project=<id>`; once the new container runs, the admin prunes the project's images that
+  lost the tag to it, and a delete prunes them all. A build that passes replaces the app for good: a
+  broken app is repaired by a commit and the rebuild it starts. A build that fails, in the build
+  step or at the slug's import, leaves the running app and its image as they were, and the prune
+  never takes an image a container runs (`R_run_image`).
 - **Starting a build is a POST, per project**: it changes the box, and a job whose project was
   deleted fails with 404 before it builds anything.
 
@@ -839,10 +845,15 @@ mounts for `install` and `uninstall`; and a file nobody removes, since the admin
 and Jenkins never hears that a project was deleted. Why not leave the endpoint open on `admin.int`,
 the owner's first thought: the token bullet. Why not hand the admin the checkout, the admin building
 and Jenkins only polling: one engine and the build's own cap, but it breaks the picture of Jenkins as
-the one that clones and builds (the owner, 2026-12-02).
+the one that clones and builds (the owner, 2026-12-02). Why not leave the old images to the weekly
+prune: they pile up per build, not per app, 200 to 300 MB each, so a project with ten commits in a
+week left about 3 GB. Why not keep the previous build as `shepherd/<id>:previous` for a rollback:
+nothing rolls back, and it would double every app's images (the owner, 2026-12-02).
 
 The cost. **A build needs the admin up at both ends**: a deploy that meets the admin restarting
-fails, and the next commit or the *Build* button retries it. **The slug crosses `admin.int` once
+fails, and the next commit or the *Build* button retries it. **A deploy whose `docker run` fails
+after the commit leaves the app down**: the old container goes before the new one starts under its
+name, and the new image already holds the tag. **The slug crosses `admin.int` once
 per build**, and sits on Jenkins' disk for the build's last minute. **A second web framework in the
 admin**, Javalin beside Vaadin, for two routes. **Whoever holds the token deploys any project**:
 Jenkins holds it, so a hole in Jenkins replaces any app's code, and the replacement starts with that
