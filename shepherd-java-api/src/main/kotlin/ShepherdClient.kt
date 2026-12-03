@@ -1,5 +1,6 @@
 package com.github.mvysny.shepherd.api
 
+import kotlinx.serialization.Serializable
 import java.io.Closeable
 import java.io.File
 import java.time.Duration
@@ -269,6 +270,7 @@ public enum class BuildResult {
  * @property cpu CPU usage, relative to one core. 1 means 1 CPU core is fully used; 0.5 means that
  * half of one CPU core is used; 2 means that two CPU cores are fully utilized.
  */
+@Serializable
 public data class ResourcesUsage(
     val memoryMb: Int,
     val cpu: Float
@@ -322,7 +324,9 @@ public data class Build(
  * @property diskUsage the hard disk usage stats
  * @property building projects currently being built.
  * @property buildQueue the current build queue. This does not include projects that are currently being built.
+ * @property shuttingDown [BuilderClient.isShuttingDown]
  */
+@Serializable
 public data class Stats(
     val buildResources: Resources,
     val buildTimeoutMinutes: Int,
@@ -331,7 +335,8 @@ public data class Stats(
     val hostMemoryStats: HostMemoryUsageStats,
     val diskUsage: MemoryUsageStats,
     val building: Set<ProjectId>,
-    val buildQueue: Set<ProjectId>
+    val buildQueue: Set<ProjectId>,
+    val shuttingDown: Boolean,
 ) {
     public companion object {
         public fun calculate(config: Config, projects: List<Project>, builder: BuilderClient): Stats {
@@ -349,7 +354,8 @@ public data class Stats(
                 HostMemoryUsageStats.getHostStats(),
                 diskUsage,
                 building,
-                buildQueue
+                buildQueue,
+                builder.isShuttingDown(),
             )
         }
     }
@@ -365,6 +371,7 @@ public data class Stats(
  * a time, and none while there is no project.
  * [MemoryUsageStats.limitMb] equals to [Config.memoryQuotaMb]
  */
+@Serializable
 public data class ProjectMemoryStats(
     val projectRuntimeQuota: MemoryUsageStats,
     val totalQuota: MemoryUsageStats
@@ -386,6 +393,7 @@ public data class ProjectMemoryStats(
  * @property memory the physical memory stats
  * @property swap the swap file stats
  */
+@Serializable
 public data class HostMemoryUsageStats(
     val memory: MemoryUsageStats,
     val swap: MemoryUsageStats
@@ -410,6 +418,7 @@ public data class HostMemoryUsageStats(
  * @property usageMb the current memory usage.
  * @property limitMb max memory. May be 0, e.g. if the machine has no swap space.
  */
+@Serializable
 public data class MemoryUsageStats(
     val usageMb: Int,
     val limitMb: Int

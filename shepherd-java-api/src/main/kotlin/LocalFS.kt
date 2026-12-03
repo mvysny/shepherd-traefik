@@ -151,13 +151,13 @@ public class DeployKeyFolder(public val folder: Path) {
  * /var/opt/shepherd/admin/
  *     projects/<id>.json    the descriptors, the source of truth Docker is converged onto
  *     deploy-keys/<id>      a private project's deploy key, its private half; 0600
- *     builds/               the builds and the build queue (BuildFolder)
+ *     builds/               every project's last builds and their logs (BuildFolder)
  *     users.json            the web admin's user registry
  *     admin-password        the admin's random password, written once with users.json; 0600
  * ```
  *
  * Creates `projects/`, `deploy-keys/` and `builds/` if missing. The operator changes a descriptor
- * through `shepherd-cli update -f -`, never by editing the file in place.
+ * through `shepherd-cli update -f FILE`, never by editing the file in place.
  */
 public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
     public val projects: ProjectFolder = ProjectFolder(rootFolder / "projects")
@@ -186,11 +186,14 @@ public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
  * @property gmailTokenFile the Gmail token [GmailSender] mails with, which `gmail-consent` makes on the
  * dev box and the installer copies here, root-only. Mail is on exactly when the file exists: a test
  * box gets none.
+ * @property apiTokenFile the token the web admin's control API asks of every request, random, which
+ * the installer writes, root-only, and `shepherd-cli` and `shepherd-doctor` read on the host.
  */
 public class LocalFS(
     public val configFile: Path = Path("/etc/shepherd/config.json"),
     public val stateFolder: StateFolder = StateFolder(),
     public val gmailTokenFile: Path = Path("/etc/shepherd/gmail-token.json"),
+    public val apiTokenFile: Path = Path("/etc/shepherd/api-token"),
 ) {
     public fun loadConfig(): Config = Config.load(configFile)
 
@@ -198,11 +201,11 @@ public class LocalFS(
     public fun createMailSender(): GmailSender? = if (gmailTokenFile.exists()) GmailSender(gmailTokenFile) else null
 }
 
-public fun LocalFS.createClient(): ShepherdClient {
-    val config = loadConfig()
-    return DockerShepherdClient(this, TraefikDockerRuntimeContainerSystem(config.hostDNS))
+/**
+ * The box's client, its builds mailed through [mail]. Its [DockerShepherdClient.builder] builds
+ * nothing until started, which the web admin does with the box's one.
+ */
+public fun LocalFS.createClient(mail: MailSender? = createMailSender()): DockerShepherdClient {
+    val containers = TraefikDockerRuntimeContainerSystem(loadConfig().hostDNS)
+    return DockerShepherdClient(this, containers, BuildWorker(this, containers, mail))
 }
-
-/** The web admin's one [BuildWorker], not yet started. */
-public fun LocalFS.createBuildWorker(): BuildWorker =
-    BuildWorker(this, TraefikDockerRuntimeContainerSystem(loadConfig().hostDNS), createMailSender())

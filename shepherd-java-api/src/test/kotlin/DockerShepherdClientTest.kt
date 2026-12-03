@@ -11,8 +11,8 @@ import kotlin.io.path.div
 import kotlin.test.expect
 
 /**
- * Drives [DockerShepherdClient] over [InMemoryRuntimeContainerSystem], with no [BuildWorker]: a
- * build asked for stays queued.
+ * Drives [DockerShepherdClient] over [InMemoryRuntimeContainerSystem], its [BuildWorker] never
+ * started: a build asked for stays queued.
  */
 class DockerShepherdClientTest {
     private val containers = InMemoryRuntimeContainerSystem()
@@ -24,7 +24,7 @@ class DockerShepherdClientTest {
     @BeforeEach fun createClient(@TempDir root: Path) {
         fs = LocalFS(root / "config.json", StateFolder(root / "state"))
         JsonUtils.saveToFile(Config(10240, Resources(512, 1f), Resources(3072, 2f), 15, "v-herd.app", "mavi@vaadin.com"), fs.configFile)
-        client = DockerShepherdClient(fs, containers)
+        client = DockerShepherdClient(fs, containers, BuildWorker(fs, containers, null, "shepherd-test-no-build"))
     }
 
     @Test fun createDelete() {
@@ -58,12 +58,12 @@ class DockerShepherdClientTest {
 
     @Test fun updateProject() {
         client.createProject(fakeProject)
-        builds.takeNext()
+        client.builder.takeNext()
 
         // the app has never run: any update builds it
         client.updateProject(fakeProject.copy(description = "never ran"))
         expect(setOf(id)) { client.builder.getQueue() }
-        builds.takeNext()
+        client.builder.takeNext()
 
         client.restartContainers(id)
         val started = client.getProjectInfo(id)

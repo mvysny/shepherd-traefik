@@ -5,9 +5,6 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Path
-import java.nio.file.attribute.FileTime
-import kotlin.io.path.div
-import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeText
 import kotlin.test.expect
 
@@ -19,20 +16,6 @@ class BuildFolderTest {
     @BeforeEach fun createFolder(@TempDir root: Path) {
         state = StateFolder(root)
         state.projects.writeProjectJson(fakeProject)
-        state.projects.writeProjectJson(fakeProject2)
-    }
-
-    @Test fun queueOldestFirstOnce() {
-        expect(null) { builds.takeNext() }
-        builds.build(fakeProject2.id)
-        builds.build(id)
-        builds.build(id) // queued already
-        (builds.folder / "queue" / id.id).setLastModifiedTime(FileTime.fromMillis(0))
-        expect(setOf(id, fakeProject2.id)) { builds.getQueue() }
-        expect(id) { builds.takeNext() }
-        expect(fakeProject2.id) { builds.takeNext() }
-        expect(null) { builds.takeNext() }
-        assertThrows<NoSuchProjectException> { builds.build(ProjectId("foo")) }
     }
 
     @Test fun recordsAndLogs() {
@@ -60,34 +43,8 @@ class BuildFolderTest {
 
     @Test fun deleteAll() {
         builds.write(id, BuildRecord(1, 1000, BuildResult.SUCCESS))
-        builds.build(id)
         builds.deleteAll(id)
         expect(listOf()) { builds.records(id) }
-        expect(setOf()) { builds.getQueue() }
         builds.deleteAll(id) // nothing left
-    }
-
-    @Test fun currentAndShutdown() {
-        expect(setOf()) { builds.getCurrentlyBeingBuilt() }
-        builds.setCurrent(id)
-        expect(setOf(id)) { builds.getCurrentlyBeingBuilt() }
-        expect(false) { builds.isShuttingDown() }
-        builds.initiateShutdown()
-        builds.initiateShutdown()
-        expect(true) { builds.isShuttingDown() }
-        expect(false) { builds.isFullyShutDown() }
-        builds.setCurrent(null)
-        expect(true) { builds.isFullyShutDown() }
-        builds.cancelShutdown()
-        expect(false) { builds.isShuttingDown() }
-    }
-
-    /** The CLI and the web admin, two JVMs, see one queue. */
-    @Test fun twoFoldersShareTheFiles() {
-        val other = StateFolder(state.rootFolder).builds
-        other.build(id)
-        expect(setOf(id)) { builds.getQueue() }
-        builds.initiateShutdown()
-        expect(true) { other.isShuttingDown() }
     }
 }

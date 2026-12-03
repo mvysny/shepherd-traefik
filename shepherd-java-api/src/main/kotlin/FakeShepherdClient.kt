@@ -146,7 +146,9 @@ public class FakeShepherdClient @JvmOverloads constructor(
     }
 
     override fun getConfig(): Config = cfg
-    override fun restartContainers(id: ProjectId) {}
+    override fun restartContainers(id: ProjectId) {
+        descriptors.requireProjectExists(id)
+    }
     override fun getMainDomainDeployURL(id: ProjectId): String = "https://${id.id}.${cfg.hostDNS}"
 
     override fun close() {}

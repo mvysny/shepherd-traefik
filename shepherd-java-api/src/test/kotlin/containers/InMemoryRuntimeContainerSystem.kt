@@ -48,7 +48,11 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
     /** Each project's last slug [importSlug] took, read whole. */
     val slugs: MutableMap<ProjectId, ByteArray> = mutableMapOf()
 
+    /** Runs as [importSlug] begins: a test's way into a build's last step. */
+    var beforeImport: (ProjectId) -> Unit = {}
+
     override fun importSlug(id: ProjectId, slug: InputStream) {
+        beforeImport(id)
         check(id in projects) { "$id doesn't exist" }
         slugs[id] = slug.readBytes()
     }

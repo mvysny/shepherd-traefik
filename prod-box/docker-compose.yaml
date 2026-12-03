@@ -107,9 +107,9 @@ services:
     pull_policy: never
     container_name: int_shepherd
     volumes:
-      # config.json, read-only: the operator edits it, the admin only reads it. The folder rather than
-      # the file: a file mount binds the inode, and an edit that saves by rename would go unseen
-      # (R_bind_mount).
+      # config.json, the API token and the Gmail token, read-only: the operator edits config.json, the
+      # admin only reads it. The folder rather than the file: a file mount binds the inode, and an edit
+      # that saves by rename would go unseen (R_bind_mount).
       - /etc/shepherd:/etc/shepherd:ro
       # The admin's state: the descriptors and the user registry (D_admin_state), at the host's path.
       - /var/opt/shepherd/admin:/var/opt/shepherd/admin
@@ -123,8 +123,10 @@ services:
     labels:
       # No TLS label: the https entrypoint's defaults serve the wildcard (D_wildcard_cert).
       - "traefik.http.routers.admin_shepherd.entrypoints=https"
-      # The domain is .env's, which `install` writes from config.json.
-      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN}`)"
+      # The domain is .env's, which `install` writes from config.json. /api, the admin's control API,
+      # stays on admin.int, where shepherd-cli on the host calls it: its token is root over every app,
+      # and a leaked one shouldn't be open to the whole internet.
+      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN}`) && !PathPrefix(`/api`)"
       # The bare domain hosts nothing: over https and plain http alike, it redirects to the guide that
       # GitHub Pages publishes from docs/. The routers sit on the admin's container only because a
       # router needs one; no request reaches the admin. The admin refuses the bare domain as a

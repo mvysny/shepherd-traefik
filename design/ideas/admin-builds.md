@@ -256,17 +256,20 @@ Decided (the owner, 2026-12-03):
 - **`shepherd-java-api` stays a module of its own**, `BuildWorker` in it: once the CLI no longer
   links it, the split costs nothing, and the worker is backend code whichever process runs it.
 
-Still open:
+Decided (the owner, 2026-12-03, before it was built):
 
-- `Q_api_auth` — How the API authenticates. A token in `/etc/shepherd`, which `install` writes,
-  root's on the box and the operator's elsewhere; or the web admin's own users over Basic auth,
-  which Google sign-in users can't use since they have no password. Per-user tokens would open the
-  API to every Vaadiner, a feature nobody asked for.
-- `Q_api_reach` — Box-local first, on `admin.int` behind the host's CLI, or remote over https at
-  `admin.<hostDNS>/api/` from the start. Remote is what makes the box scriptable from the dev box
-  without SSH; it also puts a root-equivalent credential on the internet beside the admin's login.
-- `Q_api_framework` — Plain servlets beside Vaadin, or Javalin back, now for a real API rather than
-  Jenkins' two calls.
+- `Q_api_reach` — **Box-local**: the API answers on `admin.int` alone, and Traefik's admin router
+  leaves `/api` out (`Host(…) && !PathPrefix(/api)`), as it left `/jenkins` out. The host's
+  `shepherd-cli` calls `int_shepherd`'s address there, as the doctor already did; the dev box goes on
+  with `ssh BOX shepherd-cli …`. Remote over https stays one label away, and wasn't taken because it
+  would put a root-equivalent token on the internet for the one person who has SSH anyway.
+- `Q_api_auth` — **A token file**, `/etc/shepherd/api-token`: random, root's, written by `install`
+  when missing, read by the admin at every request (so a new one needs no restart), sent as
+  `Authorization: Bearer`. Not the web admin's users over Basic auth: Google users have no password,
+  and password `USER`s would need `canEdit` in every route.
+- `Q_api_framework` — **Javalin back** (the owner chose it over the agent's plain servlet), as
+  `ApiServlet` beside Vaadin's, the way `JenkinsServlet` was: its Jetty and Jackson excluded, JSON
+  by kotlinx.serialization.
 
 ## Where the work stands, 2026-12-03
 
@@ -294,12 +297,52 @@ in its descriptor. To move into `testing.md` as a scenario when this graduates.
 - **Not run**: a private repo with its deploy key, a Vaadin app, the deadline and an out-of-memory
   build on the box, a reboot, `uninstall`, build-failure mail (the testbed gets no Gmail token).
 
-**Next, in a fresh session**: the REST control API of the follow-up above, on the same branch.
-Answer `Q_api_auth`, `Q_api_reach` and `Q_api_framework` first; then the API over `ShepherdClient`,
-the builds' queue, current build and shutdown back into `BuildWorker`'s memory (`BuildFolder`
-keeping records and logs), `prod-box/shepherd-cli` as Bash over `curl` and `jq`, the
-`shepherd-cli` module and the image's second distribution gone, and the doctor asking the API. Then
-a testbed run like the one above, then `Q_admin_on_host`, and only then the docs.
+**The control API is built**, on the same branch, uncommitted at the time of writing:
+
+- **`ApiServlet`**, Javalin under `/api/*` in `shepherd-web`, its doc comment listing the routes:
+  the CLI's verbs over `ShepherdClient`, plus `POST …/build`, which the CLI gained as `build -p ID`
+  so a test needn't wait for the poll. Refusals are plain text: 400, 401, 404, and 409 for what the
+  box's state forbids (a lost key, mail off).
+- **`BuildWorker` is the box's `BuilderClient`**: the queue, the build under way and the shutdown
+  are its memory, taken and set under one lock so that a shutdown never misses a build starting.
+  `BuildFolder` keeps records and logs alone. `DockerShepherdClient` takes the worker;
+  `LocalFS.createClient()` makes both, and the web admin starts the worker.
+- **`prod-box/shepherd-cli` is Bash over curl and jq**, the same verbs and flags, 237 lines with its
+  header (164 without). `-f FILE` reads the host's file now, `-f -` stdin. The token reaches curl
+  through a pipe and a descriptor through curl's stdin, so neither shows in `ps`. `ShepherdCliTest`
+  runs the script itself against `ApiServlet` in a Jetty of its own.
+- **Gone**: the `shepherd-cli` Gradle module (597 lines with its test) and the image's second
+  distribution. **Changed**: `install` writes the token; the doctor asks `/api/stats` whether builds
+  are shut down; the compose rule leaves `/api` out; `uninstall`'s header names the token.
+- **Size**: +1085 −830 against `90fa076`, of which new tests +385; `ApiServlet` 227 lines with its
+  docs and route table. `./gradlew build` passes, 225 tests.
+
+**The testbed run of the API, on the VM reset to `fresh`**: `testbed/testbed install`, the doctor
+passing through the API.
+
+- **`/api` stays on admin.int**: through Traefik, with the token, Traefik's own 404; on admin.int
+  without it, 401; from a container on `hello.shepherd`, no connection at all.
+- **`create -f /root/hello.json`**, a host file, in a script fed to `ssh … 'bash -s'`, which ran to its
+  end: build #1, 62 s cold; the app answered with its runtime variable, the build-time secret out of
+  the log. `show > file`, edited, `update -f file` restarted the app with the new variable, no build.
+- **A restart mid-build**: a commit, `build -p hello`, `docker restart int_shepherd` 10 s in: #2
+  `ABORTED`, and the new admin's first poll built the moved commit as #3, 34 s.
+- **Shutdown** with a build running and another queued: it waited 39 s for the running one, said the
+  queued one wasn't started, the doctor named the shutdown, and a restart cleared it and the queue.
+- **`ssh … 'sudo shepherd-cli create -f -' < hello2.json`** from the dev box registered a second
+  project. Refusals: `deploy-key` of a public project 400, `test-mail` 409 (no Gmail token), an
+  unknown project 404, `delete` without `-y` exit 2.
+- **Deleting a project mid-build**, 8 s and 20 s in, killed `int_build` and left no records,
+  container, network, volume or image. The first try found a race: the request and the worker both
+  deleted the build folder, the walk failed, the delete answered 500 and stranded the network and
+  the cache volume. Fixed: `BuildFolder.deleteAll` is synchronized, and runs last in `deleteProject`.
+- **Known gap, older than the API**: a project deleted during its clone isn't stopped, since no
+  `int_build` exists yet to kill; the build then runs on, recreates `cache-<id>` and commits
+  `shepherd/<id>` before its deploy fails. A rare window; not fixed.
+
+**Next**: commit, then `Q_admin_on_host`, and only then the docs (`D_java_admin`: the CLI as the
+API's client; `docs/operate/shepherd-cli.md`, which still says the CLI sees the container's files;
+`AGENTS.md`'s module map and invariants).
 
 ## Where this graduates to
 

@@ -1,1 +1,1 @@
-include("shepherd-cli", "shepherd-java-api", "shepherd-web")
+include("shepherd-java-api", "shepherd-web")

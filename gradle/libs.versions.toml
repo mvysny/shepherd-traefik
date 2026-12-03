@@ -19,6 +19,7 @@ karibu-dsl = "com.github.mvysny.karibudsl:karibu-dsl-v23:2.6.0"
 karibu-testing = "com.github.mvysny.kaributesting:karibu-testing-v24:2.7.3"
 google-api-client = "com.google.api-client:google-api-client:2.9.2"
 testcontainers = "org.testcontainers:testcontainers:2.0.5"
+javalin = "io.javalin:javalin:7.3.0"
 
 [plugins]
 vaadin = { id = "com.vaadin", version.ref = "vaadin" }

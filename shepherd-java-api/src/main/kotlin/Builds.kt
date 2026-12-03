@@ -1,9 +1,7 @@
 package com.github.mvysny.shepherd.api
 
 import kotlinx.serialization.Serializable
-import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
-import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
@@ -31,25 +29,18 @@ public data class BuildRecord(
 }
 
 /**
- * Every project's builds and the box's build queue, as files: the web admin's [BuildWorker] and
- * `shepherd-cli`, two JVMs, share them.
+ * Every project's builds, the history [BuildWorker] keeps; the queue and the build under way are the
+ * worker's, in memory.
  *
  * ```
  * builds/
  *     <id>/<n>.json    a build, a BuildRecord; each project keeps its last KEEP
  *     <id>/<n>.log     its log
- *     queue/<id>       a build asked for; the oldest is built next
- *     current          the id being built now
- *     shutdown         present: no further build starts
  * ```
  */
-public class BuildFolder(public val folder: Path, private val projects: ProjectFolder) : BuilderClient {
-    private val queue = folder / "queue"
-    private val current = folder / "current"
-    private val shutdown = folder / "shutdown"
-
+public class BuildFolder(public val folder: Path, private val projects: ProjectFolder) {
     init {
-        Files.createDirectories(queue)
+        Files.createDirectories(folder)
     }
 
     private fun dir(id: ProjectId): Path = folder / id.id
@@ -79,67 +70,32 @@ public class BuildFolder(public val folder: Path, private val projects: ProjectF
         }
     }
 
-    /** Deletes [id]'s builds and any build of it asked for. */
+    /**
+     * Deletes [id]'s builds. One call at a time: a project deleted while it builds is deleted from
+     * two threads, the request's and [BuildWorker]'s, and a walk fails on a file the other one took.
+     */
     @OptIn(ExperimentalPathApi::class)
+    @Synchronized
     public fun deleteAll(id: ProjectId) {
-        (queue / id.id).deleteIfExists()
         dir(id).deleteRecursively()
     }
 
     /**
-     * Queues a build of [id]; a build already queued stays one.
+     * @throws NoSuchProjectException if the project doesn't exist.
+     * @throws java.nio.file.NoSuchFileException if it kept no build [number].
+     */
+    public fun getBuildLog(id: ProjectId, number: Int): String {
+        projects.requireProjectExists(id)
+        return logFile(id, number).readText()
+    }
+
+    /**
+     * [id]'s kept builds, oldest first.
      * @throws NoSuchProjectException if the project doesn't exist.
      */
-    override fun build(id: ProjectId) {
-        projects.requireProjectExists(id)
-        try {
-            (queue / id.id).createFile()
-        } catch (_: FileAlreadyExistsException) {
-            // queued already
-        }
-    }
-
-    /** Takes the oldest queued build off the queue; null when none is queued. */
-    public fun takeNext(): ProjectId? = queue.listDirectoryEntries()
-        .sortedBy { it.getLastModifiedTime() }
-        .firstOrNull { it.deleteIfExists() }
-        ?.let { ProjectId(it.name) }
-
-    override fun getBuildLog(id: ProjectId, buildNumber: Int): String {
-        projects.requireProjectExists(id)
-        return logFile(id, buildNumber).readText()
-    }
-
-    override fun getLastBuilds(id: ProjectId): List<Build> {
+    public fun getLastBuilds(id: ProjectId): List<Build> {
         projects.requireProjectExists(id)
         return records(id).map { it.toBuild() }
-    }
-
-    override fun getCurrentlyBeingBuilt(): Set<ProjectId> = try {
-        setOf(ProjectId(current.readText().trim()))
-    } catch (_: NoSuchFileException) {
-        setOf()
-    }
-
-    public fun setCurrent(id: ProjectId?) {
-        if (id == null) current.deleteIfExists() else current.writeText(id.id)
-    }
-
-    override fun getQueue(): Set<ProjectId> = queue.listDirectoryEntries().map { ProjectId(it.name) }.toSet()
-
-    override fun isShuttingDown(): Boolean = shutdown.exists()
-
-    override fun initiateShutdown() {
-        try {
-            shutdown.createFile()
-        } catch (_: FileAlreadyExistsException) {
-            // shutting down already
-        }
-    }
-
-    /** Lets builds start again: the web admin's start calls it, so a shutdown lasts until a restart. */
-    public fun cancelShutdown() {
-        shutdown.deleteIfExists()
     }
 
     public companion object {

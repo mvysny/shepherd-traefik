@@ -15,6 +15,15 @@ dependencies {
         implementation(libs.vaadin.dev)
     }
     implementation(libs.vaadin.boot)
+    // The control API, ApiServlet. Javalin brings its own Jetty: stripped, so Vaadin Boot's is the only one;
+    // and Jackson, since the API speaks kotlinx.serialization.
+    implementation(libs.javalin) {
+        exclude(group = "org.eclipse.jetty")
+        exclude(group = "org.eclipse.jetty.ee10")
+        exclude(group = "org.eclipse.jetty.ee10.websocket")
+        exclude(group = "org.eclipse.jetty.websocket")
+        exclude(group = "com.fasterxml.jackson.core")
+    }
     implementation(libs.karibu.dsl)
     implementation(libs.vaadin.simplesecurity)
     implementation(libs.google.api.client)

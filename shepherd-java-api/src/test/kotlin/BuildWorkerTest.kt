@@ -84,7 +84,7 @@ class BuildWorkerTest {
     }
 
     @Test fun buildDeployFailFix() {
-        worker.build(id)
+        worker.runBuild(id)
         val first = builds.records(id).single()
         expect(BuildResult.SUCCESS) { first.result }
         expect(git("rev-parse", "HEAD")) { first.sha }
@@ -96,65 +96,75 @@ class BuildWorkerTest {
         expect(true, log) { log.contains("fake build of hello") }
         expect(false, log) { log.contains("canary-5d1e") }
         expect(listOf()) { mails }
-        expect(setOf()) { builds.getCurrentlyBeingBuilt() }
+        expect(setOf()) { worker.getCurrentlyBeingBuilt() }
 
         commit("fail", "")
-        worker.build(id)
+        worker.runBuild(id)
         expect(BuildResult.FAILURE) { builds.records(id).last().result }
         expect(true) { builds.getBuildLog(id, 2).contains("failing as asked") }
         expect("[v-herd.app] ${id.id}: build #2 failed") { mails.single().subject }
         expect(setOf("mavi@vaadin.com")) { mails.single().to }
 
         commit("fail", null)
-        worker.build(id)
-        worker.build(id)
+        worker.runBuild(id)
+        worker.runBuild(id)
         expect(listOf(BuildResult.FAILURE, BuildResult.SUCCESS, BuildResult.SUCCESS)) { builds.records(id).map { it.result } }
         expect(listOf("[v-herd.app] ${id.id}: build #2 failed", "[v-herd.app] ${id.id}: build #3 is fixed")) { mails.map { it.subject } }
     }
 
     @Test fun pollQueuesWhatMoved() {
         worker.poll()
-        expect(setOf(id)) { builds.getQueue() }  // never built
-        expect(id) { builds.takeNext() }
-        worker.build(id)
+        expect(setOf(id)) { worker.getQueue() }  // never built
+        expect(id) { worker.takeNext() }
+        worker.runBuild(id)
         worker.poll()
-        expect(setOf()) { builds.getQueue() }
+        expect(setOf()) { worker.getQueue() }
         commit("name", "moved")
         worker.poll()
-        expect(setOf(id)) { builds.getQueue() }
+        expect(setOf(id)) { worker.getQueue() }
+    }
+
+    /** As [DockerShepherdClient.deleteProject] does it: the descriptor, then the build, then its folder. */
+    @Test fun deletedWhileItBuilt() {
+        containers.beforeImport = {
+            fs.stateFolder.projects.deleteIfExists(id)
+            builds.deleteAll(id)
+            throw java.io.IOException("killed")
+        }
+        worker.runBuild(id)
+        expect(false) { (builds.folder / id.id).exists() }
+        expect(listOf()) { mails }
+        expect(setOf()) { worker.getCurrentlyBeingBuilt() }
     }
 
     @Test fun aFailedBuildIsNotRetriedUntilTheBranchMoves() {
         commit("fail", "")
-        worker.build(id)
+        worker.runBuild(id)
         worker.poll()
-        expect(setOf()) { builds.getQueue() }
+        expect(setOf()) { worker.getQueue() }
     }
 
     @Test fun noBuildFile() {
         commit("pom.xml", null)
-        worker.build(id)
+        worker.runBuild(id)
         expect(BuildResult.FAILURE) { builds.records(id).single().result }
         val log = builds.getBuildLog(id, 1)
         expect(true, log) { log.contains("no pom.xml, build.gradle or build.gradle.kts") }
     }
 
-    @Test fun recoverClearsWhatARestartLeft() {
+    @Test fun recoverAbortsTheBuildARestartCutOff() {
         builds.write(id, BuildRecord(1, 1000, BuildResult.BUILDING))
-        builds.setCurrent(id)
-        builds.initiateShutdown()
         worker.recover()
         expect(BuildResult.ABORTED) { builds.records(id).single().result }
-        expect(setOf()) { builds.getCurrentlyBeingBuilt() }
-        expect(false) { builds.isShuttingDown() }
         worker.poll()
-        expect(setOf(id)) { builds.getQueue() }  // built again
+        expect(setOf(id)) { worker.getQueue() }  // built again
     }
 
     @Test fun buildOfNoProjectRecordsNothing() {
         fs.stateFolder.projects.deleteIfExists(id)
-        assertThrows<NoSuchProjectException> { worker.build(id) }
+        assertThrows<NoSuchProjectException> { worker.runBuild(id) }
         expect(false) { (builds.folder / id.id).exists() }
+        expect(setOf()) { worker.getCurrentlyBeingBuilt() }
     }
 
     /**

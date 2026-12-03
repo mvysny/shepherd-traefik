@@ -4,12 +4,13 @@ import com.github.mvysny.shepherd.api.containers.RuntimeContainerSystem
 import org.slf4j.LoggerFactory
 
 /**
- * The [ShepherdClient] of the box: [containerSystem] runs the apps, and the builds are files in
- * [StateFolder.builds], which the web admin's [BuildWorker] builds.
+ * The [ShepherdClient] of the box: [containerSystem] runs the apps, and [builder] builds them, once
+ * started ([LocalFS.createClient]).
  */
 public class DockerShepherdClient(
     private val fs: LocalFS,
-    private val containerSystem: RuntimeContainerSystem
+    private val containerSystem: RuntimeContainerSystem,
+    override val builder: BuildWorker,
 ) : ShepherdClient {
     private val descriptors get() = fs.stateFolder.projects
     private val deployKeys get() = fs.stateFolder.deployKeys
@@ -40,8 +41,6 @@ public class DockerShepherdClient(
 
     override fun getMainDomainDeployURL(id: ProjectId): String = containerSystem.getMainDomainDeployURL(id)
 
-    override val builder: BuilderClient get() = builds
-
     override fun createProject(project: Project, deployKey: DeployKey?) {
         // check prerequisites
         require(!project.id.isReserved) { "${project.id} is reserved" }
@@ -59,7 +58,7 @@ public class DockerShepherdClient(
         containerSystem.createProject(project)
 
         // 3. Build it
-        builds.build(project.id)
+        builder.build(project.id)
     }
 
     override fun getDeployKey(id: ProjectId): String? {
@@ -77,13 +76,11 @@ public class DockerShepherdClient(
     override fun deleteProject(id: ProjectId) {
         // First, so a build under way finds its project gone and records nothing.
         descriptors.deleteIfExists(id)
-        if (id in builds.getCurrentlyBeingBuilt()) {
-            exec("docker", "rm", "-f", BuildWorker.CONTAINER)
-        }
-        builds.deleteAll(id)
+        builder.cancel(id)
         containerSystem.deleteBuildCache(id)
         containerSystem.deleteProject(id)
         deployKeys.deleteIfExists(id)
+        builds.deleteAll(id)
     }
 
     override fun getRunLogs(id: ProjectId): String {
@@ -120,10 +117,10 @@ public class DockerShepherdClient(
         val isMainContainerRunning = containerSystem.isProjectRunning(project.id)
         if (!isMainContainerRunning) {
             log.info("${project.id.id}: isn't running yet, there is probably no build which completed successfully yet")
-            builds.build(project.id)
+            builder.build(project.id)
         } else if (needsProjectRebuild(project, oldProject)) {
             log.info("${project.id.id}: needs full rebuild")
-            builds.build(project.id)
+            builder.build(project.id)
         } else if (needsRestart) {
             log.info("${project.id.id}: restarting the container with the new runtime settings")
             containerSystem.restartProject(project)

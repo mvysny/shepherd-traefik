@@ -3,7 +3,7 @@
 # ===========
 # Installs this working tree onto a Shepherd box from the dev box, the admin included, in one command.
 # It pushes prod-box/ to the box as /opt/shepherd, file for file, and runs it there, then builds the
-# admin (shepherd-web and shepherd-cli) here in production mode, ships it, and has the box build the
+# admin (shepherd-web) here in production mode, ships it, and has the box build the
 # image shepherd-admin on a freshly pulled JRE and recreate int_shepherd (D_java_admin in
 # design/decisions.md). The same command installs a fresh box, updates a live one and redeploys the
 # admin.
@@ -102,7 +102,7 @@ fi
 version="$(git -C "$REPO" describe --always --dirty)"
 log "building the admin $version in production mode"
 (cd "$REPO" && ./gradlew -Pvaadin.productionMode "-PshepherdVersion=$version" \
-  clean :shepherd-web:installDist :shepherd-cli:installDist)
+  clean :shepherd-web:installDist)
 # vaadin-dev is left out only in production mode (shepherd-web/build.gradle.kts): its absence is the proof.
 if compgen -G "$REPO/shepherd-web/build/install/shepherd-web/lib/vaadin-dev-*.jar" >/dev/null; then
   die "shepherd-web was built in development mode: vaadin-dev is in its lib/"
@@ -151,9 +151,9 @@ log "pushing prod-box/ and the admin to the box"
 {
   git -C "$REPO" ls-files -z -- prod-box
   git -C "$REPO" ls-files -z --others --exclude-standard -- prod-box
-  printf '%s\0' Dockerfile shepherd-web/build/install/shepherd-web shepherd-cli/build/install/shepherd-cli
+  printf '%s\0' Dockerfile shepherd-web/build/install/shepherd-web
 } | tar -C "$REPO" --null -T - "${secrets[@]}" -czf - --owner=0 --group=0 --numeric-owner \
       --transform 's,^Dockerfile$,admin-image/Dockerfile,' \
-      --transform 's,^shepherd-\(web\|cli\)/build/install/,admin-image/,' |
+      --transform 's,^shepherd-web/build/install/,admin-image/,' |
   "$@" "sudo sh -c '$remote'"
 log "installed, with the admin $version"

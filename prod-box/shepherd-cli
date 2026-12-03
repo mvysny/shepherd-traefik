@@ -1,40 +1,237 @@
 #!/bin/bash
-# shepherd-cli — the admin's CLI, run from the host: hands every argument to the shepherd-cli inside
-# the int_shepherd container and exits with its status. `install` links it as
-# /usr/local/bin/shepherd-cli.
+# shepherd-cli
+# ============
+# The admin's command line, as root on the box: each verb is a request or two to the web admin's control
+# API, /api/ on int_shepherd:8080 over admin.int, with the token in /etc/shepherd/api-token
+# (shepherd-web's ApiServlet lists the routes). `install` links it as /usr/local/bin/shepherd-cli.
 #
-#   shepherd-cli stats
-#   shepherd-cli show -p PROJECT_ID > /root/PROJECT_ID.json
-#   shepherd-cli update -f - < /root/PROJECT_ID.json
+# USAGE
+# -----
+#   shepherd-cli list                         every project: its sources, URLs and last build
+#   shepherd-cli show -p ID                   its descriptor, as JSON
+#   shepherd-cli create -f FILE               registers a project; a private one's deploy key comes last
+#   shepherd-cli update -f FILE               replaces a descriptor, rebuilding or restarting as needed
+#   shepherd-cli delete -p ID -y              deletes a project: its app, builds and build cache
+#   shepherd-cli logs -p ID                   its app's run log
+#   shepherd-cli metrics -p ID                its app's memory and CPU
+#   shepherd-cli restart -p ID                restarts its containers
+#   shepherd-cli build -p ID                  queues a build of it
+#   shepherd-cli builds -p ID                 its kept builds
+#   shepherd-cli buildlog -p ID [-n NUMBER]   a build's log, the last one's by default
+#   shepherd-cli deploy-key -p ID [--new]     a private project's deploy key, replaced first with --new
+#   shepherd-cli stats                        the box: the memory quota, memory, disk and builds
+#   shepherd-cli shutdown                     lets no further build start; returns once none runs
+#   shepherd-cli test-mail [--to ADDRESS]     mails the admin, or ADDRESS, through the box's mail
+#
+# FILE `-` is stdin, which a descriptor from the dev box takes:
+#
 #   ssh root@BOX shepherd-cli create -f - < PROJECT_ID.json
 #
-# A file the CLI reads, as `create -f` and `update -f` do, goes in on stdin as `-f -`: the CLI runs in
-# the container, which sees none of the host's files.
+# Exits 0 when done; 1 when the admin refuses, its reason on stderr, or can't be reached; 2 on a bad
+# command line.
+#
+# ENVIRONMENT
+# -----------
+#   SHEPHERD_API     the API's base URL. Unset: http://<int_shepherd's address on admin.int>:8080/api.
+#                    The web admin run on the dev box with the argument `dummy` answers at
+#                    http://localhost:8080/api.
+#   SHEPHERD_API_TOKEN_FILE
+#                    the file holding the API's token. Unset: /etc/shepherd/api-token, which `install`
+#                    writes. The dev box's dummy admin takes `dev-token`.
 #
 # PREREQUISITES
-#   - A running int_shepherd, the admin's container from docker-compose.yaml.
-#   - The docker CLI with the daemon's socket: root on the box.
+# -------------
+# - Root on the box, who reads the token and runs `docker inspect`; curl, which Ubuntu ships, and jq, which
+#   `install` installs.
+# - int_shepherd up and answering; when it isn't, shepherd-doctor says why.
 #
-# WHY STDIN AND THE TTY DEPEND ON THE CALL
-#   At a terminal it allocates a TTY, so Ctrl+C reaches the CLI: without one, Ctrl+C kills only this
-#   docker client, and a `shutdown` waiting on a running build would keep running in the container.
-#   Otherwise it allocates none, since a TTY merges the CLI's stderr into its stdout and ends each line
-#   in CRLF, which would spoil `show > file`. Away from a terminal it hands the CLI stdin only when an
-#   argument is `-`, a descriptor on stdin: handed always, it swallowed the rest of a script fed to
-#   `ssh BOX 'bash -s'`, every line after the first shepherd-cli call (design/testing.md → shutdown).
+# WHY THIS IS NEEDED
+# ------------------
+# The web admin runs the box's builds, so the queue, the build under way and a shutdown live in its
+# memory alone: the CLI asks the admin rather than reading its files, and the admin is the one writer
+# of its state. A script over curl starts no JVM per call and reads the host's files, the descriptor
+# in FILE included. The API answers on admin.int alone, since Traefik routes no /api, so only the host
+# reaches it. The token reaches curl through a pipe and a descriptor through curl's stdin, so neither
+# shows in `ps`, a descriptor's env vars being secrets.
 set -euo pipefail
 
-reads_stdin=false
-for arg in "$@"; do
-  if [[ $arg == - || $arg == --file=- ]]; then
-    reads_stdin=true
-  fi
-done
+usage() { sed -n 's/^#   \(shepherd-cli \)/\1/p' "${BASH_SOURCE[0]}"; }
+die() { printf 'shepherd-cli: %s\n' "$*" >&2; exit 2; }
+fail() { printf 'shepherd-cli: %s\n' "$*" >&2; exit 1; }
 
-opts=()
-if [[ -t 0 && -t 1 ]]; then
-  opts=(-i -t)
-elif [[ $reads_stdin == true ]]; then
-  opts=(-i)
+verb='' project='' file='' number='' yes=false new=false to=''
+while (( $# > 0 )); do
+  case $1 in
+    -p|--project) (( $# > 1 )) || die "$1 takes a project id"; project=$2; shift 2 ;;
+    -f|--file) (( $# > 1 )) || die "$1 takes a file, or - for stdin"; file=$2; shift 2 ;;
+    -n|--buildNumber) (( $# > 1 )) || die "$1 takes a build number"; number=$2; shift 2 ;;
+    --to) (( $# > 1 )) || die "$1 takes an address"; to=$2; shift 2 ;;
+    -y|--yes) yes=true; shift ;;
+    --new) new=true; shift ;;
+    -h|--help|help) usage; exit 0 ;;
+    -*) die "no option $1: shepherd-cli -h lists them" ;;
+    *) [[ -z $verb ]] || die "one verb at a time, not $verb and $1"; verb=$1; shift ;;
+  esac
+done
+[[ -n $verb ]] || { usage >&2; exit 2; }
+
+readonly token_file=${SHEPHERD_API_TOKEN_FILE:-/etc/shepherd/api-token}
+[[ -r $token_file ]] || fail "can't read $token_file, the API's token: run as root on the box, where install writes it"
+token=$(<"$token_file")
+readonly token
+
+api=${SHEPHERD_API:-}
+if [[ -z $api ]]; then
+  ip=$(docker inspect -f '{{with index .NetworkSettings.Networks "admin.int"}}{{.IPAddress}}{{end}}' int_shepherd \
+    2>/dev/null || true)
+  [[ -n $ip ]] || fail "int_shepherd is not running on admin.int: shepherd-doctor says why"
+  api="http://$ip:8080/api"
 fi
-exec docker exec "${opts[@]}" int_shepherd /opt/shepherd-cli/bin/shepherd-cli "$@"
+readonly api
+
+# The admin's answer to METHOD PATH, with curl's further ARGs, on stdout as it came. A refusal exits 1
+# with the status and the admin's reason.
+call() {  # METHOD PATH [CURL_ARG...]
+  local method=$1 path=$2 answer status
+  shift 2
+  answer=$(curl -sS -w '\n%{http_code}' -X "$method" -H @<(printf 'Authorization: Bearer %s\n' "$token") \
+    "$@" "$api$path") || fail "the admin does not answer at $api"
+  status=${answer##*$'\n'}
+  answer=${answer%$'\n'*}
+  (( status < 300 )) || fail "$status ${answer%$'\n'}"
+  printf '%s' "$answer"
+}
+
+# $1 as one URL path segment or query value; the admin validates it.
+enc() { jq -rn --arg s "$1" '$s | @uri'; }
+
+# Sets p to the project of -p, as a path segment. Called as a command of its own, never inside $(…),
+# so that its die ends the script.
+need_project() {
+  [[ -n $project ]] || die "$verb needs -p PROJECT_ID"
+  p=$(enc "$project")
+}
+
+# The descriptor in -f's file, or on stdin for `-f -`.
+descriptor() {
+  [[ -n $file ]] || die "$verb needs -f FILE, or -f - for stdin"
+  if [[ $file == - ]]; then cat; else cat -- "$file"; fi
+}
+
+# Prints a private project's deploy key, the line alone last, for a script to `tail -1`; METHOD POST
+# replaces it first.
+deploy_key() {  # PROJECT_ID METHOD
+  call "$2" "/projects/$(enc "$1")/deploy-key" | jq -r --arg id "$1" \
+    '"\($id) clones with this deploy key: its repo'"'"'s owner adds it, read-only, at \(.deployKeysPage)", .publicKey'
+}
+
+case $verb in
+  list)
+    call GET /projects | jq -r '
+      if length == 0 then "No projects registered." else .[] |
+        "\(.project.id): \(.project.description) (\(.project.owner.name) <\(.project.owner.email)>)",
+        "   Home Page: \(.homePage)",
+        "   Sources: \(.project.gitRepo.url), branch \(.project.gitRepo.branch)",
+        "   Published at: \(.publishedURLs | join(", "))",
+        "   Last Build: \(.lastBuild | if . == null then "none" else "#\(.number) \(.outcome), started \(.started)" end)",
+        ""
+      end'
+    ;;
+  show)
+    need_project
+    call GET "/projects/$p" | jq .
+    ;;
+  create)
+    body=$(descriptor)
+    call POST /projects -H 'Content-Type: application/json' --data-binary @- <<<"$body" >/dev/null
+    if jq -e '.gitRepo.private == true' <<<"$body" >/dev/null; then
+      deploy_key "$(jq -r .id <<<"$body")" GET
+    fi
+    ;;
+  update)
+    body=$(descriptor)
+    id=$(jq -er .id <<<"$body") || die "the descriptor in $file names no id"
+    call PUT "/projects/$(enc "$id")" -H 'Content-Type: application/json' --data-binary @- <<<"$body" >/dev/null
+    ;;
+  delete)
+    need_project
+    [[ $yes == true ]] || die "pass -y to confirm that you really want to delete $project"
+    call DELETE "/projects/$p" >/dev/null
+    ;;
+  logs)
+    need_project
+    call GET "/projects/$p/logs"
+    ;;
+  metrics)
+    need_project
+    call GET "/projects/$p/metrics" | jq -r --arg id "$project" '"\($id) uses \(.cpu * 100)% of a CPU and \(.memoryMb) MB of memory"'
+    ;;
+  restart)
+    need_project
+    echo "Restarting $project"
+    call POST "/projects/$p/restart" >/dev/null
+    echo "Restarted $project"
+    ;;
+  build)
+    need_project
+    call POST "/projects/$p/build" >/dev/null
+    echo "Queued a build of $project"
+    ;;
+  builds)
+    need_project
+    call GET "/projects/$p/builds" |
+      jq -r '.[] | "Build #\(.number) [\(.outcome)]: started \(.started), took \(.durationMs / 1000 | floor) s"'
+    ;;
+  buildlog)
+    need_project
+    if [[ -z $number ]]; then
+      number=$(call GET "/projects/$p/builds" | jq -r 'last | .number // empty')
+      [[ -n $number ]] || fail "$project has no builds yet"
+    fi
+    call GET "/projects/$p/builds/$(enc "$number")/log"
+    ;;
+  deploy-key)
+    need_project
+    if [[ $new == true ]]; then deploy_key "$project" POST; else deploy_key "$project" GET; fi
+    ;;
+  stats)
+    call GET /stats | jq -r '
+      def usage: "\(.usageMb) MB of \(.limitMb) MB (\(if .limitMb == 0 then 0 else .usageMb * 100 / .limitMb | floor end)%)";
+      def ids: if length == 0 then "none" else join(", ") end;
+      "Registered projects: \(.projectCount)",
+      "Project memory quotas:",
+      "   for the apps: \(.projectMemoryStats.projectRuntimeQuota | usage)",
+      "   for the apps and a build: \(.projectMemoryStats.totalQuota | usage)",
+      "Host memory: \(.hostMemoryStats.memory | usage); swap: \(.hostMemoryStats.swap | usage)",
+      "Disk: \(.diskUsage | usage)",
+      "Builds:",
+      "   Building: \(.building | ids); queued: \(.buildQueue | ids)",
+      "   Every build gets \(.buildResources.memoryMb) MB and \(.buildResources.cpu) CPUs, for \(.buildTimeoutMinutes) minutes",
+      "   Shut down: \(if .shuttingDown then "yes, until the admin restarts" else "no" end)"'
+    ;;
+  shutdown)
+    # Waits on the build under way, never on the queue: a shutdown starts nothing queued, so the queue
+    # may never empty. Ctrl+C stops the wait alone; the shutdown lasts until the admin restarts.
+    echo "Initiating shutdown"
+    call POST /shutdown >/dev/null
+    shown=''
+    while true; do
+      building=$(call GET /stats | jq -r '.building | join(", ")')
+      [[ -n $building ]] || break
+      if [[ $building != "$shown" ]]; then
+        echo "Waiting for the running build: $building"
+        shown=$building
+      fi
+      sleep 1
+    done
+    queued=$(call GET /stats | jq -r '.buildQueue | join(", ")')
+    [[ -z $queued ]] || echo "Still queued, not started under the shutdown: $queued"
+    echo "Shepherd is shut down, it is now safe to reboot the machine"
+    ;;
+  test-mail)
+    call POST "/test-mail${to:+?to=$(enc "$to")}"
+    ;;
+  *)
+    die "no verb $verb: shepherd-cli -h lists them"
+    ;;
+esac

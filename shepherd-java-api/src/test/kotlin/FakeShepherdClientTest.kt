@@ -175,7 +175,7 @@ class FakeShepherdClientTest {
             expect("Fake") { client.description }
             expect(true) { client.features.supportsPrivateRepos }
             expect("https://foo.v-herd.app") { client.getMainDomainDeployURL(ProjectId("foo")) }
-            client.restartContainers(ProjectId("foo"))
+            assertThrows<NoSuchProjectException> { client.restartContainers(ProjectId("foo")) }
         }
     }
 }

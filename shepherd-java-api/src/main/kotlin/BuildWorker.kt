@@ -16,14 +16,16 @@ import kotlin.concurrent.thread
 import kotlin.io.path.*
 
 /**
- * Runs the box's builds, one at a time, on a thread of its own. Every five minutes it asks each
- * project's forge for its branch's head, and queues a build where that isn't the commit of the
- * project's last finished build; it builds what [BuildFolder]'s queue holds, oldest first. The web
- * admin runs exactly one:
+ * Runs the box's builds, one at a time, on a thread of its own, and is the box's [BuilderClient]. Every
+ * five minutes it asks each project's forge for its branch's head, and queues a build where that isn't
+ * the commit of the project's last finished build; it builds its queue oldest first. The queue, the
+ * build under way and a shutdown live in this object alone, so they end with the process; the builds'
+ * records and logs are [BuildFolder]'s. The web admin runs exactly one:
  *
  * ```
- * val worker = LocalFS().createBuildWorker().start()
- * worker.close()   // the build under way dies with it, and is built again at the next start
+ * val client = LocalFS().createClient()
+ * client.builder.start()
+ * client.builder.close()   // the build under way dies with it, and is built again at the next start
  * ```
  *
  * A build clones the branch, runs herokuish's `/build` in a fresh container [container], capped at
@@ -36,12 +38,17 @@ public class BuildWorker(
     private val containers: RuntimeContainerSystem,
     private val mail: MailSender?,
     private val container: String = CONTAINER,
-) : AutoCloseable {
+) : BuilderClient, AutoCloseable {
     private val projects get() = fs.stateFolder.projects
     private val builds get() = fs.stateFolder.builds
     private val knownHosts: Path = builds.folder / "known_hosts"
     @Volatile private var stopped = false
     private val worker = thread(start = false, isDaemon = true, name = "build-worker") { loop() }
+
+    /** The builds asked for, oldest first; also the lock over [current] and [shuttingDown]. */
+    private val queue = LinkedHashSet<ProjectId>()
+    @Volatile private var current: ProjectId? = null
+    @Volatile private var shuttingDown = false
 
     /** Clears what a previous run left ([recover]), then starts the thread. */
     public fun start(): BuildWorker = apply {
@@ -51,12 +58,10 @@ public class BuildWorker(
 
     /**
      * Kills a build the previous run left, which a restart cut off: it is recorded
-     * [BuildResult.ABORTED], so the next poll builds it again. A shutdown ends here too.
+     * [BuildResult.ABORTED], so the next poll builds it again.
      */
     internal fun recover() {
         cmd(listOf("docker", "rm", "-f", container), 1)
-        builds.setCurrent(null)
-        builds.cancelShutdown()
         for (id in projects.getAllProjects()) {
             builds.records(id).filter { it.result == BuildResult.BUILDING }.forEach {
                 builds.write(id, it.copy(result = BuildResult.ABORTED))
@@ -72,8 +77,8 @@ public class BuildWorker(
                     poll()
                     nextPoll = Instant.now() + POLL_INTERVAL
                 }
-                val id = if (builds.isShuttingDown()) null else builds.takeNext()
-                if (id == null) Thread.sleep(2000) else build(id)
+                val id = takeNext()
+                if (id == null) Thread.sleep(2000) else runBuild(id)
             } catch (_: InterruptedException) {
                 return
             } catch (e: Exception) {
@@ -82,15 +87,61 @@ public class BuildWorker(
         }
     }
 
+    /**
+     * Queues a build of [id]; a build already queued stays one.
+     * @throws NoSuchProjectException if the project doesn't exist.
+     */
+    override fun build(id: ProjectId) {
+        projects.requireProjectExists(id)
+        synchronized(queue) { queue.add(id) }
+    }
+
+    /**
+     * Takes the oldest queued build off the queue as the build under way; null when none is queued
+     * or the builds are shut down. One step under the lock, so once [initiateShutdown] returns, no
+     * build starts that [getCurrentlyBeingBuilt] doesn't show.
+     */
+    internal fun takeNext(): ProjectId? = synchronized(queue) {
+        if (shuttingDown) return null
+        queue.firstOrNull()?.also {
+            queue.remove(it)
+            current = it
+        }
+    }
+
+    /**
+     * Forgets [id], whose descriptor is gone: takes it off the queue and kills its build under way,
+     * which then records nothing.
+     */
+    public fun cancel(id: ProjectId) {
+        synchronized(queue) { queue.remove(id) }
+        if (current == id) cmd(listOf("docker", "rm", "-f", container), 1)
+    }
+
+    override fun getQueue(): Set<ProjectId> = synchronized(queue) { queue.toSet() }
+
+    override fun getCurrentlyBeingBuilt(): Set<ProjectId> = setOfNotNull(current)
+
+    override fun isShuttingDown(): Boolean = shuttingDown
+
+    /** Lets no further build start, until the process ends. */
+    override fun initiateShutdown() {
+        synchronized(queue) { shuttingDown = true }
+    }
+
+    override fun getBuildLog(id: ProjectId, buildNumber: Int): String = builds.getBuildLog(id, buildNumber)
+
+    override fun getLastBuilds(id: ProjectId): List<Build> = builds.getLastBuilds(id)
+
     /** Queues a build of every project whose branch moved past its last finished build. */
     internal fun poll() {
         for (id in projects.getAllProjects()) {
-            if (id in builds.getQueue() || id in builds.getCurrentlyBeingBuilt()) continue
+            if (id in getQueue() || id == current) continue
             try {
                 val head = lsRemote(projects.getProjectInfo(id))
                 if (head != builds.records(id).lastOrNull { it.isFinished }?.sha) {
                     log.info("${id.id}: its branch is at $head, building")
-                    builds.build(id)
+                    build(id)
                 }
             } catch (e: Exception) {
                 log.warn("${id.id}: couldn't ask its forge for the branch", e)
@@ -102,13 +153,21 @@ public class BuildWorker(
      * Builds [id] and deploys it, recording the build as it starts and once it's over. Blocks until
      * then.
      */
-    internal fun build(id: ProjectId) {
-        val project = projects.getProjectInfo(id)
+    internal fun runBuild(id: ProjectId) {
+        current = id
+        try {
+            buildAndDeploy(projects.getProjectInfo(id))
+        } finally {
+            current = null
+        }
+    }
+
+    private fun buildAndDeploy(project: Project) {
+        val id = project.id
         val config = fs.loadConfig()
         val previous = builds.records(id).lastOrNull { it.isFinished }
         var record = BuildRecord(builds.nextNumber(id), Instant.now().toEpochMilli(), BuildResult.BUILDING)
         builds.write(id, record)
-        builds.setCurrent(id)
         val logFile = builds.logFile(id, record.number)
         val tmp = createTempDirectory("build-${id.id}")
         try {
@@ -125,11 +184,16 @@ public class BuildWorker(
         } catch (e: InterruptedException) {
             throw e
         } catch (e: Exception) {
+            if (!projects.existsProject(id)) {
+                // Its deletion killed the build and took its log folder: nothing to say, nowhere to say it.
+                log.info("${id.id}: deleted while it built")
+                builds.deleteAll(id)
+                return
+            }
             log.info("${id.id}: build #${record.number} failed", e)
             logFile.say("The build of ${id.id} failed: ${e.message}")
             record = record.copy(result = BuildResult.FAILURE)
         } finally {
-            builds.setCurrent(null)
             @OptIn(ExperimentalPathApi::class)
             tmp.deleteRecursively()
         }
