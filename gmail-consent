@@ -32,11 +32,11 @@
 #
 # WHY THIS IS NEEDED
 # ------------------
-# The admin is to mail a project's owner and admins when its build fails, from mavi@vaadin.com through
-# the Gmail API (design/ideas/build-failure-notifications.md), and Jenkins never holds the token. The
-# admin's Google sign-in cannot hand it one: GoogleSignInButton returns an ID token only, never an
-# authorization code. A Desktop client takes a loopback redirect, so the consent runs from any machine
-# with no redirect URI registered. The one scope means a stolen token sends mail but never reads the
+# The admin mails a project's owner and admins when its build fails, from mavi@vaadin.com through the
+# Gmail API, as the build ends (D_own_builder in design/decisions.md). The admin's Google sign-in
+# cannot hand it a token: GoogleSignInButton returns an ID token only, never an authorization code. A
+# Desktop client takes a loopback redirect, so the consent runs from any machine with no redirect URI
+# registered. The one scope means a stolen token sends mail but never reads the
 # mailbox. The file stays in ~/.config/shepherd beside the Cloudflare token, out of this public repo.
 set -euo pipefail
 

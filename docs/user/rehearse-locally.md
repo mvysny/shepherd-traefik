@@ -25,8 +25,8 @@ docker run --name rehearsal -v "$PWD:/tmp/app:ro" \
 ```
 
 For a Gradle app, use `BUILDPACK_URL=https://github.com/heroku/heroku-buildpack-gradle#v51` instead.
-These are the buildpacks v-herd.app picks today; its own pins are at the top of
-[`shepherd-build`](https://github.com/mvysny/shepherd-traefik/blob/main/prod-box/jenkins/shepherd-build),
+These are the buildpacks v-herd.app picks today; its own pins are in
+[`BuildWorker.kt`](https://github.com/mvysny/shepherd-traefik/blob/main/shepherd-web/src/main/kotlin/backend/BuildWorker.kt),
 and a `BUILDPACK_URL` in your `.env` wins over either.
 
 - `:ro`: your checkout is copied into the build, never written to.

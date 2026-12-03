@@ -2,13 +2,11 @@
 
 Opened 2026-11-19 in the owner's v-herd repo, moved here on 2026-12-01 together with
 `herokuish-builds.md`, its older twin from 2026-09-11. **What is decided has graduated**: the
-platform's shape and how Jenkins stays current (`D_docker_traefik`), buildpack builds under
-herokuish alone, 3 GB each, with their settings in the repo's `.env`, the app on Heroku's run image
-(`D_buildpack`; CNB is
+platform's shape (`D_docker_traefik`), buildpack builds under herokuish alone, 3 GB each, with
+their settings in the repo's `.env`, the app on Heroku's run image (`D_buildpack`; CNB is
 `cnb-builder.md`), the admin and its fixed deployment (`D_java_admin` and the entries after it),
-and Jenkins, built on the box, configured as code and hidden, with its one password in a file
-(`architecture.md` → `int_jenkins`, `D_single_operator`), run with the build step under the job the
-admin writes (`testing.md` → *jenkins*). This note keeps the design still to be built, the trial, and what is open. The box is a new
+the admin on the host, polling and building itself, each build in a hardened container
+(`D_admin_on_host`, `D_own_builder`, `D_build_sandbox`). This note keeps the design still to be built, the trial, and what is open. The box is a new
 Hetzner VM for v-herd.app: x86-64, 16 vCPU, 30 GB RAM, Ubuntu 26.04.1, the testbed's release and architecture (read 2026-12-01). v2's box is deleted
 once its projects have moved; nothing migrates from its install.
 
@@ -30,12 +28,12 @@ once its projects have moved; nothing migrates from its install.
   changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). Rewritten
   2026-12-01 and run on the testbed (`testing.md` → *installer*): no prompts, each step only when
   its result is missing (the owner's rule), `config.json` written once with `hostDNS` from
-  `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then Jenkins' image and password (`testing.md` → *jenkins*); then
-  `.env` for compose's labels, and the admin's image through `install-box`, which pushes and runs it
-  from the dev box (`D_java_admin`); then `adminEmail`, and v-herd.app's `googleSSOClientId` on
+  `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then the admin's user, unit and JRE, its build
+  shipped and started by `install-box`, which pushes and runs `install` from the dev box
+  (`D_admin_on_host`); then `adminEmail`, and v-herd.app's `googleSSOClientId` on
   v-herd.app alone (`D_admin_login`); then TLS, the testbed's certificate or v-herd.app's
   Cloudflare token, which `install-box` carries from the dev box, and `.env` with the ACME email,
-  `adminEmail` (`D_wildcard_cert`); last, `docker compose up -d` of Traefik and Jenkins, the admin
+  `adminEmail` (`D_wildcard_cert`); last, `docker compose up -d` of Traefik, the admin
   being `install-box`'s (`testing.md` → *install-up*), which then runs the doctor (*doctor*).
 
 ## The first cut
@@ -44,13 +42,12 @@ What the owner's nine apps on v2's 5678912.xyz need, and so what v-herd-next mus
 install on the v-herd.app box (the migration strategy of 2026-12-01, in the owner's v-herd repo). They
 use buildpack builds and `https://<id>.<domain>`, nothing else:
 
-- **the installer, with no hand steps**: Jenkins' image built from `plugins.txt`, configured as code
-  and hidden (done), the fixed values written into `config.json` (done), the testbed's self-signed
+- **the installer, with no hand steps**: the fixed values written into `config.json` (done), the testbed's self-signed
   certificate (done), `docker compose up -d` (done);
-- **the admin built on the box**, since no image of it is published any more: `install-box`
-  (`D_java_admin`), done;
-- **the build step**, herokuish on rootless podman inside `int_jenkins`, picking the buildpack:
-  written, and run under Jenkins on the testbed;
+- **the admin shipped from the dev box**, since none of it is published any more: `install-box`
+  (`D_admin_on_host`), done;
+- **the builds**, the admin's own, herokuish in a hardened container per build, picking the
+  buildpack: written, and run on the testbed (`testing.md` → *admin-on-host*, *build-edges*);
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
   (`R_traefik`): written, and run on the testbed (`testing.md` → *build-step-jenkins*);
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`):
@@ -69,8 +66,8 @@ build-failure mail (`build-failure-notifications.md`).
 
 v2's dead weight is gone: with Traefik on the host's network (`D_network_per_project`),
 `shepherd-traefik-connect-networks`, the admin's `networkConnect` and `networkDisconnect` of
-Traefik, and Traefik's `admin.int`, API and published :8080; with the build step, the buildx cache
-folder, its Jenkins mounts and the snapshotter step.
+Traefik, and Traefik's `admin.int`, API and published :8080; with the buildpack builds, the buildx
+cache folder and the snapshotter step; with the admin's own builder, Jenkins (`D_own_builder`).
 
 What carries over from shepherd2-dokku (archived, readable on GitHub): the herokuish research (its
 `R_herokuish`, `R_cache_volume`, ported here where they still hold), the repo contract and its
@@ -83,7 +80,7 @@ ported on 2026-12-03 into `docs/user/prepare-your-repo.md` and `rehearse-locally
 On the testbed VM (4 vCPU, 4 GB), two of the owner's apps: `karibu-helloworld-application`
 (Gradle, Kotlin, Vaadin 25.2.8; its `Procfile`, `system.properties` and `.env` from the 2026-09-11
 rehearsal) and `vaadin-boot-example-maven` (Maven, Vaadin 25.3.0; repo files written for the trial).
-The build step was the sidecar `nx-build`, since become `prod-box/jenkins/shepherd-build`. What the stack did is research:
+The build step was the sidecar `nx-build`, since become the admin's `BuildWorker`. What the stack did is research:
 `R_herokuish`, `R_buildkit_flags`, `R_memory_cap`, `R_vaadin_builds`. What it means here:
 
 - **The design holds.** Each project's cache warms and stays its own, no config var reaches the
@@ -93,7 +90,7 @@ The build step was the sidecar `nx-build`, since become `prod-box/jenkins/shephe
 - **2 GB is too little for a cold Vaadin Gradle build**, and karibu's build runs Vaadin's frontend
   tooling (`R_vaadin_builds`, `R_memory_cap`): a build gets 3 GB (`D_buildpack`).
 - **v2's build caps never applied** (`R_buildkit_flags`), so v2 building karibu said nothing about
-  2 GB. Capping a build takes a cap around its container, as `D_quota`'s on `int_jenkins` is.
+  2 GB. Capping a build takes a cap around its container, as `D_quota`'s is.
 - **A Maven Vaadin Boot app needs a recipe** (`R_vaadin_builds`). What worked, for the migration
   guide: `MAVEN_CUSTOM_GOALS=clean package dependency:copy-dependencies`, `MAVEN_CUSTOM_OPTS=-DskipTests
   -DincludeScope=runtime -DexcludeArtifactIds=vaadin-dev,vaadin-dev-server,vaadin-dev-bundle,flow-devloop-daemon,copilot`,

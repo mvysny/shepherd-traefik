@@ -45,7 +45,7 @@ data class Config(
     companion object {
         /**
          * The longest [buildTimeoutMinutes]: ten minutes under [BuildWorker.BACKSTOP_MINUTES], so the
-         * clone and the deploy still fit.
+         * image's pull and the tars in and out still fit.
          */
         const val MAX_BUILD_TIMEOUT_MINUTES: Int = BuildWorker.BACKSTOP_MINUTES - 10
 

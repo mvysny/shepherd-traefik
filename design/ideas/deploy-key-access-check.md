@@ -14,19 +14,12 @@ build's failure tells, with `build-failure-notifications.md`.
 ## What it takes
 
 - **The key**: the admin holds the private half already, `/var/opt/shepherd/admin/deploy-keys/<id>`
-  (`D_private_repos`), so nothing new goes into `int_shepherd` for it.
-- **`git`**: `shepherd-admin` has `openssh-client` for `ssh-keygen`, but no `git` **[unverified]**:
-  one more distro package, `apt-get install git`.
-- **The host keys**: the check must verify the forge as strictly as Jenkins' clone does, so the
-  admin needs the keys `casc.yaml` pins, as a `known_hosts` file passed with
-  `GIT_SSH_COMMAND="ssh -i <key> -o IdentitiesOnly=yes -o UserKnownHostsFile=<file> -o
-  StrictHostKeyChecking=yes"`. Two copies of the pins would drift; `Q_host_keys_once`.
+  (`D_private_repos`), so nothing new goes into the admin for it.
+- **`git` and the host keys**: the admin polls with both already, `BuildWorker.lsRemote` through
+  the pins `BuildWorker` holds (`D_own_builder`), so the check is that very call.
 
 ## Open
 
-- `Q_where_it_runs`: in the admin, as above; or in Jenkins, which has `git`, the key and the pins
-  already, through a parameterised job or its script console; or no `git` at all, `ssh -T
-  git@github.com` with the key, which GitHub answers naming the repo a deploy key belongs to
-  **[unverified]**, and GitLab with something else **[unverified]**.
-- `Q_host_keys_once`: the pinned host keys in one file both read, `casc.yaml` and the admin's
-  `known_hosts`: `casc.yaml` interpolating a file, or the installer writing both from one.
+- `Q_where_it_runs`: answered by the admin's own builder: in the admin, through
+  `BuildWorker.lsRemote`. Still open: `ssh -T git@github.com` with the key, which GitHub answers
+  naming the repo a deploy key belongs to **[unverified]**, for a sharper message.

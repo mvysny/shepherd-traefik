@@ -2,8 +2,9 @@
 
 Shepherd is a small hosting platform for demos: it polls git repos, builds each one with a buildpack
 and runs it as a container at `https://<id>.v-herd.app`, mostly Vaadin apps by Vaadin employees.
-It is plain Docker, Traefik and Jenkins on one Linux box, glued by a Bash installer and a Vaadin web
-admin where anyone with a vaadin.com Google account registers and runs their own projects.
+It is plain Docker and Traefik on one Linux box, glued by a Bash installer and a Vaadin web admin
+that polls and builds, where anyone with a vaadin.com Google account registers and runs their own
+projects.
 
 > **Being rebuilt from the ground up, since 2026-12-01**, and not yet hosting anyone's projects at
 > v-herd.app. What is still to be built is in [design/ideas/v-herd-next.md](design/ideas/v-herd-next.md).

@@ -8,24 +8,22 @@ more to upgrade than apt reaches.
 
 ## Agreed, 2026-12-01
 
+Rewritten 2026-12-03 for the admin's own builder (`D_own_builder`), which replaced Jenkins and its
+plugins, the upgrade this script was first for.
+
 - **One script, `shepherd-upgrade`** (the name is not settled), **run by the weekly cron** and by
-  the operator at will, so that Jenkins and its plugins stay current with nobody at the keyboard
-  (the owner, 2026-12-01; `D_docker_traefik`):
-  1. Jenkins' quiet-down, then a wait until no build runs.
-  2. `apt full-upgrade`, without prompts; `docker.io` moves with it.
-  3. The admin plane's images: Traefik's pinned tag pulled; `docker compose build --pull` rebuilds
-     Jenkins' image on upstream's `lts-jdk21` with the newest of each plugin in `plugins.txt`
-     (`architecture.md` → `int_jenkins`), and the admin's on a freshly pulled JRE (`D_java_admin`). A failed build
-     stops the script with nothing recreated. Then Jenkins is stopped and `jenkins_home/plugins`
-     emptied, so that its start copies in the image's plugins and only those; a plugin dropped from
-     the list would otherwise stay, never upgraded again (`R_jenkins_image`). Emptying it under a
-     running Jenkins would pull its loaded plugins from under it. Last, `docker compose up -d`, which
-     starts Jenkins and recreates what changed. Traefik on the host's network loses nothing in a
-     recreate (`D_network_per_project`). `shepherd-runtime` rebuilds too, on a freshly pulled
-     `heroku/heroku:24`; the apps move onto it only at their next build (`D_buildpack`), so an OS
-     fix under an app waits for its build like a JDK fix does.
-  4. A reboot if `/var/run/reboot-required` exists (`Q_reboot`); without one, the quiet-down is
-     cancelled.
+  the operator at will, so that the box stays current with nobody at the keyboard (the owner,
+  2026-12-01; `D_docker_traefik`):
+  1. `shepherd-cli shutdown`, which returns once no build runs.
+  2. `apt full-upgrade`, without prompts; `docker.io` moves with it, and so do the admin's JRE, git
+     and ssh (`D_admin_on_host`).
+  3. Traefik's pinned tag pulled, and `shepherd-runtime` rebuilt on a freshly pulled
+     `heroku/heroku:24`; `docker compose up -d` recreates what changed. Traefik on the host's network
+     loses nothing in a recreate (`D_network_per_project`). The apps move onto the new runtime image
+     only at their next build (`D_buildpack`), so an OS fix under an app waits for its build like a
+     JDK fix does.
+  4. A reboot if `/var/run/reboot-required` exists (`Q_reboot`); without one,
+     `systemctl restart shepherd-admin`, which ends the shutdown and puts the admin on the new JRE.
   5. `shepherd-doctor` (`D_doctor`), once the apps have had time to start after a reboot.
 - **Docker handles every restart, and the script does nothing special about it** (the owner): no
   `live-restore`, no stopping the apps first and starting them after. An upgraded daemon stops every
@@ -33,11 +31,12 @@ more to upgrade than apt reaches.
   restore covers patch releases of the daemon only (`R_processes`), which Ubuntu's `docker.io` does
   not keep to within a release **[unverified]**, and a kernel update reboots anyway. Accepted: an
   upgrade bringing both a new daemon and a new kernel restarts every app twice within minutes.
-- **unattended-upgrades stays as Ubuntu ships it, `docker.io` included.** A daemon restart
-  mid-build kills the build before its `docker commit` **[inferred]**, so the app keeps its old
-  image and the build reads failed until the next commit or a *Build* click. The same holds for
-  `needrestart` restarting the daemon. The script's quiet-down spares a build, it doesn't protect
-  an app.
+- **unattended-upgrades stays as Ubuntu ships it, `docker.io` and the JRE included.** A daemon
+  restart mid-build fails the build, whose `docker run` loses its daemon **[inferred]**, so the app
+  keeps its old image and the build reads failed until the next commit or a *Build* click. A
+  `needrestart` restarting the admin, should it, aborts the build under way, and the next poll
+  builds it again (`D_own_builder`). The script's shutdown spares a build, it doesn't protect an
+  app.
 - **The doctor is built**: `prod-box/shepherd-doctor`, read-only, run last by `install-box`
   (`D_doctor`).
 - **Recovery is running `install-box` again**, which converges a live box rather than overwriting
@@ -45,18 +44,15 @@ more to upgrade than apt reaches.
 
 ## What is already known
 
-- **Quiescing is Jenkins' quiet-down**: `shepherd-cli shutdown` and the web admin's *Shutdown*
-  button both call it. `shutdown` returns once no build runs, so the script can wait on it; what
-  is queued stays queued, since quiet-down starts nothing from the queue, and starts once Jenkins'
-  `cancelQuietDown` is called (`testing.md` → *shutdown*).
-- **Leaving quiet-down**: `SimpleJenkinsClient.cancelQuietDown` exists, no CLI verb calls it. After a
-  reboot Jenkins starts without it (`R_jenkins_image`); after an upgrade with no reboot, the script
-  has to cancel it, since the doctor fails a Jenkins quieting down.
-- **A reboot brings everything back**: the apps by `--restart always`, Traefik, Jenkins and the
-  admin by `restart: always` in `docker-compose.yaml`; run on the testbed, every app answering
-  within 34 s and Jenkins polling again (`testing.md` → *reboot*).
+- **Quiescing is the admin's shutdown**: `shepherd-cli shutdown` and the web admin's *Shutdown*
+  button let no further build start; `shutdown` returns once no build runs, so the script can wait
+  on it (`testing.md` → *control-api*). It lives in the admin's memory, so a restart of the admin,
+  or a reboot, ends it, and the doctor fails a box whose builds are shut down.
+- **A reboot brings everything back**: the apps by `--restart always`, Traefik by `restart: always`
+  in `docker-compose.yaml`, the admin by its enabled unit; run on the testbed, the doctor passing
+  with every app answering (`testing.md` → *admin-on-host*).
 - **The apps' JDKs are out of apt's reach.** Each app carries the JDK its buildpack installed at
-  build time (`R_herokuish`), and Jenkins rebuilds only on a new commit, so a JDK fix such as
+  build time (`R_herokuish`), and the poll rebuilds only on a new commit, so a JDK fix such as
   Java4Shell's reaches an app only when its repo moves, or when someone rebuilds it. A "rebuild
   everything" verb is one build at a time across every project: hours.
 
@@ -64,15 +60,13 @@ more to upgrade than apt reaches.
 
 - **`Q_reboot`**: reboot by itself when `/var/run/reboot-required` exists, or report it and leave the
   reboot to the operator? Under the weekly cron there is nobody to leave it to.
-- **`Q_upgrade_report`**: who hears of a cron run whose doctor fails, a plugin update that broke
-  Jenkins among them? Today nobody; mail is `build-failure-notifications.md`'s.
+- **`Q_upgrade_report`**: who hears of a cron run whose doctor fails, an upgrade that broke the
+  admin among them? Today nobody; mail is `build-failure-notifications.md`'s.
 - **`Q_rebuild_all`**: does the script offer to rebuild every app after a JDK fix, or is that a
   separate verb, or nothing?
 
 ## Testbed check, when it lands
 
 A box with two apps and a build running: the script waits for the build, upgrades, recreates
-Traefik and Jenkins, reboots if asked; every app answers again and the doctor passes. Jenkins comes
-back with the plugins `plugins.txt` names and their dependencies, and none other: a plugin dropped
-from the list is gone. A plugin whose newest version needs a newer core than the image's shows
-whether `jenkins-plugin-cli` fails the build or picks an older version (`R_jenkins_image`).
+Traefik, rebuilds the runtime image, restarts the admin or reboots if asked; every app answers again
+and the doctor passes.

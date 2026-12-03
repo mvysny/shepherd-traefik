@@ -15,28 +15,28 @@ question, never by slug: a `D_` slug here is always this repo's.
 
 ---
 
-## D_docker_traefik — Why plain Docker, Traefik and Jenkins on one box, rather than Kubernetes, Dokku or a PaaS product?
+## D_docker_traefik — Why plain Docker and Traefik on one box, rather than Kubernetes, Dokku or a PaaS product?
 
-Shepherd runs on one Linux box with Docker, and every part of it is an off-the-shelf tool glued by a
-little code of ours. **Jenkins**, hidden from the internet, polls each project's repo and runs the
-build step on a change (`D_poll_scm`); the build step runs a buildpack in a rootless podman container
-inside Jenkins' own (`D_buildpack`, `D_rootless_build`). **The admin**, shepherd-java (`D_java_admin`), holds each project's descriptor in
-`/var/opt/shepherd/admin/projects/<id>.json` (`D_admin_state`) and converges Docker onto it: it
-starts each app as a container on a network of its own (`D_network_per_project`), and Docker's
-restart policy keeps it up. **Traefik** routes `https://<id>.v-herd.app` to it through Docker labels, under one wildcard
-certificate it issues itself (`D_wildcard_cert`). There is no scheduler and no registry: a
-container is found again by its name, which is why the naming contract (`AGENTS.md`) is
-load-bearing. Everything runs on one machine by choice; there is no story for a second node.
+Shepherd runs on one Linux box with Docker, and every part of it but the admin is an off-the-shelf
+tool. **The admin**, our own Vaadin web admin, a systemd unit on the host (`D_java_admin`,
+`D_admin_on_host`), holds each project's descriptor in `/var/opt/shepherd/admin/projects/<id>.json`
+(`D_admin_state`) and converges Docker onto it: it polls each project's repo and builds a change
+itself, one build at a time, by a buildpack in a container of its own (`D_poll_scm`,
+`D_own_builder`, `D_buildpack`, `D_build_sandbox`), and starts each app as a container on a network
+of its own (`D_network_per_project`), which Docker's restart policy keeps up. **Traefik** routes
+`https://<id>.v-herd.app` to it through Docker labels, under one wildcard certificate it issues
+itself (`D_wildcard_cert`). There is no scheduler and no registry: a container is found again by
+its name, which is why the naming contract (`AGENTS.md`) is load-bearing. Everything runs on one
+machine by choice; there is no story for a second node.
 
-**Each of these is the smallest off-the-shelf answer to one job**, and the four jobs a cluster
-would do — scheduling, isolation, routing, staying up — come from Docker itself: none, a bridge
-network per app, labels read by Traefik, and the restart policy. **Jenkins does what the polled
-farm needs and nothing else does whole**: its one executor is one build at a time on the box, its
-job history is each build's log with the git SHA, its credentials reach private repos, and on v2
-it has been reliable at no cost, hidden, running unpatched. **The per-project build cache, the one
+**Each tool is the smallest off-the-shelf answer to one job**, and the four jobs a cluster would do
+— scheduling, isolation, routing, staying up — come from Docker itself: none, a bridge network per
+app, labels read by Traefik, and the restart policy. **The per-project build cache, the one
 requirement no product met off the shelf, comes from herokuish**, which runs as well under plain
 Docker as inside a PaaS (`R_herokuish`). **Traefik needs no proxy file and no reload per app**,
-and its ACME client issues the wildcard certificate with nothing else installed.
+and its ACME client issues the wildcard certificate with nothing else installed. **The poll, the
+build queue and the build history are ours**, a few hundred lines in the admin, since the CI server
+that did them took more glue than they take to write (`D_own_builder`).
 
 Why not Kubernetes, in any distribution: it was the first implementation, the
 [shepherd](https://github.com/mvysny/shepherd) repo that still runs v-herd.eu, and was thrown away
@@ -50,49 +50,45 @@ Dokku plus the same JVM admin, plus a Dokku backend for it, plus workarounds aga
 push-to-deploy tool: a `flock` around every build, since Dokku has no box-wide build limit; a
 filter to read past the build records the poll fills; per-app metadata only in config vars that
 leak into the app's environment; certbot and a plugin for the wildcard certificate
-(`R_dokku`). Why not a Dokku-less v2 without Jenkins, a cron line polling under `flock`: that is
-the same hand-made build lock, heartbeat and log filter, with nothing under them. Why not Dokploy:
-tried on paper as [shepherd2-dokploy](https://github.com/mvysny/shepherd2-dokploy); a
-`Dockerfile` build there takes no per-app cache flag, so its cache mounts are shared box-wide
-unless each app's own `Dockerfile` names them apart, and nothing surveyed shows a per-app cache for
-its buildpack builds; it also runs on Docker Swarm, takes about 1 GB for its control plane, is pre-1.0, keeps a
-proprietary subdirectory and has no Google login (`R_dokploy`). Why not Coolify: the same
-`Dockerfile` builds with no per-app cache flag, four mandatory containers idling at about 1 GB
-before the first app, and a release that broke the build cache with per-build args
-(`R_coolify`). Why not CapRover: a wildcard certificate and
-resource limits both need hand-written overrides, and it keeps the last 50 lines of a build's log
-in memory (`R_caprover`). Why not podman for the apps too, Docker gone: a rootless app's network
-lives in a namespace Traefik on the host can't reach, so every app would need a published port, and
-rootful podman has no daemon to restart a container, a systemd unit per app instead.
+(`R_dokku`). Why not Dokploy: tried on paper as
+[shepherd2-dokploy](https://github.com/mvysny/shepherd2-dokploy); a `Dockerfile` build there takes
+no per-app cache flag, so its cache mounts are shared box-wide unless each app's own `Dockerfile`
+names them apart, and nothing surveyed shows a per-app cache for its buildpack builds; it also runs
+on Docker Swarm, takes about 1 GB for its control plane, is pre-1.0, keeps a proprietary
+subdirectory and has no Google login (`R_dokploy`). Why not Coolify: the same `Dockerfile` builds
+with no per-app cache flag, four mandatory containers idling at about 1 GB before the first app,
+and a release that broke the build cache with per-build args (`R_coolify`). Why not CapRover: a
+wildcard certificate and resource limits both need hand-written overrides, and it keeps the last
+50 lines of a build's log in memory (`R_caprover`). Why not podman for the apps too, Docker gone: a
+rootless app's network lives in a namespace Traefik on the host can't reach, so every app would
+need a published port, and rootful podman has no daemon to restart a container, a systemd unit per
+app instead. Why not Jenkins for the poll and the builds, as from v1 until 2026-12-03:
+`D_own_builder`.
 
-The cost. **Everything between the tools is ours**: the installer, the build step, the admin and
-its backend, and their tests. **A redeploy stops the old container before it starts the new one**: accepted, not mitigated, since
-Shepherd hosts demos and an app down for up to an hour is fine (the owner, 2026-12-01). **The
-naming contract and the descriptor are ours to keep consistent with Docker.** **Jenkins and its
-plugins move almost weekly, and the box follows them unattended** (the owner, 2026-12-01): Jenkins'
-image is built on the box from upstream's `lts-jdk21` and a list of plugin names with no versions,
-and the weekly upgrade rebuilds it on the newest of each (`R_jenkins_image`). A fix to the git,
-curl or JDK inside reaches the box when upstream publishes an image with it, and nothing patches
-them in between. Not yet so: there is no weekly upgrade, and the operator rebuilds the image by
-hand (`safe-box-upgrade.md`). Hidden covers inbound only: Jenkins fetches and builds whatever repo
-is registered, so a hole in it deploys any app's code, though not root on the box, since it holds
-no Docker socket (`D_rootless_build`, `D_deploy_endpoint`). **Postgres is ours to run**, a container on the project's network that the admin starts, where a
-PaaS makes it a click.
+The cost. **Everything between the tools is ours**: the installer, the admin with its poll, queue
+and builds, and their tests. **A redeploy stops the old container before it starts the new one**:
+accepted, not mitigated, since Shepherd hosts demos and an app down for up to an hour is fine (the
+owner, 2026-12-01). **The naming contract and the descriptor are ours to keep consistent with
+Docker.** **Traefik's image moves by hand**: nothing upgrades it until the weekly upgrade exists
+(`safe-box-upgrade.md`); the admin's JRE, git and ssh are Ubuntu's, patched by unattended-upgrades
+(`D_admin_on_host`). **Postgres is ours to run**, a container on the project's network that the
+admin starts, where a PaaS makes it a click.
 
 ## D_buildpack — Why are apps built by a buildpack from a `Procfile`, never from their own `Dockerfile`?
 
 Every app is built by a buildpack (the owner, 2026-11-19), run by herokuish and by nothing else
-(the owner, 2026-12-01), in a container the build step starts on rootless podman inside Jenkins'
-own (`D_rootless_build`), under the box's one build cap (`D_quota`). The repo
+(the owner, 2026-12-01), in a container of its own that the admin starts (`D_build_sandbox`),
+under the box's one build cap (`D_quota`). The repo
 supplies its source, a `Procfile`, usually a `system.properties`, and in a `.env` whatever settings
 its buildpack reads, such as `MAVEN_CUSTOM_GOALS`; the admin has no field for them. **A Gradle app
 builds for production through a `stage` task** (the owner, 2026-12-01): grouped, depending on
 `installDist`, with `productionMode` keyed on its name, and no `GRADLE_TASK` (`R_vaadin_builds`).
-**The build step chooses the buildpack** (the owner, 2026-12-01): the one the repo names, as
+**The admin chooses the buildpack** (the owner, 2026-12-01): the one the repo names, as
 `BUILDPACK_URL` in its `.env` or in a `.buildpacks`, and otherwise the Java buildpack for a
 `pom.xml` or the Gradle one for a `build.gradle` or `build.gradle.kts`, each pinned to a release
-tag in the build step itself. A repo with none of these is refused, never guessed. The build's cache is a podman volume the platform names for the project, `cache-<id>`, and
-nothing in the repo can name another. A `Dockerfile` in the repo is never read, for any project.
+tag in `BuildWorker` itself. A repo with none of these is refused, never guessed. The build's cache
+is a Docker volume the platform names for the project, `cache-<id>`, and nothing in the repo can
+name another. A `Dockerfile` in the repo is never read, for any project.
 **The app runs on Heroku's run image, not on the image that built it** (the owner, 2026-12-01):
 the built `/app` moves onto `shepherd-runtime`, which is `heroku/heroku:24` with herokuish's
 `/start`, and that is committed as `shepherd/<id>`.
@@ -112,8 +108,8 @@ the platform mounts the volume, and the buildpack keeps Maven's repository and G
 inside it (`R_herokuish`). It warms: a Vaadin Boot Maven app built in 169 s cold and 29 s warm.
 **A buildpack build can be capped**: it is one container of ours, which a cap around it holds
 whole, where BuildKit ignores the caps under `docker build` (`R_buildkit_flags`), so v2's build
-caps never applied. **The build runs unprivileged**, as herokuish's own user in a rootless
-container with no Docker socket, where `docker build` ran the repo's build as root. **herokuish
+caps never applied. **The build runs unprivileged**, as herokuish's own user in a container
+with no Docker socket (`D_build_sandbox`), where `docker build` ran the repo's build as root. **herokuish
 makes the build one container**, so the image and the cache volume are arguments on our own
 command line, and it ships as an image, with no binary from outside Ubuntu's archive
 (`R_herokuish`). **A build's
@@ -145,7 +141,7 @@ design, and one JDK layer shared by the apps on the same JDK, where herokuish pu
 without the socket, with no `pack` binary. But Heroku's CNB JVM buildpacks hand Maven and Gradle
 only the variables they name: `GRADLE_TASK` is one task, so a Vaadin Gradle app's production flag
 would move into its build file, and the licence key reaches no build. The phases are also twice
-the build step's glue, needed two Docker 29 workarounds in their first afternoon, and add about
+the build's glue, needed two Docker 29 workarounds in their first afternoon, and add about
 25 s to a build (`R_cnb_lifecycle`). `pack` would fold the phases into one command, but it lists
 no memory or CPU limit for the build, it is a binary from outside Ubuntu's archive (`R_pack`), and
 it runs the same buildpacks. Left for later, not refused. Why not build settings as fields in the admin, named at registration: the repo
@@ -157,9 +153,9 @@ commit, the Vaadin licence key.
 **The buildpack is picked from the build file because herokuish's own detection builds Vaadin apps
 as Node**: it tries Node before Java and Gradle, Vaadin repos commit a root `package.json`, and
 the Node buildpack exits 0 without running Maven or Gradle (`R_herokuish`). Picking by `pom.xml` or
-`build.gradle` is that detection without Node, a few lines of the build step. It costs the typical
+`build.gradle` is that detection without Node, a few lines of `BuildWorker`. It costs the typical
 repo no line, the admin no field, and keeps the versions in one place, so a bump of the Java or
-Gradle buildpack is one commit here, reaching each project at its next build. The build step
+Gradle buildpack is one commit here, reaching each project at its next build. The admin
 passes its pick with `-e` only when the repo names nothing, since a `BUILDPACK_URL` in the
 environment makes herokuish ignore a `.buildpacks` (`R_herokuish`). A buildpack the repo names
 costs no privilege, since no buildpack can name the cache; what it adds is supply chain, so it is
@@ -180,13 +176,24 @@ split the classic buildpacks are written for: a slug compiled on the build stack
 stack, which is why the JDK lives in `/app`. The move is a tar of `/app` that the build container
 writes on its stdout once `/build` is done, its log going to stderr, into a root `tar -x` of
 `app/` alone in a container from `shepherd-runtime`, then `docker commit`, by the admin
-(`D_deploy_endpoint`). The build runs as `herokuishuser` rather than herokuish's per-build random
-user, whom no other image knows, and the tar made inside keeps that owner. Why not commit the
+as the build ends (`D_own_builder`). The build runs as `herokuishuser` rather than herokuish's
+per-build random user, whom no other image knows, and the tar made inside keeps that owner.
+**One image per project, and no rollback** (the owner, 2026-12-02): each commit carries the label
+`shepherd.project=<id>`; once the new container runs, the admin prunes the project's images that
+lost the tag to it, and a delete prunes them all. A build that passes replaces the app for good: a
+broken app is repaired by a commit and the build it starts. A build that fails, in the build
+container or at the slug's import, leaves the running app and its image as they were, and the
+prune never takes an image a container runs (`R_run_image`). Why not commit the
 build container, one command: the build stack with every app is what this replaces. Why not
-herokuish's `slug generate` and `slug import`: the same move in more commands. Why not `podman cp`
-out of the build container: rootless, it writes every owner as root (`R_nested_podman`). Why not
-`docker cp -a` into the runtime container: it writes every file as root too, and `/start` then
-refuses to run (`R_run_image`, `R_herokuish`).
+herokuish's `slug generate` and `slug import`: the same move in more commands. Why not
+`docker cp -a` into the runtime container: it writes every file as root, and `/start` then
+refuses to run (`R_run_image`, `R_herokuish`). Why not a slugs folder, each project's last slug kept
+for a redeploy without a build: the last slug is kept already, as the top layer `docker commit`
+gives `shepherd/<id>`, and a slug runs only on the herokuish that built it, so a pin bump rebuilds
+anyway. Why not leave the old images to the weekly prune: they pile up per build, not per app,
+200 to 300 MB each, so a project with ten commits in a week left about 3 GB. Why not keep the
+previous build as `shepherd/<id>:previous` for a rollback: nothing rolls back, and it would double
+every app's images (the owner, 2026-12-02).
 
 The cost. **Every hosted repo needs files it doesn't have**, colleagues' repos included: a
 `Procfile`, usually a `system.properties`, and for some apps a recipe: a `stage` task in a Gradle
@@ -197,103 +204,82 @@ task and not a `GRADLE_TASK` line, which `heroku/gradle` takes as a single task 
 needs no repo change, short of `.env` settings outside that list. Why not `GRADLE_TASK=clean
 installDist -Pvaadin.productionMode` in `.env`, karibu's recipe until 2026-12-01: herokuish runs
 it, CNB fails it. **Building from a `Dockerfile` is a dropped feature**, and build args go with it: a
-buildpack sees the project's config vars at build time instead. **The build step carries a
+buildpack sees the project's config vars at build time instead. **The admin carries a
 detection of its own**: two build files and two pinned versions are ours to keep current, and a
 repo that builds with neither Maven nor Gradle has to name its buildpack. **A build needs 3 GB**: a cold Vaadin Gradle build runs Node, failed at 2 GB and
 passed at 3 GB (`R_vaadin_builds`, `R_memory_cap`); every build gets the box's one cap, 4 GB by
 default, which the box reserves once, for its one build (`D_quota`). **Images are bigger**: each app carries its own JDK, 211 MB under
 herokuish (`R_herokuish`). **The runtime image is ours to build**: `shepherd-runtime` holds
 herokuish's binary, which must be the build's own version, so a bump of the herokuish pin rebuilds
-it, and an app moves onto a new runtime image only at its next build. The admin hands each build
-the herokuish image `shepherd-runtime`'s label names (`D_deploy_endpoint`), so a build never runs
-ahead of the `/start` it will run on: `runtime/Dockerfile` can, between a `git pull` of a new pin
-and the next `install`. **Isolation is paid in disk**: a cache volume per project, which nothing collects,
+it, and an app moves onto a new runtime image only at its next build. The admin builds on
+the herokuish image `shepherd-runtime`'s label names, so a build never runs ahead of the `/start`
+it will run on: `runtime/Dockerfile` can, between a push of a new pin and the next `install`. **Isolation is paid in disk**: a cache volume per project, which nothing collects,
 so a weekly purge removes every project's cache (the owner, 2026-12-01). Its cadence is the cache's
 real lifetime: a nightly one would defeat the cache, and one fired by a full disk would let a broken
 cache live until then. There is no per-project purge and no button for one: a broken cache waits
-for the next purge, or for `shepherd-clearcache` run by hand.
+for the next purge, or for `shepherd-clearcache` run by hand. **A deploy whose `docker run` fails
+after the commit leaves the app down**: the old container goes before the new one starts under
+its name, and the new image already holds the tag. Accepted (the owner, 2026-12-02): it takes a
+broken daemon or a full disk, and closing it would start every restart's container under a second
+name.
 
-## D_rootless_build — Why does every build run on rootless podman inside `int_jenkins`, rather than through the Docker socket?
+## D_build_sandbox — Why does each build run in a hardened Docker container of its own, rather than on rootless podman?
 
-**Jenkins holds no Docker socket** (the owner, 2026-12-02). Each build runs on rootless podman, as
-Jenkins' own uid 1000, inside `int_jenkins`: `shepherd-build` creates the build container from the
-herokuish image, streams the checkout in, and takes the slug from its stdout, which the admin then
-deploys (`D_buildpack`, `D_deploy_endpoint`). podman, crun, `uidmap` and `passt` come from Debian's
-archive inside `shepherd-jenkins`, so a rebuild of Jenkins' image upgrades them with it. Its store,
-the herokuish image and every project's `cache-<id>`, is `/var/opt/shepherd/podman` on the host.
+**The admin starts each build through the Docker socket it holds**, a fresh container from the
+pinned herokuish image (`D_buildpack`), and the repo's code never sees the socket (the owner,
+2026-12-03). The checkout and the build-time env vars go in as a tar on its stdin, the slug comes
+out on its stdout, and `cache-<id>` is the one thing mounted. `BuildWorker` hardens it: the repo's
+code runs as `herokuishuser` with no capability and `no-new-privileges`, herokuish's root keeps
+only the few capabilities it needs, the container sits on `build.int`, a network of its own, and a
+pids limit caps its tasks, all under the box's build cap and deadline (`D_quota`,
+`D_build_timeout`). On the testbed a Maven build and a Vaadin Gradle build passed so, the latter at
+157 tasks, and from `build.int` an app's address timed out, the admin on loopback refused, Maven
+Central answered and `unshare -U` was refused (`testing.md` → *admin-on-host*).
 
-- **`int_jenkins` is relaxed four ways, and no further** (`R_nested_podman`): `seccomp=unconfined`,
-  since Docker's profile refuses the user namespace; the AppArmor profile `shepherd-jenkins`, which
-  `install` loads, unconfined but for `userns,` as Ubuntu's own `podman` profile is, since
-  `docker-default` refuses podman's overlay mount; `systempaths=unconfined`, since Docker's masked
-  `/proc` stops crun mounting the build's own; and `/dev/net/tun`, for pasta. No added capability,
-  and not `--privileged`. In the image, `newuidmap` and `newgidmap` carry file capabilities in
-  place of setuid, and `jenkins` gets the subuid range 100000–165535.
-- **Docker caps `int_jenkins` as a whole, Jenkins and its build together**: `/sys/fs/cgroup` is
-  read-only in there, and podman ignores a build's `--memory` and `--cpus` without a word. The admin
-  applies the cap as each build starts (`D_quota`). The build runs at `--oom-score-adj 1000`, so an
-  overrun's OOM kills take the build's processes, not Jenkins', and `shepherd-build` reads the
-  cgroup's `oom_kill` count across the build, since podman's own `OOMKilled` reads that shared
-  count too (`R_nested_podman`).
-- **podman's run state lives on a tmpfs**, `XDG_RUNTIME_DIR` in `docker-compose.yaml`: a reboot
-  restarts `int_jenkins` rather than recreating it, and with that state on the container's disk,
-  podman refused every build after one (`R_nested_podman`).
-- **pasta's guest mapping is off**, so a build doesn't reach Jenkins' own 8080. It does reach
-  `admin.int`, where the admin's endpoints want the token (`D_deploy_endpoint`).
-- **No `fuse-overlayfs`**: native overlay works, and with the fallback installed a refused mount
-  would flip the store to FUSE for good rather than fail the build (`R_nested_podman`).
-- **`shepherd-build` is baked into `shepherd-jenkins`**, on its `PATH`, rather than run from the
-  repo's checkout (the owner, 2026-12-02): Jenkins mounts nothing of the box but its home, its
-  podman store and its secrets, and `RealJenkinsTest` runs the very step the box runs. The cost:
-  an edit to it ships with a rebuild of the image, not with a `git pull`.
+**Docker's profiles keep the kernel narrower than podman's**: Docker's seccomp profile refuses the
+build a new user namespace and any mount, the door recent kernel escapes came through
+(CVE-2024-1086, in nf_tables, takes an unprivileged user namespace for its `CAP_NET_ADMIN`
+**[unverified]**). Rootless podman, nested or on the host, opens that door for itself, and
+containers-common's seccomp profile leaves it open to the build as well (`R_nested_podman`): it
+trades a smaller runtime surface for a larger kernel one, and a kernel bug is root under either.
+**The move to podman on 2026-12-02 was for Jenkins**, which held the socket, so a hole in it was
+root on the box; the build never needed the socket, and the admin, which holds it, starts the build
+either way. **A network of its own** reaches the internet, for Maven and npm, and no app
+(`R_bridge`); the admin makes it before a build, since the weekly prune removes it whenever no build
+is on it. **Only `cache-<id>` is mounted**, so the per-project cache holds until the kernel breaks
+(`D_buildpack`). **No deploy key enters the build**: the admin clones, and the checkout goes in
+without `.git` (`D_private_repos`). **The cap and an out-of-memory kill are the build container's
+own** (`D_quota`): no shared cgroup, no `oom_score_adj` to spare a JVM beside the build, no count of
+kills to diff.
 
-**A hole in Jenkins is no longer root on the box.** Jenkins fetches and builds any registered repo;
-with the socket, whatever took it over could start a privileged container. Now the worst it does is
-deploy a slug for any project with the token it holds (`D_deploy_endpoint`). A build that escapes its
-podman container lands as uid 1000 in `int_jenkins`, without `CAP_SYS_ADMIN` and without the
-socket, and out of there takes a kernel bug. **Jenkins stays the image it was**: upstream's
-`lts-jdk21`, `jenkins-plugin-cli` and `casc.yaml`, upgraded by one `docker compose build --pull
-jenkins`, and `RealJenkinsTest` builds what the box runs.
+Why not rootless podman nested in Jenkins' container, as from 2026-12-02 to 2026-12-03, or in a
+fresh builder container per build: four relaxations on the outer container, `seccomp=unconfined`,
+an AppArmor profile of ours with `userns,`, `systempaths=unconfined` and `/dev/net/tun`; that
+profile on the host, for `install` and `uninstall` to keep; a second image store, herokuish's
+1.06 GB again; podman's run state on a tmpfs; and the whole store, every project's cache, in each
+builder; all for the larger kernel surface (`R_nested_podman`). Why not rootless podman on the
+host, as a build user of its own: no relaxation, and podman would cap each build through the
+controllers systemd delegates (`R_nested_podman`, its `--memory` there **[unverified]**), but pasta
+opens the build's connections from the host's network namespace, which reaches every app's
+container across their networks, Postgres included (a host process does: `R_bridge`; pasta's part
+**[unverified]**); keeping it out would take the box's first packet filter (`D_hosting_firewall`),
+and a build that escapes lands as a user of the host itself. Why not Docker-in-Docker, or rootful
+podman in a container: each needs `--privileged` or the capabilities it is made of, which hands the
+build root on the box. Why not Sysbox or gVisor: runtimes from outside Ubuntu's archive.
 
-Why not keep the socket, as until 2026-12-02: a hole in Jenkins was root on the box and every
-secret there. Why not Jenkins and the admin on the host as systemd units, Jenkins building on
-rootless podman there: unattended-upgrades would patch both JREs, and podman could cap a build
-itself, since Ubuntu delegates the memory and CPU controllers to a user's systemd instance
-(`R_nested_podman`). But Jenkins is not in Ubuntu's archive (`R_jenkins_image`), so it would come
-from pkg.jenkins.io's apt repo or as a bare `.war`, a new channel onto the host, with
-`jenkins-plugin-cli` from GitHub releases beside it; `admin.int` would give way to a file-provider
-route for the admin and a port of its own for each JVM; two units, two users, two JREs and
-`loginctl enable-linger` would be `install`'s and `uninstall`'s to keep symmetric; Jenkins' upgrade
-would split into its core, its plugins and its JRE, each by its own road; and `RealJenkinsTest`
-would test an image the box no longer ran. Why not let the admin build, Jenkins only polling:
-`D_deploy_endpoint`. Why not podman's own caps on each build: they need a cgroup subtree `jenkins`
-can write that also holds Jenkins' processes, which is a delegation made by hand against Docker's
-and systemd's ownership of the tree, or `--privileged`, or Sysbox, a runtime from outside Ubuntu's
-archive. Why not Docker-in-Docker, or rootful podman in `int_jenkins`: each needs `--privileged` or
-the capabilities it is made of, which hands the build root on the box again. Why not Ubuntu's own
-`podman` and `crun` profiles, attached by path, under AppArmor `unconfined`: on one boot of the
-testbed a podman process missed them and was refused its user namespace (`R_nested_podman`). Why
-not narrower seccomp and AppArmor profiles than unconfined (the owner, 2026-12-03): both work,
-Docker's seccomp profile with ten syscalls more and `docker-default` with podman's mounts
-(`testing.md` → *narrow-profiles*), but the build already runs inside podman's whole barrier, its
-own seccomp filter included (`R_nested_podman`), and the rest would guard only Jenkins and git,
-which run nothing a repo ships as long as the job doesn't recurse into submodules.
+The cost. **A build that breaks out of its container is root on the host**, through a bug in the
+kernel or in Docker's runtime: nothing nests the build a second time. **A build reaches the host's
+own ports on `0.0.0.0` and the cloud metadata endpoint**, as every app does
+(`D_hosting_firewall`). **A build can't start containers of its own**: no socket and no user
+namespace, so a repo whose tests start containers skips them or fails.
 
-The cost. **Two of the four relaxations are `unconfined`**: Jenkins, git, podman and conmon run
-with no seccomp filter, and nothing in `int_jenkins` has AppArmor confinement, the build included.
-A build that escapes its podman container still carries podman's seccomp filter, and meets the
-rest of the kernel, user namespaces included, as uid 1000. **A build shares its cap with Jenkins**
-(`D_quota`). **Two container engines on one box**: the herokuish image sits in podman's store for
-builds, 1.06 GB, and in Docker's to build `shepherd-runtime`; the weekly purge prunes both.
-**An AppArmor profile on the host**, which `install` loads and `uninstall` removes. **A build
-reaches `admin.int`**: the admin's endpoints, where the token is required. About the same speed: `hello-maven` built in 43 s warm, against 34 s under
-the socket (`testing.md` → *podman-build*).
+## D_poll_scm — Why does the admin poll each repo, rather than take a webhook or a push?
 
-## D_poll_scm — Why does Jenkins poll each repo, rather than take a webhook or a push?
-
-Each project is a Jenkins job whose git trigger polls the repo every five minutes (`H/5`) and builds
-when the branch moved. Nothing is triggered by pushing, and nothing needs access to the repo beyond
-reading it. A rebuild without a change is the admin's *Build* button.
+Every five minutes the admin asks each project's forge for the head of its branch, `git ls-remote`,
+and queues a build where that is not the commit of the project's last finished build
+(`D_own_builder`). A failed build counts as finished, so a broken commit is not built again until
+the branch moves. Nothing is triggered by pushing, and nothing needs access to the repo beyond
+reading it. A rebuild without a change is the admin's *Build* button, or `shepherd-cli build`.
 
 **Shepherd hosts repos its operator does not own**: colleagues' demos, example projects and addons.
 A webhook needs admin rights on every hosted repo to install it, which a farm of other people's
@@ -303,21 +289,92 @@ that inverts who has to cooperate. A poll needs nothing from the repo's owner.
 
 Why not rebuild every project on every tick, changed or not: it would pick up moved dependency
 versions and new base images for free, but each tick would then rebuild the whole farm, which is
-the load the build cache exists to absorb. Why not Dokku's `git:sync` from a cron line: tried in
-shepherd2-dokku, where every tick left a build record behind and needed a filter to read past
-(`D_docker_traefik`).
+the load the build cache exists to absorb. Why not build a failed commit again at the next tick:
+the commit is the same, and so, almost always, is the failure, mailed every five minutes. Why not
+Dokku's `git:sync` from a cron line: tried in shepherd2-dokku, where every tick left a build record
+behind and needed a filter to read past (`D_docker_traefik`).
 
-The cost. **Deploy latency is the poll interval**, five minutes, and that is accepted. **Jenkins is
-the heaviest component on the box**, and exists for this requirement and for one build at a time.
+The cost. **Deploy latency is the poll interval**, five minutes, and that is accepted. **Every tick
+asks every forge**, one `ls-remote` per project in turn (`D_own_builder`).
+
+## D_own_builder — Why does the admin poll, queue and build itself, rather than Jenkins?
+
+**The admin's `BuildWorker` is the box's builder** (the owner, 2026-12-03): one thread in the web
+admin's JVM polls every five minutes (`D_poll_scm`), keeps a queue in which a project waits at most
+once, and builds the oldest: it clones the branch, a private repo with its deploy key
+(`D_private_repos`), runs herokuish in a fresh container (`D_build_sandbox`) and deploys the slug
+itself (`D_buildpack`). Each build is a record and a log in `builds/<id>/` (`D_admin_state`). A
+project keeps its last three builds until it goes, the numbers counting on past the pruned ones, so
+a number never names two builds (the owner, 2026-12-03). A build that fails, and one that passes
+after a failure, is mailed at its end to the project's addresses, against the record before it, so
+the mail keeps no state of its own.
+
+**The owner's yardstick, 2026-12-03: "if the amount of glue code is more than if we just wrote it
+ourselves, then it's not a glue, it's a complexity."** Jenkins did six things for the box: the poll,
+one build at a time, the checkout, the build history, quiet-down before an upgrade, and a backstop
+timeout. The glue around them was a REST client of 569 lines, a deploy endpoint with its token, a
+credential per private repo, `casc.yaml` and a plugin list, Jenkins' home and password, and the
+Jenkins lines of every script. A prototype measured the swap: +1107 −2073 lines against `main`, the
+builder about 330 lines without its docs, and a test running eight real builds on local Docker in
+six seconds. A JVM and its plugins, a credential store, a token and a second process went; a thread
+and a folder of records came.
+
+**One process sees all the state.** Jenkins and the admin were two processes that couldn't see each
+other's, so a build called the admin back over HTTP with a token, needed it up at both ends, and
+reached `admin.int` to do it; build-failure mail would have polled Jenkins for what its builds did.
+Now the deploy is a method call, and the queue, the build under way and a shutdown are the worker's
+memory, which the CLI asks for through the control API (`D_control_api`).
+
+**The feature list is closed**: a poll that rebuilds a moved branch, one build at a time, each
+project's last builds with their logs, and a memory cap, a CPU cap and a deadline on each build. A
+live log, an abort button, parallel builds, retries, webhooks or build parameters would be
+redeveloping Jenkins: any of them asked for is the moment to weigh again.
+
+**A restart of the admin ends the build under way, outright** (the owner, 2026-12-03): the stopping
+admin removes the build's container, and a starting one removes any a crash left and records a
+build still marked under way as aborted. A build is finished only once it passed or failed, so the
+first poll of the new admin builds that commit again; the commit recorded is the one the clone
+checked out, not the one the poll saw, since the branch can move between the two. On the testbed a
+restart 10 s into a build left nothing running, and the next admin built the commit again
+(`testing.md` → *admin-on-host*). **A fresh container per build** (the owner, 2026-12-03), never
+`docker exec` into a long-lived one: each build starts clean, its cap and its out-of-memory kill are
+its own (`D_quota`), and nothing one build leaves reaches the next but its cache.
+
+Why not Jenkins, which polled and built from v1 until 2026-12-03: the glue above; a JVM and its
+plugins upgraded weekly from unpinned names (`R_jenkins_image`); the heaviest component on the box,
+inside the build cap, which left a build about 500 MB short; and the store of every private
+project's key and the token that deployed any project, in the container the builds ran in. Why not
+a cron line polling under `flock`, as the Dokku variant had it: a lock, a heartbeat for a poll that
+would otherwise die unseen, and a filter for the records its ticks leave (shepherd2-dokku's
+`design/decisions.md` → *Why does the admin run on the host rather than as a Dokku app?* and *Why
+raise Dokku's build retention and add `last-build` rather than fix the poll?*). Here the lock is one
+thread in a JVM that runs anyway, the doctor checks that the admin is up and its builds not shut
+down (`D_doctor`), and only builds that ran are recorded. That variant turned down a poll inside the
+web admin for building only while the web admin is up; here the admin is a unit systemd restarts
+(`D_admin_on_host`), and a box whose admin is down is down for every user anyway. Why not the admin
+building and Jenkins only polling, turned down on 2026-12-02 to keep Jenkins the one that clones and
+builds: with Jenkins gone, the picture went too. Why not Jenkins' history, three days of every
+build: three builds a project, however old, still show the last change that broke it. Why not a
+workspace kept per project, as Jenkins kept one, rather than a fresh `--depth 1` clone per build:
+one more name per project for the naming contract, to save a shallow clone's transfer, since the
+build's cache lives in `cache-<id>` anyway.
+
+The cost. **A restart of the admin ends the build under way**, and every `install-box` restarts it:
+the poll builds it again, at the price of the minutes it had run. **Builds run only while the admin
+runs**, and a wedged admin holds every build until it is restarted. **The poll is ours, and plain**:
+every tick asks every forge in turn, each `ls-remote` cut at a minute, where Jenkins' `H` spread the
+polls over the interval and its git plugin carried years of edge cases. **A project deleted during
+its clone is not stopped**: no build container exists yet to kill, so the build runs on, makes
+`cache-<id>` again and commits `shepherd/<id>` before its deploy fails; a rare window, not closed.
+**The tests of the builder need Docker** on the dev box, as the build itself does.
 
 ## D_private_repos — Why does a private repo clone with a deploy key per project, made by the admin?
 
 A private repo, on GitHub or gitlab.vaadin.com and nowhere else (the owner, 2026-12-02), clones
 over SSH with an ed25519 key pair the admin makes for that one project. The admin keeps the private
 half; the user only ever handles the public half, which the repo's owner adds to the repo as a
-read-only deploy key. Jenkins clones with a copy of the private half, credential `deploy-<id>`,
-and the build never sees it: `shepherd-build` streams the checkout without `.git` into the build
-container (`D_rootless_build`). This is the one place a hosted repo's owner must do something for
+read-only deploy key. The admin polls and clones with it, and the build never sees it: the
+checkout goes into the build container without `.git` (`D_build_sandbox`). This is the one place a hosted repo's owner must do something for
 Shepherd (`D_poll_scm`), once.
 
 **What it buys.**
@@ -327,7 +384,7 @@ Shepherd (`D_poll_scm`), once.
   per project still holds it to one repo. Both make a deploy key read-only unless write access is
   ticked.
 - **No secret crosses the browser**: the public key goes out, nothing comes in.
-- **No ownership check to write.** The credential's id derives from the project's, never typed, so
+- **No ownership check to write.** The key's file is named by the project's id, never typed, so
   a project can't name another's. A project registered from someone else's private repo gets a key
   that repo's owner will never add, so it never clones.
 - **No box admin per repo, no expiry, no rotation chores.** Revoking is the repo's owner deleting the
@@ -338,10 +395,12 @@ Shepherd (`D_poll_scm`), once.
   a repo's admin on GitHub and a Maintainer on GitLab: a demo's owner usually is; a vaadin org repo
   whose user isn't asks its admin, once.
 
-**Who holds the risk**: a hole in Jenkins takes every key with it, read access to each private
-repo, as under any of the options below; Jenkins is patched only as fast as upstream publishes
-(`D_docker_traefik`). A key per repo bounds it to read access on those repos, never to a person's
-account.
+**Who holds the risk**: a hole in the admin takes every key with it, read access to each private
+repo, as under any of the options below; the admin's git and ssh are Ubuntu's, patched by
+unattended-upgrades (`D_admin_on_host`). A key per repo bounds it to read access on those repos,
+never to a person's account. On the testbed `mvysny/shepherd-private-test` failed its first build
+with `Permission denied (publickey)`, and cloned and built once its key was on GitHub (`testing.md`
+→ *build-edges*).
 
 **Where the pieces live** (the owner, 2026-12-03):
 
@@ -351,36 +410,26 @@ account.
   intact, with no good meaning for a file that dropped it; and every listing and `validate()` loads
   every descriptor, so the key would travel wherever a project is printed or logged. The public half
   is derived, `ssh-keygen -y`: a stored copy is one that can disagree.
-- **The private half lives in the admin's state, `deploy-keys/<id>`, and Jenkins holds a copy**,
-  pushed with the job at each create and update. The project's page shows the public key for as long
-  as the project lives, and Jenkins' API hands no secret back, so the public half would need a home
-  outside Jenkins anyway; and the descriptor is the source of truth Jenkins is converged onto, the
-  credential one more thing pushed with the job. Not the reason: a rebuilt or recreated
-  `int_jenkins` loses nothing either way, `jenkins_home` being a bind mount, and a credential made
-  through the API survives a recreated container (`R_jenkins_image`). The admin's copy guards
-  against a wiped `jenkins_home`, and would keep the keys with the descriptors should an uninstall
-  ever keep the projects. **The second copy opens nothing new**: the admin drives Jenkins as its
-  admin, and a Jenkins admin reads any credential, through the script console or a job that uses
-  it, so a hole in the admin reaches every key already. Uninstall removes it with the rest of the
-  admin's state (`D_admin_state`); after a reinstall each private project's owner adds a new key.
-- **`Projects` makes the pair, with `ssh-keygen` from Ubuntu's `openssh-client` in
-  `shepherd-admin`**, so the web admin and the CLI share one keygen; rather than hand-encoding
-  OpenSSH's private-key format, or a library for it.
+- **The private half lives in the admin's state, `deploy-keys/<id>`**, 0600 in a 0700 folder, the
+  admin's user's (`D_admin_on_host`). The project's page shows the public key for as long as the
+  project lives, derived from it. Uninstall removes it with the rest of the admin's state
+  (`D_admin_state`); after a reinstall each private project's owner adds a new key.
+- **`Projects` makes the pair, with `ssh-keygen` from Ubuntu's `openssh-client` on the host**,
+  rather than hand-encoding OpenSSH's private-key format, or a library for it.
 - **The web form makes the key when *private* is ticked, not at *Save***, and hands it to
-  `createProject`, so the key is on the forge before the first poll and the first build clones. The
-  CLI has no such moment: `create` makes one and prints it, and the first poll fails until the owner
-  adds it.
+  `Projects.create`, so the key is on the forge before the first build clones. The CLI has no such
+  moment: `create` makes one and prints it, and the first build fails until the owner adds it.
 
 **A private repo takes its SSH URL, and an SSH URL a private repo**: no forge serves SSH without a
 key. Since a project's URL can't change after it is created, neither can `private`: switching
 between the two is deleting the project and registering it again.
 
-**SSH checks the forge against host keys this repo pins**, in `prod-box/jenkins/casc.yaml`, through
-the git client plugin's *Manually provided keys* strategy; any other host is refused, never asked
-about and never trusted at first sight (`R_jenkins_image`). The keys are public, fine in a public
-repo; a forge that changes its key is updated there by hand (the owner, 2026-12-03), and another
-forge is one more line. The ed25519 key alone, as the plugin's own sample pins, which OpenSSH then
-negotiates. Each came from where it can't be forged:
+**SSH checks the forge against host keys this repo pins**, in `BuildWorker`, written to a
+`known_hosts` of the admin's own and handed to `ssh` with `StrictHostKeyChecking=yes`; any other
+host is refused, never asked about and never trusted at first sight. The keys are public, fine in a
+public repo; a forge that changes its key is updated there by hand (the owner, 2026-12-03), and
+another forge is one more line. The ed25519 key alone, which OpenSSH then negotiates. Each came
+from where it can't be forged:
 
 - github.com's from `gh api meta` (`ssh_keys`), GitHub's own API over TLS, 2026-12-03:
   `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`.
@@ -404,7 +453,7 @@ needs a GitHub sign-in on top. And a vaadin org owner approves each installation
 nothing from it.
 
 Why not **a machine user**, v1's way: one SSH key, invited read-only to each repo, the box's admin
-clicking it into Jenkins and typing its UUID into each project. One key opens every repo it was
+clicking it into v1's Jenkins and typing its UUID into each project. One key opens every repo it was
 invited to, a project can point at any of them, so no ownership check is possible, and the box's
 admin is in the loop once per repo.
 
@@ -416,17 +465,19 @@ change**, a pinned host key.
 ## D_network_per_project — Why one Docker network per app, with Traefik on the host's network?
 
 Each app runs on a private bridge network of its own, `<id>.shepherd`, with nothing else on it, its
-Postgres aside once there is one. Jenkins and the admin get their own network, `admin.int`, which
-no hosted app ever joins. **Traefik joins none of them**: it runs on the host's network and reaches
+Postgres aside once there is one. A build gets a network of its own too, `build.int`, which no app
+joins (`D_build_sandbox`), and the admin runs on the host, on loopback (`D_admin_on_host`).
+**Traefik joins none of them**: it runs on the host's network and reaches
 each container by its IP (the owner, 2026-12-01). The admin creates a project's network, if it is
 missing, before every `docker run` of the app. The installer writes enlarged
 `default-address-pools` into `/etc/docker/daemon.json`.
 
 **The apps are mutually untrusted**: other people's example projects and addons, each listening on
-8080, on one Docker daemon beside admin containers that hold the Docker socket and the Jenkins
-credentials. On a network of its own an app reaches neither another app nor the admin
-(`R_bridge`). Through Traefik an app reaches another only as the internet does, at its public URL,
-so nothing routed may be private: Jenkins has no router, and Traefik has no API (`D_hosting_firewall`).
+8080, on one Docker daemon beside the admin, which holds the Docker socket and every deploy key. On
+a network of its own an app reaches neither another app nor a build, nor the admin on the host's
+loopback (`R_bridge`). Through Traefik an app reaches another only as the internet does, at its
+public URL, so nothing routed may be private: the admin's control API has no route, and Traefik has
+no API (`D_hosting_firewall`, `D_control_api`).
 
 **On the host, Traefik reaches every network without joining one.** Docker's isolation drops
 packets forwarded from one bridge to another; a host process sends its own, and a reverse proxy on
@@ -440,13 +491,13 @@ recreate of Traefik brings it back on `admin.int` alone, and every app answers 5
 still shows; it took an invariant (restart Traefik, never recreate it), a repair script,
 `shepherd-traefik-connect-networks`, and an upgrade path of its own, all for a problem the host
 network does not have. Why not one shared network for all apps: the simplest, but every app could
-reach every other app's 8080 and the admin containers. Why not one shared network with
+reach every other app's 8080 and the build. Why not one shared network with
 `enable_icc=false`: it walls the apps off from each other as well as a network each does
 (`R_bridge`), and from their own Postgres too. Why not Docker's default `bridge`: the shared
 network again, and no DNS by container name.
 
 The cost. **Docker's default address pools cap the box at about 29 networks**, 28 projects once
-`admin.int` is taken, so the installer enlarges them; the setting takes effect when the daemon
+`build.int` is taken, so the installer enlarges them; the setting takes effect when the daemon
 starts, so it must be in place before the 29th network is wanted (`R_address_pools`). **Nothing
 keeps an idle network alive**: a project with no container, its first build pending or failed, has
 a network no container uses, which the weekly `docker system prune` deletes; hence the admin
@@ -459,7 +510,7 @@ listens on is on the host; it holds the Docker socket, root on the box, either w
 v-herd.app, in front of the machine, admitting SSH, http and https. On the box, ufw stays off and
 nothing of ours writes iptables or nftables rules; Docker writes its own (the owner, 2026-12-01).
 What the box serves itself and is not public listens on loopback or nowhere: Traefik has no API or
-dashboard, and Jenkins and the admin publish no port.
+dashboard, and the admin listens on 127.0.0.1 alone (`D_admin_on_host`).
 
 **A host firewall and Docker collide**: Docker writes the kernel's rules for its networks and
 published ports, and "Docker and ufw use firewall rules in ways that make them incompatible with
@@ -673,8 +724,9 @@ minutes**, where Traefik's default lets it hold one for one.
 
 **Ubuntu 26.04 LTS, on the box and on the dev box**, deliberately the same, so a bug is never "the
 dev box runs another release". Docker and Compose come from Ubuntu's archive, so the release
-decides the Docker the box runs; everything else is an image — Traefik's, Jenkins', the buildpack
-builder's (`R_herokuish`) — or ours. On 2026-12-01 the testbed ran the installer on a fresh Ubuntu
+decides the Docker the box runs, and the admin's JRE, git and ssh come from it too
+(`D_admin_on_host`); everything else is an image — Traefik's, the buildpack builder's
+(`R_herokuish`) — or ours. On 2026-12-01 the testbed ran the installer on a fresh Ubuntu
 26.04.1 to the end: Docker 29.1.3 and Compose v2 2.40.3 from Ubuntu's archive, the containerd
 snapshotter active.
 The installer is to accept that one release by name; today its header asks for 24.04 or higher,
@@ -696,11 +748,11 @@ benefit. Why not another distribution: the dev box is Ubuntu, and one release on
 
 The cost. **The Docker it ships turns away old API clients**: Traefik must be 3.6 or newer
 (`docker-compose.yaml`), and anything else that talks to the socket from its own image must keep up;
-the admin borrows the host's `docker` binary, which keeps it in step. **Anything passed
+the admin runs the host's own `docker`, which keeps it in step. **Anything passed
 through `sudo` is passed by name** — `--preserve-env=NAME`, never `sudo -E`. **The installer's one
 run on its own release is the testbed's**; the box it is for has not run it yet.
 
-## D_java_admin — Why is the admin our own Vaadin web admin and CLI, kept in this repo?
+## D_java_admin — Why is the admin our own Vaadin web admin, kept in this repo?
 
 **Anyone with a vaadin.com Google account registers and runs their own projects from the browser,
 and sees only their own.** That takes four things together: a browser UI, a Google sign-in held to
@@ -710,15 +762,13 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
 `additionalAdmins`.
 
 - **One Gradle module, `shepherd-web`** (the owner, 2026-12-03): the Vaadin web admin, its
-  control API, and the backend in its `backend` package, which imports no Vaadin. It was three
-  modules, the library `shepherd-java-api` under a web admin and a Kotlin CLI; once the CLI was
-  rewritten as Bash over the control API, the library had one consumer, and the split bought only
-  the compiler's word that the backend stays free of Vaadin, while it cost `explicitApi()`'s
-  modifiers on every declaration and `internal` out of the web tests' reach. `shepherd-cli`, through
-  which the operator, a script or the agent drives a box over SSH, the testbed's or v-herd.app's,
-  gains a verb when a script or the testbed needs one; it does not mirror the web admin. The code
-  was copied from shepherd-java-client at its `b92c65a` on 2026-12-01, without its history, and
-  lost the Kubernetes backend in the same pass.
+  control API (`D_control_api`), and the backend in its `backend` package, which imports no Vaadin.
+  It was three modules, the library `shepherd-java-api` under a web admin and a Kotlin CLI; once the
+  CLI was rewritten as Bash over the control API, the library had one consumer, and the split bought
+  only the compiler's word that the backend stays free of Vaadin, while it cost `explicitApi()`'s
+  modifiers on every declaration and `internal` out of the web tests' reach. The code was copied
+  from shepherd-java-client at its `b92c65a` on 2026-12-01, without its history, and lost the
+  Kubernetes backend in the same pass.
 - **No interface over the backend, one seam under it** (the owner, 2026-12-03): the UI and the
   API call `Projects` and the parts directly, and the one interface is `RuntimeContainerSystem`,
   at Docker, which dev mode and the tests fill with an in-memory twin under the real `Projects`.
@@ -726,7 +776,7 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
   had from its several backends: the fake re-implemented the checks and drifted from them (its
   delete kept the builds, its every project was always building), so the UI tests tested the fake.
 - **The descriptor is the source of truth**: `/var/opt/shepherd/admin/projects/<id>.json`, written
-  by the admin, with Docker and Jenkins converged onto it (`D_admin_state`).
+  by the admin, with Docker converged onto it and every build reading it afresh (`D_admin_state`).
 - **The library is no longer published to Maven Central**, as `shepherd-java-api`; the published versions stay.
   The old repo is frozen as v1's admin until v-herd.eu retires.
 - **It assumes its one deployment** (the owner, 2026-12-01): deployed on v-herd.app,
@@ -735,109 +785,175 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
   `ssoOnlyAllowEmailsEndingWith` and the rest), never a prompt and never a literal in the Kotlin
   code: `Config` defaults neither the domain nor the admin, so a `config.json` without them stops
   the admin. The testbed is the one box that gets other values (`D_admin_login`, `D_wildcard_cert`).
-- **It runs in a container, `int_shepherd` on `admin.int`, from the image `shepherd-admin`, which
-  the box builds** (the owner, 2026-12-01); a `shepherd-` name never collides with a project's
-  `shepherd/<id>`. No image is published: `install-box`, run on the dev box, builds `shepherd-web`
-  and `shepherd-cli` in production mode, stamped with `git describe` for the menu's foot, and ships
-  them into `/var/opt/shepherd/admin-image`, the build context `docker-compose.yaml` names; there
-  `docker compose build --pull shepherd && docker compose up -d shepherd` builds the image on a
-  freshly pulled JRE and recreates `int_shepherd` alone. The same two commands with no new build
-  are how the admin's JRE gets patched. It drives Docker with the host's own `docker` binary,
-  mounted in, so its CLI always matches the daemon.
-- **One command from the dev box installs the box, updates it and redeploys the admin** (the
-  owner, 2026-12-02): `install-box` pushes the working tree's `prod-box/` to the box as
-  `/opt/shepherd`, file for file (the owner, 2026-12-03), runs `install` there, which does only
-  what is missing, and then ships the admin. The box holds no checkout of this repo and no git, and
-  its installer and admin come from one working tree; the testbed is installed by the same command.
-  `install` runs on the box as root, builds nothing of the admin, and stays runnable alone. A push
-  replaces `/opt/shepherd` whole, so nothing is edited there by hand: what the box's compose file
-  needs of the box, its domain, `install` writes beside it into `.env`, from `config.json`.
 
 **It already exists, and it is the only road that meets the requirement whole**: every road below
 either writes a browser UI with sign-in and ownership from scratch or goes without one. **It is a
 Vaadin app, which suits Vaadin the company** and the Vaadiners who use it. **One repo describes the
 box**: the naming contract (`shepherd_<id>`, `shepherd/<id>`, `<id>.shepherd`) is written twice, in
-the installer's Bash and in the admin's Kotlin, and the two call each other — every Jenkins job the
-admin creates runs `shepherd-build`, and `shepherd-build` ends by handing the
-built app to the admin's `/jenkins/` endpoint — so a change to either side lands in one commit
-(`D_docker_traefik`). **The
+the installer's Bash and in the admin's Kotlin, and the installer writes the admin's unit and its
+route, so a change to either side lands in one commit (`D_docker_traefik`). **The
 library stops being published** for the same reason: its scope is one box, and reuse by anybody
 else is doubtful. **One deployment needs no configuration surface**: a knob nobody turns is a code
 path nobody drills, so a value becomes configurable only when someone else wants to run the box.
 
-**In a container, the admin is wired like the rest of the box**: Traefik routes it by its labels,
-as it routes every app, and serves it https under the same wildcard; it reaches Jenkins as
-`jenkins:8080` on `admin.int`, with no port published; the build step calls it back on the same
-network, at `int_shepherd:8080` (`D_deploy_endpoint`); and the host carries nothing but Docker. The
-CLI reaches the operator's PATH anyway, as `prod-box/shepherd-cli`, a wrapper that `docker exec`s
-it, linked into `/usr/local/bin` the way the cache purge is linked into cron. It costs the CLI the host's files: a
-descriptor goes in on stdin, as `-f -`. Isolation plays no part: the admin is trusted, and the
-Docker socket makes it root on the box wherever it runs.
-
 Why not CLI only, over SSH, which shepherd2-dokku chose until 2026-11-18 when the requirement had
 been relaxed so that the JVM could go: a Vaadiner has nothing to log in to, and every user needs a
 key and a shell on a box where a shell reaches Docker (`D_single_operator`). Why not a TUI on
-Tuile, reached over SSH: the cheapest to build, and the same key per user. Why not Jenkins' own UI,
-the third-party UI already on the box: Jenkins knows jobs, not projects, so it knows neither the
-descriptor, the container nor the runtime limits; its per-job permissions are a plugin the
-installer turns off;
-and it would have to face the internet, though a hole in it is root on the box (`D_docker_traefik`).
-Why not oauth2-proxy held to vaadin.com in front of something small, a read-only status page
-or a small web UI over the CLI: a gate without ownership, through which everyone could destroy
-every app; the status page answers "is everything up", not "let me register my project"; and the
-small web UI is a web UI written from scratch when one exists. Why not a PaaS's own UI, Dokploy's,
-Coolify's or CapRover's: each comes with its platform, which `D_docker_traefik` turns down, and
-Dokploy's has no Google sign-in; Dokku has no web UI outside Dokku Pro, which is proprietary, paid
-and licence-checked against the public internet (shepherd2-dokku's `design/decisions.md` → *Why is
-the admin shepherd-java-client, driving Dokku directly?*). Why not keep shepherd-java-client a repo
-of its own, consumed from Maven Central: two repos describing one box, a release between every
-change and its first use, and the naming contract mirrored across a repo boundary. Why not ask for
-the deployment's values at install: the answer would be the same every time, and the testbed
-installs unattended. Why not literals in the code: the testbed runs the same build with other
-values, and the box's own `config.json` is where the operator looks for them. Why not run it on the
-host, as a systemd unit on Ubuntu's JRE, as shepherd2-dokku decided (its `design/decisions.md` →
-*Why does the admin run on the host rather than as a Dokku app?*): unattended-upgrades would patch
-the JRE and `shepherd-cli` would read the host's files, but the web admin is the control
-surface and the redeploy pulls a patched JRE anyway, while the host costs a second way for Traefik
-to route (a file-provider route to the host gateway), Jenkins published on a host port, a new road
-for the build step's call back, and a unit, a user, a JRE and a folder more for `install` and
-`uninstall` to keep symmetric. Why not keep publishing the image to Docker Hub: the library's
-reason again, one deployment and a release between every change and its first use. Why not a
-Docker client of the admin's own, docker-java over the socket or a CLI inside the image: a library
-can fall below the daemon's minimum API version after an apt upgrade of `docker.io`, as Traefik's
-built-in client did (`docker-compose.yaml` needs Traefik 3.6+), while the mounted binary moves with
-the daemon; and Ubuntu packages no CLI apart from the daemon. The mounted binary runs in any current base image: Ubuntu 26.04's,
-from docker.io 29.1.3, needs glibc 2.34 at most (read on the dev box, 2026-12-01). Why not drop
-the CLI once Jenkins stopped calling it (`D_deploy_endpoint`), since the web admin does all it
-does: only through a browser, while the CLI makes a box scriptable over SSH, the testbed's above
-all, where a project is registered in one line rather than through a form behind a tunnel; and it
-costs one module and one wrapper (the owner, 2026-12-02).
+Tuile, reached over SSH: the cheapest to build, and the same key per user. Why not a CI server's
+own UI, Jenkins' while it ran on the box: it knows jobs, not projects, so it knows neither the
+descriptor, the container nor the runtime limits; its per-job permissions are a plugin; and it
+would have to face the internet, though a hole in it reaches every app. Why not oauth2-proxy held
+to vaadin.com in front of something small, a read-only status page or a small web UI over the CLI:
+a gate without ownership, through which everyone could destroy every app; the status page answers
+"is everything up", not "let me register my project"; and the small web UI is a web UI written
+from scratch when one exists. Why not a PaaS's own UI, Dokploy's, Coolify's or CapRover's: each
+comes with its platform, which `D_docker_traefik` turns down, and Dokploy's has no Google sign-in;
+Dokku has no web UI outside Dokku Pro, which is proprietary, paid and licence-checked against the
+public internet (shepherd2-dokku's `design/decisions.md` → *Why is the admin shepherd-java-client,
+driving Dokku directly?*). Why not keep shepherd-java-client a repo of its own, consumed from Maven
+Central: two repos describing one box, a release between every change and its first use, and the
+naming contract mirrored across a repo boundary. Why not ask for the deployment's values at
+install: the answer would be the same every time, and the testbed installs unattended. Why not
+literals in the code: the testbed runs the same build with other values, and the box's own
+`config.json` is where the operator looks for them. Why not publish the admin, as an image or a
+package: the library's reason again, one deployment and a release between every change and its
+first use. Why not a Docker client of the admin's own, docker-java over the socket: a library can
+fall below the daemon's minimum API version after an apt upgrade of `docker.io`, as Traefik's
+built-in client did (`docker-compose.yaml` needs Traefik 3.6+), while the host's own `docker`
+moves with the daemon (`D_admin_on_host`).
 
-The cost. **A JVM runs on the box**, the admin's, beside Jenkins'. **Its JDK is as fresh as the
-last redeploy**: nothing else pulls the base image. **A redeploy restarts the admin**, so a build
-that hands its app over in those seconds fails, and the app keeps its previous image until its next
-build. **The admin holds root over every app**: it drives Docker through
+The cost. **A JVM runs on the box**, the admin's, and it is the box's control plane: it polls and
+builds too (`D_own_builder`). **A redeploy restarts the admin**, ending the build under way, which
+the poll starts again. **The admin holds root over every app**: it drives Docker through
 its socket, so its sign-in is the box's real security perimeter (`D_single_operator`,
 `D_admin_login`). **The Vaadin app is ours to keep up**: Vaadin, Kotlin and every other dependency
 move, and nobody else upgrades them. **A fix v1 also needs is made twice** until v-herd.eu retires,
 in the frozen repo and here. **Another deployment edits the installer**, since the values are
 written there and never asked for.
 
+## D_admin_on_host — Why does the admin run on the host as a systemd unit, rather than in a container?
+
+**The admin is the unit `shepherd-admin`** (the owner, 2026-12-03): `install` copies
+`prod-box/shepherd-admin.service` into `/etc/systemd/system` and enables it, and it runs
+`shepherd-web` as the system user `shepherd`, in the group docker, on Ubuntu's
+`openjdk-25-jre-headless`, the latest LTS, though the build targets 21 (the owner, 2026-12-03). It
+listens on 127.0.0.1:8080 alone. Traefik, on the host's network, reaches it there by a route
+`install` writes from `config.json`'s domain, `dynamic/admin.yaml` beside the testbed's certificate
+file, which also redirects the bare domain to the guide. It drives Docker with the host's own
+`docker`, from `docker.io`.
+
+- **One command from the dev box installs the box, updates it and redeploys the admin** (the
+  owner, 2026-12-02): `install-box` pushes the working tree's `prod-box/` to the box as
+  `/opt/shepherd`, file for file (the owner, 2026-12-03), and runs `install` there, which does only
+  what is missing; then it builds `shepherd-web` on the dev box in production mode, stamped with
+  `git describe` for the menu's foot, ships it into `/var/opt/shepherd/shepherd-web`, swaps it in
+  and restarts the unit. The box holds no checkout of this repo and builds nothing of the admin,
+  and its installer and admin come from one working tree; the testbed is installed by the same
+  command. A push replaces `/opt/shepherd` whole, so nothing is edited there by hand: what the
+  box's compose file needs of the box, its domain, `install` writes beside it into `.env`, from
+  `config.json`.
+- **A user of its own, under systemd's sandbox.** The group docker is root over the box anyway, so
+  the user and the sandbox guard against a bug that only reads or writes a file, not one that runs
+  code. The unit lets the admin write its state, `/var/opt/shepherd/admin`, the user's, and nothing
+  else; `config.json` and the two tokens are root's and readable by its group, which `install`
+  checks at every run; Traefik's certificates and the rest of `/etc/shepherd` it can't read. On the
+  testbed, as the admin in its mount namespace: a write outside its state refused, the TLS key, the
+  Cloudflare token's folder and `/root` denied (`testing.md` → *admin-on-host*).
+- **Its temp folder and `HOME` are the unit's private `/var/tmp`**, on disk, since `/tmp` is RAM on
+  Ubuntu 26.04 (`R_install`), and a build's checkout and slug pass through the temp folder.
+
+**The container was packaging, not isolation**: the Docker socket makes the admin root on the box
+wherever it runs (`D_single_operator`), and the builds are the same containers from either place
+(`D_build_sandbox`), so the two barely differ in security (the owner, 2026-12-03). **The host
+buys** the JRE, git and ssh from Ubuntu's archive, patched by unattended-upgrades, git and ssh from
+the next poll on, where an image is patched only when it is rebuilt; a redeploy that swaps a folder
+and restarts, where the container needed an image built on the box, from Docker Hub's Temurin with
+apt inside; a fixed address for the CLI and the doctor; and no admin network, `Dockerfile` or
+mounted `docker` binary. **The admin is the box's control plane now** (`D_own_builder`,
+`D_control_api`), and in the owner's words, "it feels weird if it's wrapped in a container,
+mounting lots of host filesystem inside".
+
+Why not the container, `int_shepherd` on `admin.int`, from the image `shepherd-admin` the box built,
+as from 2026-12-01 to 2026-12-03: it was wired like the rest of the box, routed by its labels as
+every app is, reaching Jenkins on `admin.int` and reached back by the build step there, with nothing
+on the host but Docker. With Jenkins gone, only the labels were left of that, against the patch lag,
+the image built on the box and four mounts, the host's `docker` binary among them; its file
+confinement is what the user and the sandbox give back. Why not run the unit as root: a bug that
+reads a file would read `acme.json` and the Cloudflare token. Why not Temurin from Adoptium's apt
+repository: a channel from outside Ubuntu's archive, for nothing Ubuntu's JRE lacks. Why not
+releases side by side with a link switching between them, as the Dokku variant planned for its admin
+on the host (shepherd2-dokku's `design/decisions.md` → *Why does the admin run on the host rather
+than as a Dokku app?*): a rollback is a redeploy of the commit before, from the dev box.
+
+The cost. **A JRE patch takes effect at the admin's next restart**, which ends the build under way;
+whether needrestart restarts it on the box after unattended-upgrades is **[unverified]**. **The
+host carries a user, a unit and three packages**, `openjdk-25-jre-headless`, `git` and
+`openssh-client`, which `install` adds and `uninstall` removes, the packages aside. **Traefik's
+route to the admin is a file**, not a label, which `install` rewrites at every run. **A port on
+loopback is open to every process on the host**: the box runs nobody else's (`D_single_operator`),
+and the API wants its token (`D_control_api`).
+
+## D_control_api — Why does `shepherd-cli` call the admin's REST API, with a token, on the host's loopback?
+
+**The web admin is the box's control plane, and the CLI its client** (the owner, 2026-12-03:
+"shepherd-web turned into a main controlling system that is critical to keep it running, and
+shepherd-cli should now control shepherd-web"). The admin answers `/api/*` with `ApiServlet`, Javalin
+in a servlet beside Vaadin's, its own Jetty and Jackson left out and JSON by kotlinx.serialization;
+its doc comment lists the routes. `shepherd-cli` is Bash over `curl` and `jq`, both on the box
+already, as the other box scripts are, and Ruby if the Bash grows hairy (the owner, 2026-12-03). It
+gains a verb when a script or the testbed needs one, and does not mirror the web admin.
+
+- **Every request carries a token**, `/etc/shepherd/api-token`: random, written by `install` when
+  missing, root's and readable by the admin's group, sent as `Authorization: Bearer`. The admin
+  reads it at every request, so a new one is the file deleted and `install` run again, with no
+  restart.
+- **The API answers on the host's loopback alone**: Traefik's route to the admin leaves `/api` out,
+  so `shepherd-cli` calls `127.0.0.1:8080` as root on the box, and the dev box reaches it through
+  SSH, `ssh BOX shepherd-cli …`. Through Traefik it is Traefik's own 404, and no container reaches
+  the loopback (`R_bridge`).
+
+**One process owns the state**: the queue, the build under way and a shutdown are the build
+worker's memory (`D_own_builder`), and the descriptors, the deploy keys and the build records have
+one writer. With the CLI a JVM of its own over the same files, the prototype had to keep the queue,
+the build under way and the shutdown flag as files only so the other JVM could see them, and every
+write had to be safe against the other process. **No JVM per call and no `docker exec`**: `-f FILE`
+reads the host's own file, `-f -` stdin, and the doctor asks the API whether builds are shut down.
+**The box is scriptable without a browser**, the testbed's above all, where a project is registered
+in one line rather than through a form behind a tunnel.
+
+Why not the CLI in Kotlin, the `shepherd-cli` Gradle module until 2026-12-03, run in the admin's
+container through `docker exec`: a JVM start per call, a second distribution in the image, the
+queue as files, and stdin and a TTY passed through a wrapper. Why not drop the CLI once Jenkins
+stopped calling it (asked 2026-12-02): the web admin does all it does, but only through a browser,
+and the CLI makes a box scriptable over SSH (the owner, 2026-12-02). Why not the API over https,
+through Traefik: one route away, but a root-equivalent token on the internet, for the one person
+who has SSH anyway. Why not the web admin's users over Basic auth, rather than a token: Google
+users have no password, and password `USER`s would need `canEdit` in every route. Why not a plain
+servlet rather than Javalin: the owner chose Javalin (2026-12-03), the way Vaadin Boot documents
+REST and the way the deploy endpoint for Jenkins had used it.
+
+The cost. **The CLI needs the web admin up**: a wedged admin takes the CLI with it; the doctor,
+which needs no admin, says so, and the way out is `systemctl restart shepherd-admin`. **The token is root over
+every app**: whoever reads it registers a project from any repo and runs its code
+(`D_single_operator`, `D_admin_login`). **A second web framework in the admin**, Javalin beside
+Vaadin.
+
 ## D_doctor — Why is the box's health check a script on the host that fails `install-box`, rather than a verb of the admin's CLI?
 
 **`shepherd-doctor` checks what nothing else watches** (the owner, 2026-12-01; built 2026-12-03).
 Every part of the box restarts itself: Docker's restart policy, the compose file's
 `restart: always`, Traefik's renewal ticker. So a part that stays down goes unnoticed until a user
-reports it: a Jenkins left quieting down after an upgrade, an app whose container is gone, a
-wildcard whose renewals fail. It checks the three `int_*` containers, the admin and Jenkins
-answering, Jenkins out of quiet-down, the certificate Traefik serves for `admin.<hostDNS>`, and
-every built project's container and its app through Traefik; its header has each check and its
+reports it: builds left shut down after an upgrade, an app whose container is gone, a wildcard
+whose renewals fail. It checks `int_traefik` running, the admin's unit active, the admin answering
+with its builds not shut down, the certificate Traefik serves for `admin.<hostDNS>`, and every
+built project's container and its app through Traefik; its header has each check and its
 threshold. It only reads, so it is safe at any hour, and it exits 1 naming what is wrong.
 
-**On the host, in Bash, because the admin is one of the things it checks**: `shepherd-cli` runs
-inside `int_shepherd` and stops with it. The doctor reads what the admin reads anyway, the
-descriptors with `jq`, Docker with `docker inspect`, Jenkins' JSON API with the password `install`
-wrote, and probes each app the way users reach it: through Traefik on the box's own :443, by name.
+**On the host, in Bash, because the admin is one of the things it checks**: `shepherd-cli` is the
+admin's client and stops with it (`D_control_api`). The doctor reads what the admin reads anyway,
+the descriptors with `jq` and Docker with `docker inspect`, asks systemd for the admin's unit and
+the admin's API, with the token `install` wrote, whether builds are shut down, and probes each app
+the way users reach it: through Traefik on the box's own :443, by name.
 
 **`install-box` runs it last and fails when it finds a problem**, though the box is installed by
 then: after an install, a problem is for the operator to see, not to scroll past. Not `install`,
@@ -850,7 +966,7 @@ holds its network, since Docker removes no network a container is attached to, a
 is reported anyway. Why not read Traefik's routers from its API: the API is off (the compose
 file's Traefik flags), so a missing route shows as Traefik's own 404, the body `404 page not
 found`, which a Go app answering the same text would hide. Why not wait for the apps: each gets
-15 s, and Jenkins, the slowest to start, a minute and a half. On the testbed every app answered
+15 s. On the testbed every app answered
 within 34 s of the reboot command (`testing.md` → *reboot*), and the doctor passed 13 s after the
 boot (*doctor*); an app slower to boot than that reads as a problem until a second run.
 
@@ -863,31 +979,21 @@ its default certificate.
 
 Shepherd has always had users, each seeing, creating, editing and deleting only their own projects,
 and nothing under the admin can carry that. **Docker has no users**: whoever reaches its socket
-starts any container, privileged ones included, and so holds every app and the host. **Jenkins'
-permissions per job are a plugin** the installer turns off, and Jenkins is meant to be hidden from
-the internet anyway. So "every user gets a shell" is not a mapping of the old model; it is its
-removal.
+starts any container, privileged ones included, and so holds every app and the host. So "every
+user gets a shell" is not a mapping of the old model; it is its removal.
 
 - **Exactly one person holds a key: the operator**, root over SSH, keys only. They run `docker`,
-  `docker compose` and `shepherd-cli` from one shell, and are the one person who reaches Jenkins.
+  `docker compose`, `systemctl` and `shepherd-cli` from one shell, `shepherd-cli` with the control
+  API's token, which only root and the admin read (`D_control_api`).
 - **Every other user is in the web admin and never gets a key** (`D_java_admin`). Ownership lives
   in the admin: a user sees and edits the projects `Project.canEdit()` allows, those they own or
   are an additional admin of, and only an `ADMIN` sees all of them, registers a project for someone
   else or names its additional admins.
-- **Jenkins has one account**, `admin`, with a random password that `install` writes to
-  `/etc/shepherd/jenkins/admin-password`. Jenkins reads that file at every start (JCasC), and the
-  admin reads the same file to drive it, so the password has one copy, and a new one is the file
-  deleted, `install` run again and both containers restarted (the owner, 2026-12-01). Jenkins is
-  hidden from the internet: no router, no published port; the operator reaches it through an SSH
-  tunnel. Why not keep the password in `config.json` as well: two copies, and a re-run could make
-  no new one once `config.json` exists, since it is never rewritten. Why not no account at all,
-  since nothing routes to Jenkins: one missing label routes it (`R_traefik`), and its script
-  console is root on the box.
 - **Root over every app is acceptable for the admin.**
-- **The emergency path is the operator over SSH with plain `docker` and `docker compose`.**
-  Stopping, starting, inspecting and reading the logs of any container, the admin's own included,
-  needs no JVM. What needs the admin is turning a descriptor into a container: a registration, a
-  changed setting, the deploy at the end of a build.
+- **The emergency path is the operator over SSH with plain `docker`, `docker compose` and
+  `systemctl`.** Stopping, starting, inspecting and reading the logs of any container, and of the
+  admin's unit, needs no JVM. What needs the admin is turning a descriptor into a container: a
+  registration, a changed setting, the deploy at the end of a build.
 
 **Every way of giving a second person a shell gives them the Docker socket**, and with it every app
 and the host, while still giving nobody a browser sign-in. **The admin enforces ownership in its
@@ -899,9 +1005,7 @@ running apps, and never the operator their box.
 Why not a key per user in the `docker` group: root on the box for everyone, with no line between
 one user's containers and another's. Why not a Docker authorization plugin holding each user to
 their own containers: a security-critical component in Docker's own request path, ours to write or
-adopt and keep, and still no browser sign-in and no self-registration. Why not Jenkins' users with
-per-project permissions: Jenkins knows jobs, not containers or descriptors; its per-job permissions
-are the plugin the installer turns off; and Jenkins would have to face the internet. Why not a TUI
+adopt and keep, and still no browser sign-in and no self-registration. Why not a TUI
 each user reaches over SSH: a key per user, which is the shell above.
 
 The cost. **The admin's sign-in is the box's real security perimeter.** The Google domain
@@ -966,26 +1070,27 @@ configured without it.
 ## D_quota — Why does the admin enforce the memory quota, and nothing enforce it on the operator?
 
 Each project claims a runtime memory limit, every build gets the box's one build cap, and Docker
-enforces each: `docker run -m` on the app's container, and `docker update` on `int_jenkins`, which
-holds the build and Jenkins with it (`D_rootless_build`). A limit is a ceiling, not a reservation, so the box's memory is shared
-on promise, and nothing in Docker sums the promises or refuses the one that doesn't fit.
+enforces each: `docker run -m` on the app's container, and on the build's (`D_build_sandbox`). A
+limit is a ceiling, not a reservation, so the box's memory is shared on promise, and nothing in
+Docker sums the promises or refuses the one that doesn't fit.
 
 - **`Projects.validate()` refuses any create or update that would take the box over
-  `memoryQuotaMb`**: every project's runtime memory plus the build cap once, since Jenkins runs one
-  build at a time, `numExecutors: 1` in `prod-box/jenkins/casc.yaml`. It also holds each project
-  under `maxProjectRuntimeResources`.
+  `memoryQuotaMb`**: every project's runtime memory plus the build cap once, since the admin runs
+  one build at a time (`D_own_builder`). It also holds each project under
+  `maxProjectRuntimeResources`.
 - **One build cap for every project** (the owner, 2026-12-02): `buildResources` in `config.json`,
   4 GB and 4 CPUs as `install` writes it; a project can't ask for more or less. "That's also how
-  Heroku used to work: unconfigurable caps for projects I think". As each build starts,
-  `shepherd-build` calls the admin's `/jenkins/projects/<id>/build` (`D_deploy_endpoint`), which
-  caps `int_jenkins` at it with `docker update`, memory and swap alike, so an edit to `config.json`
-  applies at the next build, and a recreated `int_jenkins` is capped before it builds anything. The
-  cap holds Jenkins too, so `memoryQuotaMb` sets nothing aside for it. A box with fewer CPUs than the cap
-  gives a build all of its own, since Docker refuses a `--cpus` above the host's count.
+  Heroku used to work: unconfigurable caps for projects I think". The admin reads it as each build
+  starts and runs the build's container under it, memory and swap alike, so an edit to
+  `config.json` applies at the next build. A box with fewer CPUs than the cap gives a build all of
+  its own, since Docker refuses a `--cpus` above the host's count. An overrun is the build
+  container's own out-of-memory kill, which the admin names in the build's log: on the testbed, a
+  build over a 512 MB cap failed with "the build ran out of its 512 MB" (`testing.md` →
+  *build-edges*).
 - **The sum is read from the descriptors**, the source of truth Docker is converged onto, so a
   project counts from its registration, before its first build has made a container.
-- **Both front-ends go through it**: the web admin and the CLI create and update through the same
-  client.
+- **Both front-ends go through it**: the web admin and the CLI create and update through
+  `Projects`, the CLI by the control API (`D_control_api`).
 - **A hand `docker run` or `docker update`, or a descriptor edited in place, bypasses it**, and
   that is accepted; the operator's supported edit, `shepherd-cli update -f -`, is validated
   (`D_admin_state`). `stats`, in the CLI and in the web admin, shows the quota beside the host's
@@ -1006,135 +1111,57 @@ component in Docker's path, ours to keep, and the one person it would stop is th
 it. Why not report only, a cron that complains: users would over-commit the box first and hear of it
 after, when every one of them already passes through the admin. Why not a build cap per project,
 the descriptor's until 2026-12-02: one build runs at a time and the quota reserved the largest
-anyway, so a lower cap protected nothing, and a higher one was the box's raised for all. Why not
-hand the cap to the Jenkins job as an env var: a job is rewritten only when its project is saved,
-so an edited `config.json` would not reach it. Why not cap `int_jenkins` once, at the admin's
-start or in `docker-compose.yaml`: `docker compose up -d` after a rebuild of Jenkins' image recreates
-it uncapped while the admin runs on, and Compose can't read `config.json`, so a copy in `.env` would
-be the fact twice. Why no setting for the builds that run at once,
-`concurrentJenkinsBuilders` until 2026-12-02 (the owner): it repeated `casc.yaml`'s executors by
-hand, and every build runs under `int_jenkins`' one cap, so a second executor would split that cap
-rather than add one (`D_rootless_build`). Not explored: `--memory-reservation`, a soft claim
-in place of limits, letting the kernel arbitrate (`R_resource_limits`).
+anyway, so a lower cap protected nothing, and a higher one was the box's raised for all. Why no
+setting for the builds that run at once, `concurrentJenkinsBuilders` until 2026-12-02 (the owner):
+the quota reserves one build cap, for the one build, and a second build at once would want a second
+reserved (`D_own_builder`). Not explored: `--memory-reservation`, a soft claim in place of limits,
+letting the kernel arbitrate (`R_resource_limits`).
 
 The cost. **The quota holds on the operator's path only as far as their discipline does**, and a
 lapse shows only in the host's memory, since the quota counts descriptors. **The build cap is
 claimed box-wide whether a build needs it or not**: raising it for one hungry project raises it for
-all, and lowers what every project's runtime may claim. **A build gets the cap less Jenkins' share**,
-about 500 MB. **A build needs the admin up**: the admin caps it as it starts, and takes the app over
-after (`D_deploy_endpoint`). **One executor is assumed, not read**: a second in `casc.yaml` would
-split the one cap between two builds.
+all, and lowers what every project's runtime may claim.
 
-## D_build_timeout — Why is every build cut at one deadline, inside its own container, rather than by Jenkins?
+## D_build_timeout — Why is every build cut at one deadline, inside its own container, rather than by the admin's own timer?
 
 **Every build gets the same time, `buildTimeoutMinutes` in `config.json`, 15 as `install` writes
 it** (the owner, 2026-12-02: "for a demo, 15 minutes should be plenty", "a global setting"). The
-build step asks the admin for it with the build's caps (`D_quota`) and runs herokuish's `/build`
+admin reads it as the build starts, with the build's caps (`D_quota`), and runs herokuish's `/build`
 under `timeout`, inside the build container: at the deadline the build's processes die, the
-container exits by itself, and the build step removes it and fails the job with "the build ran past
-its 15-minute limit". **Jenkins' own timeout stays, at 60 minutes**, a backstop for a hang outside
-the build container, the clone or the deploy; the setting is held to 50, so those still fit.
-Fifteen minutes is room to spare: `hello-maven` builds in under a minute and a Vaadin Gradle app
-cold in under five (`R_vaadin_builds`), while a build thrashing at its memory cap ran 27 minutes
-before the kernel killed it (`R_memory_cap`), the one executor held all along.
+container exits by itself, and the admin removes it and fails the build with "the build ran past
+its 15-minute limit". On the testbed a buildpack that hung under a 1-minute limit was cut after
+61 s, with nothing of it left running (`testing.md` → *build-edges*). **The admin's own timer
+stays, at 60 minutes**, a backstop around the build container's `docker run` for a hang `timeout`
+can't reach, the image's pull or the tars in and out; the setting is held to 50, so those still
+fit. Fifteen minutes is room to spare: `hello-maven` builds in under a minute and a Vaadin Gradle
+app cold in under five (`R_vaadin_builds`), while a build thrashing at its memory cap ran 27
+minutes before the kernel killed it (`R_memory_cap`), the one build slot held all along.
 
-Why not Jenkins' timeout alone, at the configured minutes, which every job carried at 15 until
-2026-12-02: a job's XML is written when its project is saved, so an edited `config.json` would not
-reach the jobs already there, and the build's own deadline names its cause in the log. An abort
-left nothing of a podman build behind (`R_nested_podman`); under the Docker socket it left the
-build running until Jenkins escalated to KILL, since the `docker` client forwarded the signal to the
-build container's PID 1, which ignores it (`R_resource_limits`). Why not a deadline per project: the same answer as the build cap's
+Why not the admin's timer alone, or Jenkins', which every job carried at 15 until 2026-12-02: the
+build's own deadline names its cause in the log, and killing the `docker` client leaves the build
+running, since the client forwards the signal to the build container's PID 1, which ignores it
+(`R_resource_limits`). Why not a deadline per project: the same answer as the build cap's
 (`D_quota`).
 
 The cost. **A build that genuinely needs longer fails**, every time, until the operator raises the
-deadline for every project. **Two timers**, the build's and Jenkins' backstop, which the config's
+deadline for every project. **Two timers**, the build's and the admin's backstop, which the config's
 ceiling keeps in order.
-
-## D_deploy_endpoint — Why does the build step hand the built app to the admin over HTTP, with a token, rather than through the admin's CLI or a shared folder?
-
-**Jenkins clones and builds; the admin deploys** (the owner, 2026-12-02). The build step reaches the
-admin at `http://int_shepherd:8080/jenkins/` on `admin.int`: `POST projects/<id>/build` as the build
-starts, which caps `int_jenkins` and answers the caps, the deadline and the herokuish image to
-build on (`D_quota`, `D_build_timeout`, `D_buildpack`), and `PUT projects/<id>/slug` with the built
-`/app` as a tar. The admin unpacks it as root in a container from `shepherd-runtime`, `app/` alone, commits that
-as `shepherd/<id>`, restarts the project on it, and answers once the container is up; the job fails
-with the admin's error in its log when the deploy does (`curl --fail-with-body`). The endpoints are
-Javalin in a servlet beside Vaadin's, `JenkinsServlet`, the way Vaadin Boot documents REST.
-
-- **Every request carries a token** (the owner, 2026-12-02), `/etc/shepherd/jenkins/deploy-token`,
-  random, which `install` writes beside Jenkins' password: Jenkins reads it under `/run/secrets` at
-  every build, the admin under `/etc/shepherd` at every request. **`admin.int` is not private from
-  the two sides that matter**: Traefik routes every path on the admin's port to the internet unless
-  told otherwise, and every build runs in Jenkins' own network namespace (`D_rootless_build`), so it
-  reaches `admin.int` itself: a build's call without the token was refused 401 there
-  (`R_nested_podman`). Without the token, anyone on the internet or any
-  project's build would replace any app's code, and the replacement would start with that project's
-  runtime env vars, secrets included.
-- **Traefik leaves `/jenkins` out**: the admin's router rule is `Host(…) && !PathPrefix(/jenkins)`
-  (`prod-box/docker-compose.yaml`), so a leaked token isn't open to the whole internet.
-- **The slug reaches curl through a file**, in the build step's temp folder: from a pipe, curl holds
-  the whole body in memory, about 210 MB for a Vaadin app, and would upload an empty or cut-off tar
-  after a failed build. From a file it sends the length, so an upload cut short fails at Jetty
-  rather than deploying a short tar. The file lives one build, never in the checkout, which the next
-  build streams in whole.
-- **The request stays open through the commit and the restart**: Jetty's idle timeout cuts a stalled
-  read or write, not a handler at work (`R_jetty_idle_timeout`).
-- **One image per project, and no rollback** (the owner, 2026-12-02). Each commit carries the label
-  `shepherd.project=<id>`; once the new container runs, the admin prunes the project's images that
-  lost the tag to it, and a delete prunes them all. A build that passes replaces the app for good: a
-  broken app is repaired by a commit and the rebuild it starts. A build that fails, in the build
-  step or at the slug's import, leaves the running app and its image as they were, and the prune
-  never takes an image a container runs (`R_run_image`).
-- **Starting a build is a POST, per project**: it changes the box, and a job whose project was
-  deleted fails with 404 before it builds anything.
-
-**It is a road to the admin that needs no Docker socket**, which Jenkins doesn't have
-(`D_rootless_build`). **The deploy lives where the app's container is run**: the
-image's name and the commit sit in `TraefikDockerRuntimeContainerSystem` beside the `docker run`
-that starts it, so the build step no longer names `shepherd/<id>`. **Extracting `app/` alone** keeps
-a crafted slug off the runtime image's `/start` and `setuidgid`.
-
-Why not the CLI through `docker exec`, until 2026-12-02: it needs the Docker socket in Jenkins, and
-a JVM start per call. Why not a slugs folder, `/var/opt/shepherd/slugs/<id>.tar` with the id alone
-over HTTP: the last slug is kept already, as the top layer `docker commit` gives `shepherd/<id>`,
-and a redeploy without a rebuild is that image's restart. Moving a slug onto a new `shepherd-runtime`
-isn't a use either: a slug runs only on the herokuish that built it, so a pin bump rebuilds
-(`D_buildpack`). The folder would be a second copy of every app, 200 to 300 MB each; a folder and two
-mounts for `install` and `uninstall`; and a file nobody removes, since the admin mounts it read-only
-and Jenkins never hears that a project was deleted. Why not leave the endpoint open on `admin.int`,
-the owner's first thought: the token bullet. Why not hand the admin the checkout, the admin building
-and Jenkins only polling: one engine and the build's own cap, but it breaks the picture of Jenkins as
-the one that clones and builds (the owner, 2026-12-02). Why not leave the old images to the weekly
-prune: they pile up per build, not per app, 200 to 300 MB each, so a project with ten commits in a
-week left about 3 GB. Why not keep the previous build as `shepherd/<id>:previous` for a rollback:
-nothing rolls back, and it would double every app's images (the owner, 2026-12-02).
-
-The cost. **A build needs the admin up at both ends**: a deploy that meets the admin restarting
-fails, and the next commit or the *Build* button retries it. **A deploy whose `docker run` fails
-after the commit leaves the app down**: the old container goes before the new one starts under its
-name, and the new image already holds the tag. Accepted (the owner, 2026-12-02): it takes a broken
-daemon or a full disk, and closing it would start every restart's container under a second name. **The slug crosses `admin.int` once
-per build**, and sits on Jenkins' disk for the build's last minute. **A second web framework in the
-admin**, Javalin beside Vaadin, for two routes. **Whoever holds the token deploys any project**:
-Jenkins holds it, so a hole in Jenkins replaces any app's code, and the replacement starts with that
-project's runtime env vars, secrets included. It is the worst such a hole does, with no socket in
-Jenkins (`D_rootless_build`).
 
 ## D_admin_namespace — Why are project ids beginning with `admin` or ending in `-admin` reserved?
 
 A project's id is its hostname, `https://<id>.v-herd.app`, and hostnames there are first-come. The
 admin plane lives under the same wildcard: the web admin at `admin.<domain>`, and in v2 Jenkins at
-`jenkins-admin.<domain>`, a router gone now that Jenkins is hidden. Any admin surface still to
+`jenkins-admin.<domain>`, gone with Jenkins. Any admin surface still to
 come, a status page or a build-log view, is reached over https as well, and so needs a name under
 the wildcard.
 
 - **`admin`, any id ending in `-admin`, and any id beginning with `admin` are refused**:
   `jenkins-admin` as well as `admin-status` and `admintools`.
-- **The admin checks it at its own entry point**, in `createProject` and in `validate()`, so the
+- **The admin checks it at its own entry point**, in `Projects.create` and in `validate()`, so the
   web admin and the CLI refuse alike. Nothing else is reserved.
 
 **A namespace is far cheaper to reserve than to reclaim.** Reclaiming one means renaming a live
-project, and the id is its URL, its container, image and network, its Jenkins job, its descriptor
+project, and the id is its URL, its container, image and network, its descriptor, its builds
 and its build cache volume (`D_buildpack`): a destroy-and-recreate that loses the cache and breaks
 every link to the app. Reserving costs one expression, paid once. **The wildcard certificate already
 covers the name** (`D_wildcard_cert`), so an admin surface needs no certificate work, only a name
@@ -1158,15 +1185,14 @@ the only person who can start a container by hand is the operator the rule is fo
 The admin keeps two kinds of file: the box-wide settings, which the installer writes and the
 operator edits, and its state, which it writes as users work. v2 kept both in `/etc/shepherd/java`.
 
-- **`/etc/shepherd/config.json` is configuration alone**: the installer writes it once, root-only,
-  and never rewrites it; the operator edits it; `int_shepherd` mounts `/etc/shepherd` read-only, so
-  the admin cannot write there even by mistake. Jenkins' password is beside it, in
-  `jenkins/admin-password`, owned by Jenkins' uid 1000 (`D_single_operator`).
+- **`/etc/shepherd/config.json` is configuration alone**: the installer writes it once, root's and
+  readable by the admin's group, and never rewrites it; the operator edits it; the admin's unit
+  keeps `/etc` read-only, so the admin cannot write there even by mistake (`D_admin_on_host`).
 - **The state is in `/var/opt/shepherd/admin`**: each project's descriptor as `projects/<id>.json`,
-  the user registry as `users.json`, and the admin's random password as `admin-password`, 0600
-  (`D_admin_login`). The folder
-  is root-only and mounted read-write into `int_shepherd` at the same path, so a path the admin logs
-  is one the operator can open.
+  a private project's deploy key as `deploy-keys/<id>` (`D_private_repos`), each project's builds
+  as `builds/<id>/<n>.json` with `<n>.log` beside it (`D_own_builder`), the user registry as
+  `users.json`, and the admin's random password as `admin-password`, 0600 (`D_admin_login`). The
+  folder is the admin's user's, 0700, and the one place its unit lets it write.
 - **One JSON file per record, each write atomic**: the new content goes to a temp file beside the
   old one, is flushed, and is renamed over it; a listing reads only `*.json`.
 - **The operator changes a descriptor through the admin**: `shepherd-cli show -p <id>` into a file,
@@ -1176,46 +1202,42 @@ operator edits, and its state, which it writes as users work. v2 kept both in `/
   (the owner, 2026-12-01).
 
 **A file in `/etc` invites an edit, and nothing makes that edit take.** A project's settings live
-three times: in its descriptor, in its Jenkins job (the build env vars and limits, the repo and
-branch) and in its container (the runtime env vars, limits and labels). A descriptor edited in place
-reaches the container at the next build unvalidated, since the build step's `restart` reads it
-afresh and never calls `validate()`; it never reaches the Jenkins job; and an `update` from the same
-file sees no change, since `updateProject` picks a rebuild or a restart by comparing against the
-stored descriptor. Through `update -f -` the same edit is validated and lands everywhere it must.
+twice: in its descriptor and in its container (the runtime env vars, limits and labels). A
+descriptor edited in place reaches the container at the next build unvalidated, since the build's
+deploy reads it afresh and never calls `validate()`; and an `update` from the same file sees no
+change, since `Projects.update` picks a build or a restart by comparing against the stored
+descriptor. Through `update -f -` the same edit is validated and lands everywhere it must.
 Where the file lives is what says "not yours to edit"; the format need not. **`/var/opt` is where a
 package under `/opt` keeps its variable data** (`hier(7)`, read on the dev box 2026-12-01), and
-`/var/opt/shepherd` already held Jenkins' home and the certificates. GitLab's Linux package splits
+`/var/opt/shepherd` already held the certificates. GitLab's Linux package splits
 the same way, its settings in `/etc/gitlab/gitlab.rb` and its data under `/var/opt/gitlab`
 ([configuration](https://docs.gitlab.com/omnibus/settings/configuration/), read 2026-12-01).
 **Files are enough**: about fifty records of a dozen fields, read far more often than written, so
 transactions buy nothing, and the files stay readable with `cat` and `jq` on the emergency path,
 when the JVM is what's broken (`D_single_operator`). **A torn file would break every user**: the
-project list and `validate()`'s quota both load every descriptor. **Nothing survives an uninstall
-because nothing kept would come back by itself**: `uninstall` takes every Jenkins job, image and
-container, and `install` reads no descriptor, so a kept project lists but neither builds nor runs;
-the registry need not survive (`D_admin_login`); and a box comes back the way a lost one does, each
-project registered again (`D_no_backup`).
+project list and `validate()`'s quota both load every descriptor. **Nothing survives an uninstall**
+(the owner, 2026-12-01): a box comes back the way a lost one does, each project registered again
+(`D_no_backup`), and the registry need not survive (`D_admin_login`).
 
 Why not keep the state in `/etc/shepherd`, as v2 did: the edit above, invited and then lost. Why not
 `/etc/opt/shepherd` for the settings, where `hier(7)` puts a `/opt` package's configuration:
 `/etc/shepherd` is where an operator looks, and GitLab keeps `/etc/gitlab` the same way. Why not
 SQLite: a native JDBC driver, schema migrations, and `sqlite3` for every read by hand. Why not H2:
-two JVMs use the store, the web admin and every `shepherd-cli` that `docker exec` starts, the build
-step's `restart` among them, and an embedded H2 database "may only be open in one virtual machine
-(and class loader) at any time"; its mixed mode lets a second process in by making the first its
-server ([features](https://h2database.com/html/features.html), read 2026-12-01), and either way
-`cat` and `jq` are lost. A database would earn its place with history (who changed what) or build
-records. Why not keep the projects across an uninstall, as apt's `remove` keeps what `purge`
-deletes, and GitLab's `gitlab-ctl uninstall` keeps what `cleanse` deletes: a kept descriptor needs
-something to converge Jenkins and Docker back onto it, a missing job, network and image, and
-nothing does that yet.
+the admin is the one process over the store now (`D_control_api`), as an embedded H2 database
+wants, since it "may only be open in one virtual machine (and class loader) at any time"
+([features](https://h2database.com/html/features.html), read 2026-12-01), but `cat` and `jq` would
+be lost on the emergency path. A database would earn its place with history (who changed what);
+three builds a project are three small files. Why not keep the projects across an uninstall, as
+apt's `remove` keeps what `purge` deletes, and GitLab's `gitlab-ctl uninstall` keeps what
+`cleanse` deletes: deferred, not refused (the owner, 2026-12-01); a kept descriptor would come back
+by itself now, built at the admin's first poll, and `uninstall-keeps-projects.md` holds the rest.
 
 The cost. **Lost updates are possible, and accepted**: the web admin and a CLI `update` can both
 read, change and write one descriptor at once, and two creates, even both in the web admin, can
 both pass the quota; the rename prevents a torn file, not that. They are rare, and the next save
 repairs them. **An uninstall loses every project**: each is registered again, its env vars and
 licence keys entered again. **An edit in place is unsupported but not prevented**: root can still
-write the file, and the next build's `restart` runs it unvalidated, as `D_quota` already accepts
+write the file, and the next build's deploy runs it unvalidated, as `D_quota` already accepts
 of the operator.
 
 ## D_no_backup — Why is there no backup of the box?

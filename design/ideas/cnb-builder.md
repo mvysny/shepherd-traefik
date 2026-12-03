@@ -21,10 +21,11 @@ were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the o
 - **The 3 GB cap: solved.** The lifecycle's phases run as five `docker run`s from the pinned
   builder, no `pack`; the builder phase alone runs the build, and it is capped and has no socket.
   The analyzer and the exporter, the lifecycle's own code, get the socket (`R_cnb_lifecycle`). That
-  is `v-herd-next/nx-build-cnb`, about twice `shepherd-build`'s glue.
-- **Since `D_rootless_build`, Jenkins has no Docker socket**: the phases would run on podman inside
-  `int_jenkins`, and the analyzer and the exporter would need podman's own API socket, or the
-  lifecycle's export to an OCI layout the admin imports. Neither tried.
+  is `v-herd-next/nx-build-cnb`, about twice the slug route's glue.
+- **Jenkins' missing socket: gone with Jenkins.** The admin starts each build through its own
+  socket (`D_build_sandbox`), so the five `docker run`s would be the admin's, the analyzer and the
+  exporter given the socket as the spike had them; the builder phase, the one that runs the repo's
+  code, still gets none.
 - **`pack` from outside Ubuntu's archive: gone** with it.
 - **The cache's name: ours.** `cache-<id>` holds both the build cache and the launch cache, which
   the exporter needs on Docker 29 (`R_cnb_lifecycle`).

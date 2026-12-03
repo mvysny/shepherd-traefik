@@ -139,7 +139,7 @@ class TraefikDockerRuntimeContainerSystem(
     /**
      * Removes the project's images that lost the `shepherd/<id>:latest` tag to a newer build, now
      * that no container runs them: one build's `/app` each, 200 to 300 MB, which would otherwise wait
-     * for the weekly prune (`D_deploy_endpoint`). A failure is logged and left to that prune, never
+     * for the weekly prune (`D_buildpack`). A failure is logged and left to that prune, never
      * failing the deploy or the delete that called it.
      */
     private fun pruneOldImages(id: ProjectId) {

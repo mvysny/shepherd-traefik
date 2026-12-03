@@ -6,19 +6,21 @@ nav_order: 5
 
 # shepherd-cli
 
-The admin's command line lives inside its container, and `install` puts a wrapper on root's `PATH`
-that runs it there, so, as root on the box:
+The admin's command line is a script on root's `PATH`, which `install` links there: each verb asks
+the admin's control API on the box's own `127.0.0.1:8080`. As root on the box:
 
 ```bash
 $ shepherd-cli stats
 $ shepherd-cli -h
 ```
 
-The CLI sees the container's files, not the host's: hand it a descriptor on stdin, as `-f -`.
+A descriptor is a file on the box, `-f FILE`, or stdin, `-f -`, which takes one from your own
+machine: `ssh root@v-herd.app shepherd-cli create -f - < my-project.json`. The admin must be up; when
+it isn't, `shepherd-doctor` says why.
 
 ## Creating a project
 
-`shepherd-cli create -f - < my-project.json` takes the project's descriptor. A very simple one, for
+`shepherd-cli create -f my-project.json` takes the project's descriptor. A very simple one, for
 [vaadin-boot-example-gradle](https://github.com/mvysny/vaadin-boot-example-gradle):
 
 ```json
@@ -104,8 +106,8 @@ ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI… shepherd@v-herd.app
 Until the key is on the repo, the project's builds fail with `Permission denied (publickey)`.
 `shepherd-cli deploy-key -p PROJECT_ID` prints the key again, and with `--new` replaces it first; the
 repo's owner then swaps the new one in. Its private half lives in
-`/var/opt/shepherd/admin/deploy-keys/<id>`, and Jenkins holds a copy, credential `deploy-<id>`, which
-every `update` of the project pushes again.
+`/var/opt/shepherd/admin/deploy-keys/<id>`, and the admin polls and clones with it; the build never
+sees it.
 
 ## Updating a project
 
@@ -114,7 +116,7 @@ Don't edit the project's descriptor in place: export it, edit the copy, and hand
 ```bash
 $ shepherd-cli show -p PROJECT_ID > /root/PROJECT_ID.json
 $ vim /root/PROJECT_ID.json
-$ shepherd-cli update -f - < /root/PROJECT_ID.json && rm /root/PROJECT_ID.json
+$ shepherd-cli update -f /root/PROJECT_ID.json && rm /root/PROJECT_ID.json
 ```
 
 That way Shepherd sees what changed, and restarts or rebuilds the project only if the change needs it.

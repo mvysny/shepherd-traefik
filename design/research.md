@@ -338,6 +338,9 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - cgroup v2's `memory.peak` counts the page cache, so a build that passes can still read at the
   cap: the same app's warm build peaked at 2048 MB of 2048 and succeeded. **[verified 2026-11-19,
   Docker 29.1.3]**
+- When the memcg OOM killer takes a process that is not the container's PID 1, `docker inspect`
+  still reads `.State.OOMKilled` true once the container exits: a `tail` reading `/dev/zero`,
+  killed under a 512 MB cap. **[verified 2026-12-03, Docker 29.1.3, kernel 7.0.0-43]**
 
 ## R_resource_limits — Docker's limits on a herokuish build container
 
@@ -356,6 +359,17 @@ for consistency; a marker already says where a claim came from, so the prose doe
   foreground with a second `sleep` in the background: herokuish logged `signal: terminated`, the
   container exited 124 by itself after 60 s, and no `sleep` outlived it. **[verified 2026-12-02,
   herokuish v0.11.28, coreutils of heroku-24]**
+- herokuish's `/build` needs no more of Docker's default capabilities than `CHOWN`,
+  `DAC_OVERRIDE`, `FOWNER`, `FSETID`, `KILL`, `SETUID` and `SETGID`: under `--cap-drop ALL` with
+  those added back and `--security-opt no-new-privileges`, a Maven build and a Vaadin Gradle build,
+  its frontend included, ran to the end, `bin/compile` as `herokuishuser` with `CapEff` 0, and
+  `timeout` killed a hung one at its deadline. **[verified 2026-12-03, Docker 29.1.3, herokuish
+  v0.11.28]**
+- That Vaadin Gradle build peaked at 157 tasks, its cgroup's `pids.peak`. **[verified 2026-12-03,
+  kernel 7.0.0-43]**
+- Under Docker's default seccomp profile, `unshare -U true` in a container with every capability
+  dropped fails: `unshare failed: Operation not permitted`. **[verified 2026-12-03, Docker
+  29.1.3]**
 
 ## R_nested_podman — Rootless podman inside a Docker container, without the socket
 
@@ -1212,7 +1226,7 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
 
 ---
 
-## R_install — Docker, Compose and sudo from Ubuntu's archive
+## R_install — Docker, Compose, sudo and the admin's JRE from Ubuntu's archive
 
 - Ubuntu 26.04's archive carries `docker.io` 29.1.3, `docker-buildx` 0.30.1 and `docker-compose-v2`
   2.40.3. **[src — versions from the Ubuntu archive, checked 2026-11-18]**
@@ -1253,6 +1267,11 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
   26.04; the difference unexplained]**
 - The host's `docker` CLI from Ubuntu 26.04, mounted into the Jenkins image, which is Debian, ran
   there against the host's daemon: client and server 29.1.3. **[verified 2026-12-01]**
+- Ubuntu 26.04's archive carries `openjdk-25-jre-headless` 25.0.5.1, and its cloud image already
+  has `git` and `openssh-client`: `install` installed the JRE alone on a fresh testbed.
+  **[verified 2026-12-03]**
+- Ubuntu 26.04 mounts `/tmp` as a tmpfs: `findmnt /tmp` reads `tmpfs`. **[verified 2026-12-03,
+  Ubuntu 26.04.1 on the dev box]**
 
 ## R_jenkins_image — The official Jenkins image and its plugin list
 

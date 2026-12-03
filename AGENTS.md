@@ -4,8 +4,9 @@
 
 Shepherd is a small hosting platform for demos: it polls git repos, builds each one with a buildpack
 and runs it as a container at `https://<id>.v-herd.app`, mostly Vaadin apps by Vaadin employees.
-It is plain Docker, Traefik and Jenkins on one Linux box, glued by a Bash installer and a Vaadin web
-admin where anyone with a vaadin.com Google account registers and runs their own projects.
+It is plain Docker and Traefik on one Linux box, glued by a Bash installer and a Vaadin web admin
+that polls and builds, where anyone with a vaadin.com Google account registers and runs their own
+projects.
 
 ## Promises
 
@@ -34,21 +35,22 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Invariants
 
-- **The naming contract is load-bearing**: container `shepherd_<id>`, image `shepherd/<id>`, network `<id>.shepherd`, cache volume `cache-<id>`, a private project's Jenkins credential `deploy-<id>`, admin containers `int_*`, the build's `int_build` on `build.int`. With no scheduler or registry, a rename strands every running project. See `D_docker_traefik`.
+- **The naming contract is load-bearing**: container `shepherd_<id>`, image `shepherd/<id>`, network `<id>.shepherd`, cache volume `cache-<id>`, admin containers `int_*`: `int_traefik`, and the build's `int_build` on `build.int`. With no scheduler or registry, a rename strands every running project. See `D_docker_traefik`.
 - **The platform names a project's build cache; the repo never does.** Isolation is a property of the build command. See `D_buildpack`.
 - **No firewall on the box.** ufw stays off and nothing but Docker writes iptables or nftables rules; the hosting provider's firewall filters the box. See `D_hosting_firewall`.
 - **Traefik runs on the host's network and joins no app network**, so a project's network is the admin's to create before each `docker run`. See `D_network_per_project`.
-- **Jenkins never holds the Docker socket**: every build runs on rootless podman inside `int_jenkins`, so a hole in Jenkins is not root on the box. See `D_rootless_build`.
-- **One build at a time on the box**, Jenkins' one executor: every build shares `int_jenkins`' one cap, which the memory quota counts once. See `D_quota`.
+- **A build never sees the Docker socket**: the admin starts each in a hardened container of its own on `build.int`, mounting its `cache-<id>` alone, so a repo's code reaches neither the box nor another project. See `D_build_sandbox`.
+- **One build at a time on the box**, the admin's one build thread: the memory quota counts the build cap once. See `D_quota`.
+- **The admin listens on the host's loopback alone, and Traefik's route to it leaves `/api` out**: the control API's token is root over every app. See `D_control_api`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove, and nothing but the packages survives an uninstall. See `D_admin_state`.
-- **The box's `/opt/shepherd` is `install-box`'s**: every push replaces it whole with `prod-box/`, so a change lands in this repo, never on the box. See `D_java_admin`.
+- **The box's `/opt/shepherd` is `install-box`'s**: every push replaces it whole with `prod-box/`, so a change lands in this repo, never on the box. See `D_admin_on_host`.
 - **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is deleted; a pull breaks every build there.
-- **No secrets in this repo; it is public.** Not a Jenkins password, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
+- **No secrets in this repo; it is public.** Not an API token, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
 
 ## Module map
 
-- `prod-box/` — the box's `/opt/shepherd` file for file, pushed there by `install-box`: Bash scripts and `docker-compose.yaml`; `README.md`, the box's pointer to the guide and this repo; `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-admin.service` (the admin's systemd unit), `shepherd-cli` (the admin's CLI on root's PATH, Bash over its control API), `shepherd-doctor` (the box's read-only health check on root's PATH, run last by `install-box`).
+- `prod-box/` — the box's `/opt/shepherd` file for file, pushed there by `install-box`: Bash scripts and `docker-compose.yaml`, Traefik's; `README.md`, the box's pointer to the guide and this repo; `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `shepherd-clearcache` (weekly cron), `shepherd-admin.service` (the admin's systemd unit), `shepherd-cli` (the admin's CLI on root's PATH, Bash over its control API), `shepherd-doctor` (the box's read-only health check on root's PATH, run last by `install-box`).
 - `shepherd-web` — the admin, the one Gradle module, run on the box's host as the systemd unit `shepherd-admin`: the web UI (Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in); `ApiServlet`, Javalin under `/api/`, which `shepherd-cli` calls; and `backend/`, which imports no Vaadin: the project model, `Projects`, `BuildWorker`, and `RuntimeContainerSystem`, the one seam with Docker.
 - `install-box` — run on the dev box: pushes `prod-box/` to a box and runs it, then builds the admin, ships it there and restarts its unit.
 - `gmail-consent` — run once on the dev box: the consent that yields the admin's send-only Gmail token, `~/.config/shepherd/gmail-token.json`.

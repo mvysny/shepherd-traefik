@@ -336,8 +336,9 @@ class BuildWorker(
         private const val PIDS_LIMIT = 4096
 
         /**
-         * Kills a build that outlasted [Config.buildTimeoutMinutes] by so much that the hang is
-         * outside the build container: the clone, the deploy.
+         * Kills the build container's `docker run` when it outlasts [Config.buildTimeoutMinutes] by
+         * so much that the hang is outside `timeout`'s reach inside it: the image's pull, the tars
+         * in and out. The clone has [CLONE_MINUTES] of its own.
          */
         const val BACKSTOP_MINUTES: Int = 60
         private const val CLONE_MINUTES = 10L

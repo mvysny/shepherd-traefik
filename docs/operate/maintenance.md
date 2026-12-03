@@ -8,42 +8,21 @@ nav_order: 4
 
 ## The OS
 
-Keep the host's Linux up to date, with `apt`. Rebooting while Jenkins builds a project is not safe,
-though, so shut Jenkins down gracefully first:
-
-1. Sign in to the admin, go to *Admin* and click *Shutdown*. Refresh the page until "Shutting down"
-   changes to "Shepherd is shut down".
-2. Run `sudo reboot`.
-3. Once the box is back and its apps have had half a minute to start, run `shepherd-doctor`: it
-   names anything that did not come back.
-
-## Jenkins
-
-Jenkins runs as a Docker image and is never upgraded through `apt`. Its image, `shepherd-jenkins`, is
-built on the box from `prod-box/jenkins/`: upstream's LTS and the newest release of each plugin
-`plugins.txt` names, and podman, which runs every build inside it. Jenkins fetches and builds every
-registered repo, so keep it current: after shutting the builds down as above, rebuild it on the newest
-LTS and plugins, and restart it:
+Keep the host's Linux up to date, with `apt`; unattended-upgrades does so on its own, the admin's JRE,
+`git` and `ssh` included. A new JRE takes effect when the admin restarts:
 
 ```bash
-$ cd /opt/shepherd
-$ docker compose build --pull jenkins && docker compose up -d jenkins
+$ sudo systemctl restart shepherd-admin
 ```
 
-The same two commands apply a change to `plugins.txt`, `casc.yaml` or `shepherd-build`, once
-`./install-box` has pushed it; for `shepherd-build` alone, leave out `--pull`, and the LTS and the
-plugins stay as they are. One exception: a plugin dropped from `plugins.txt` stays in
-`/var/opt/shepherd/jenkins_home/plugins` until that folder is emptied while Jenkins is stopped; the
-next start then copies in the image's plugins alone.
+A restart, or a reboot, ends the build under way, and the admin's first poll after it builds that
+commit again. To let a build finish first:
 
-### A forge's SSH host key
-
-Jenkins clones a private repo over SSH from github.com or gitlab.vaadin.com only, and checks the
-forge against the host key `prod-box/jenkins/casc.yaml` pins for it; any other host is refused. When
-a forge changes its key, every private project there fails to build with `Host key verification
-failed`. Take the new key from the forge's own published list (GitHub's is `gh api meta --jq
-.ssh_keys`), replace its line in `casc.yaml`, push it with `./install-box`, and rebuild Jenkins as
-above. Another forge is one more line there.
+1. Sign in to the admin, go to *Admin* and click *Shutdown*, or run `sudo shepherd-cli shutdown`,
+   which returns once no build runs. No further build starts until the admin restarts.
+2. Run `sudo reboot`, or restart the admin as above.
+3. Once the box is back and its apps have had half a minute to start, run `shepherd-doctor`: it
+   names anything that did not come back.
 
 ## The admin
 
@@ -53,17 +32,20 @@ From the checkout on your own machine, at the commit you want on the box:
 $ ./install-box ssh root@v-herd.app
 ```
 
-It builds the admin in production mode, ships it, has the box build the image `shepherd-admin` on the
-newest JRE, recreates `int_shepherd` alone, and waits until the admin answers. The admin's menu names
-the commit it was built from. It runs the installer too, which on a live box does little or nothing. A
-build that hands its app to the admin during the restart fails; its next build redeploys it.
+It builds the admin in production mode, ships it into `/var/opt/shepherd/shepherd-web`, restarts the
+unit `shepherd-admin`, and waits until the admin answers. The admin's menu names the commit it was
+built from. It runs the installer too, which on a live box does little or nothing. The restart ends
+the build under way, and the next poll builds it again.
 
-To patch the admin's JRE with no new build, as root on the box:
+### A forge's SSH host key
 
-```bash
-$ cd /opt/shepherd
-$ docker compose build --pull shepherd && docker compose up -d shepherd
-```
+The admin clones a private repo over SSH from github.com or gitlab.vaadin.com only, and checks the
+forge against the host key `BuildWorker` pins for it; any other host is refused. When a forge
+changes its key, every private project there fails to build with `Host key verification failed`.
+Take the new key from the forge's own published list (GitHub's is `gh api meta --jq .ssh_keys`),
+replace its line in `PINNED_HOST_KEYS` in
+`shepherd-web/src/main/kotlin/backend/BuildWorker.kt`, and redeploy the admin as above. Another
+forge is one more line there.
 
 ## Traefik
 

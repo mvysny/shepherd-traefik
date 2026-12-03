@@ -31,11 +31,9 @@ builds the admin here and starts it there. The box needs no checkout of the repo
 installed beforehand: `install` installs Docker itself. Both prompt for nothing and are safe to run
 again, since each step runs only when its result is missing.
 
-`install` starts Traefik and Jenkins, and **ends by printing a numbered list of manual follow-up
-steps**, the first sign-in among them. They are not optional, and not repeated here: work through
-them from the terminal. Jenkins needs none: `install` builds its image, `shepherd-jenkins`,
-configured as code with no setup wizard, and gives its one account a random password in
-`/etc/shepherd/jenkins/admin-password`.
+`install` starts Traefik and installs the admin's systemd unit, which `install-box` then starts,
+and **ends by printing a numbered list of manual follow-up steps**, the first sign-in among them.
+They are not optional, and not repeated here: work through them from the terminal.
 
 ## The first sign-in
 

@@ -3,7 +3,7 @@
 How Shepherd is tested before anything reaches v-herd.app: the test levels, the testbed on the dev
 box, and the scenarios that have run, each with what it proves and what it cannot. Not here: the
 commands that run a level (`AGENTS.md` → *Commands*, and `testbed/testbed`'s own header), what
-Docker, Traefik, Jenkins or herokuish do (`research.md` — a scenario that teaches something about
+Docker, Traefik, herokuish or systemd do (`research.md` — a scenario that teaches something about
 them sends that finding there), why the box is built as it is (`decisions.md`), and the scenarios
 still to run (`ideas/testbed-scenarios.md`). A scenario gets a section once it has run, under its
 date; a re-run on a later state of the installer adds a dated bullet rather than rewriting the first.
@@ -16,16 +16,15 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    runs the same on every push; Kover measures their coverage. The web UI is tested through
    Karibu-Testing without a browser, and the CLI over the control API, both on
    `Services.newFake()`: the real `Projects` over a temp folder and `InMemoryRuntimeContainerSystem`.
-   The real backend runs against real tools on the local Docker daemon: `RealJenkinsTest` takes a
-   project through creation, builds, updates and deletion on `shepherd-jenkins`, built from
-   `prod-box/jenkins/` and run in a Testcontainers container, signing in with a password where the
-   box mounts it; a job clones its repo from GitHub, so the test needs the network, and its build
-   fails in the image's `shepherd-build`, which finds no deploy token. `RealDockerTest` creates, runs, restarts
-   and deletes a project's network, container and image through the `docker` CLI, with the
-   installer's Traefik image as the app. Box-free, and blind to the installer, Traefik's routing,
-   podman's store and the build step.
+   The real backend runs against real tools on the local Docker daemon: `BuildWorkerTest` runs real
+   builds through the worker, a repo served by `git daemon` on loopback, cloned, built in a
+   container on a stand-in for herokuish, deployed, failed and mailed; `ShepherdCliTest` runs
+   `prod-box/shepherd-cli` itself against the control API in a Jetty of its own; `RealDockerTest`
+   creates, runs, restarts and deletes a project's network, container and image through the
+   `docker` CLI, with the installer's Traefik image as the app. Box-free, and blind to the
+   installer, the admin's unit, Traefik's routing and herokuish's real buildpacks.
 2. **The testbed: a real box in a VM on the dev box**, reset to a fresh Ubuntu 26.04 in seconds
-   (`D_host_os`). The installer, Docker, Jenkins, Traefik, the admin and the build step run for
+   (`D_host_os`). The installer, Docker, Traefik, the admin and its builds run for
    real, laid out as on the box (`D_docker_traefik`), and builds fetch their buildpacks and
    dependencies from the internet as the box's do (`D_buildpack`, `R_herokuish`). No ACME for its
    own domain: the testbed's domain is `shepherd2.test`, which no ACME order can reach, so Traefik
@@ -90,17 +89,17 @@ trimmed.
   `caServer` and Pebble's CA in `LEGO_CA_CERTIFICATES`. A check passes Pebble's root, from its
   management port's `/roots/0`, as `--cacert`.
 - **Repos come from `git daemon` on the VM**: copies of `testbed/hello-maven` under `/srv/git`,
-  committed to in place, served by a systemd unit so that they survive a reboot, and cloned by
-  Jenkins at `git://<admin.int's gateway>/<name>`.
+  committed to in place, served by a systemd unit so that they survive a reboot, and cloned by the
+  admin at `git://127.0.0.1/<name>`. A buildpack a build fetches is served on every
+  address and named at the VM's LAN address, which a build on `build.int` reaches and not loopback.
 - **A private repo is the owner's `mvysny/shepherd-private-test` on GitHub**, a private copy of
   `testbed/hello-maven`, pushed to from the dev box with `gh`'s credentials; a test box's deploy key
   is added to it by hand, and removed after the run.
-- **The web admin is driven from the dev box's headless browser**, through an SSH tunnel to
-  `int_shepherd`'s address on `admin.int`, port 8080: Traefik's router wants
-  `Host: admin.shepherd2.test`, which the browser does not send without an `/etc/hosts` line. That
-  address can change at a reboot (*reboot*).
+- **The web admin is driven from the dev box's headless browser**, through an SSH tunnel to the
+  VM's `127.0.0.1:8080`, where the admin listens: Traefik's router wants
+  `Host: admin.shepherd2.test`, which the browser does not send without an `/etc/hosts` line.
 - **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `docs/operate/install.md` asks of a box, and a
-  test VM gets no less (the owner, 2026-12-01): one 4 GB build beside Jenkins, Traefik, the admin
+  test VM gets no less (the owner, 2026-12-01): one 4 GB build beside Traefik, the admin
   and a handful of apps. `TESTBED_*` sizes the VM at `create`; `reset` keeps the size the snapshot
   was taken with, so another size is `destroy` and `create`.
 
@@ -256,7 +255,7 @@ Traefik and Compose did is research: new bullets in `R_jenkins_image`, `R_traefi
 ### nested-podman — a build on rootless podman inside `shepherd-jenkins`, without the socket
 
 **Run 2026-12-02**, on the 8 GB VM reset to `fresh`, after `install`: the spike of
-building on podman inside Jenkins, which became `D_rootless_build`. An image `FROM shepherd-jenkins` added podman, `uidmap`, `passt` and a
+building on podman inside Jenkins, which `D_build_sandbox` now turns down. An image `FROM shepherd-jenkins` added podman, `uidmap`, `passt` and a
 subuid range for `jenkins`, and ran by hand as `int_jenkins` on `admin.int`, with Compose's mounts
 but neither the socket nor the host's `docker`; a stand-in `int_shepherd` (the JDK's `jwebserver`)
 answered on 8080 beside it. The herokuish image went into podman's store by `docker save`, with no
@@ -332,7 +331,7 @@ a new bullet in `R_traefik`.
 ### podman-build — every build on rootless podman inside `int_jenkins`, Jenkins without the socket
 
 **Run 2026-12-02**, on the 8 GB VM reset to `fresh`, from the branch `podman-in-jenkins`: the
-change that became `D_rootless_build`, built for real. `install`, the admin's image built on the dev
+podman builds `D_build_sandbox` now turns down, built for real. `install`, the admin's image built on the dev
 box and loaded, and `docker-compose.yaml` given `shepherd2.test` and the testbed's certificate by
 hand, as in *deploy-endpoint*. Three repos served from the VM by `git daemon` and registered with
 `shepherd-cli create`: `testbed/hello-maven`; `karibu-helloworld-application` (Vaadin 25.2.8,
@@ -436,7 +435,7 @@ install. What Docker did is research: new bullets in `R_run_image` and `R_cache_
   318 MB, its 34 MB build cache included; `cache-karibu` held 1268 MB after its one build; the
   herokuish image takes 1.06 GB in podman's store. Every rebuild leaves the previous image
   dangling until the weekly prune, a delete or not (`R_run_image`). Fixed since: the admin prunes
-  them once the new container runs, and at a delete (`D_deploy_endpoint`), which `RealDockerTest`
+  them once the new container runs, and at a delete (`D_buildpack`), which `RealDockerTest`
   checks; not yet run on the testbed.
 - **It does not prove**: a Node or Python app, which no pin covers; a Vaadin app on Maven under
   Jenkins; a cold build that also pulls the herokuish image.
@@ -854,3 +853,114 @@ Docker and AppArmor did is research: new bullets in `R_nested_podman`.
 - **It does not prove**: `install` and `uninstall` laying the profiles down and taking them away,
   a reboot under them, a private repo over SSH, an upgrade of Docker, podman or crun under them,
   or podman's own `seccomp.json` as the outer profile.
+
+### admin-builds — the admin polling and building, Jenkins gone, the admin still in a container
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at `4584106`, the prototype of
+`D_own_builder`: the admin in `int_shepherd`, each build a `docker run` through its socket, before
+the hardening of `D_build_sandbox`. `testbed/testbed install`, whose doctor passed with no Jenkins
+on the box; `testbed/hello-maven` served by `git daemon` and registered with `shepherd-cli create
+-f -` as `hello`, with a runtime variable and a build-time secret.
+
+- **Build #1, queued by the create**: 66 s cold, herokuish pulled within it, against 97 s under
+  Jenkins on podman (*podman-build*); the app answered with `marker=dotenv` and its runtime
+  variable, `/app` was `herokuishuser`'s, the secret wasn't in the log, and no build container was
+  left.
+- **Build #2 by the poll alone**, at the next five-minute tick after a commit: 38 s warm.
+- **A restart mid-build**, `docker restart int_shepherd` 10 s into build #3: the new admin removed
+  the old build container, recorded #3 `ABORTED`, and its first poll, 3 s after the start, built
+  the same commit as #4. #1 was pruned, #2 to #4 kept.
+- **Shutdown** with no build running returned at once; the doctor named it, and a restart of the
+  admin cleared it.
+- **The weekly purge** removed `cache-hello`; **deleting `hello`** left no builds, container,
+  volume or `shepherd/` image.
+- **It does not prove**: anything of the hardening, the admin on the host, or the control API, which
+  came after (*control-api*, *admin-on-host*).
+
+### control-api — `shepherd-cli` as Bash over the admin's control API
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at the control API of `D_control_api`, the admin
+still in `int_shepherd`: `testbed/testbed install`, the doctor passing through the API.
+
+- **`/api` stays off the internet**: through Traefik, with the token, Traefik's own 404; on the
+  admin's own address without the token, 401; from a container on `hello.shepherd`, no connection
+  at all.
+- **`create -f /root/hello.json`**, a host file, from a script fed to `ssh … 'bash -s'`: build #1,
+  62 s cold, the app with its runtime variable, the secret out of the log. `show > file`, edited,
+  `update -f file` restarted the app with the new variable, with no build.
+- **A restart mid-build**: #2 `ABORTED`, and the new admin's first poll built the moved commit as
+  #3.
+- **Shutdown** with a build running and another queued waited 39 s for the running one, said the
+  queued one wasn't started, and the doctor named it; a restart cleared it and the queue.
+- **`ssh … 'sudo shepherd-cli create -f -' < hello2.json`** from the dev box registered a second
+  project. Refusals: `deploy-key` of a public project 400, `test-mail` 409 with no Gmail token, an
+  unknown project 404, `delete` without `-y` exit 2.
+- **Deleting a project mid-build**, 8 s and 20 s in, killed the build and left no records,
+  container, network, volume or image. The first try found a race: the request and the worker both
+  deleted the build folder, the walk failed, the delete answered 500 and stranded the network and
+  the cache volume. Fixed since: `BuildFolder.deleteAll` is synchronized, and runs last.
+- **It does not prove**: a project deleted during its clone, which no build container yet exists to
+  stop (`D_own_builder`).
+
+### admin-on-host — the admin as a systemd unit, every build hardened on Docker
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at `8bbf9fb-dirty`, committed as `00dc48a`
+with the JRE moved from 21 to 25: `testbed/testbed install`, the doctor passing with `shepherd-admin` active.
+`hello`, `testbed/hello-maven` from `git daemon` at `git://127.0.0.1/hello`, and `vboot`,
+`mvysny/vaadin-boot-example-gradle` from GitHub. What Docker did is research: new bullets in
+`R_resource_limits` and `R_memory_cap`.
+
+- **The admin**: user `shepherd`, groups `docker,shepherd`, `CapEff` 0, `NoNewPrivs` 1, listening
+  on `127.0.0.1:8080` alone, and nothing else on 8080, Traefik included. In its mount namespace, as
+  its user: a write outside its state refused as a read-only file system, the testbed's TLS key,
+  `/etc/shepherd/traefik` and `/root` denied, the API token and `config.json` read. No warning in its
+  journal; `systemd-analyze security` 6.8, MEDIUM.
+- **Traefik's file route**: `admin.shepherd2.test` 200, its `/api` Traefik's own 404, the bare
+  domain 302 to the guide over https and http.
+- **`hello`'s build #1**: 57 s, the herokuish image already pulled by `install`; the app answered
+  with `marker=dotenv` and its runtime variable, the secret out of the log. While it ran, the build
+  container was on `build.int` with the seven capabilities, `no-new-privileges`, 4096 tasks and the
+  cap, mounting `cache-hello` alone; a build process read uid 32767, `CapEff` 0, `NoNewPrivs` 1,
+  seccomp on, AppArmor `docker-default (enforce)`.
+- **From `build.int`**, a container under the same flags: the app's address timed out at 6 s; the
+  admin at the network's gateway and at the host's LAN address refused at once; through Traefik,
+  the admin's page 200 and `/api` 404, as from the internet; Maven Central 200; `unshare -U`
+  refused.
+- **A restart mid-build**, `systemctl restart shepherd-admin` 10 s into a build: no build container
+  left, the build `ABORTED`, and the new admin's first poll built the commit again, 50 s.
+- **`vboot`**, Gradle with `vaadinBuildFrontend`, 143 s cold, its app 200; 157 tasks at the peak.
+- **A reboot**: the unit started with Docker, in the same second, and the doctor passed with both
+  apps answering.
+- **`uninstall`** left no unit file, user, group, `/var/opt/shepherd`, `/etc/shepherd`, link,
+  container, volume or network of ours. The unit read `failed` after its stop, the JVM exiting 143
+  on `SIGTERM`; with `SuccessExitStatus=143`, on the VM reset and installed again, a stop left it
+  `inactive` with no warning in its journal.
+- **It does not prove**: the deadline, an out-of-memory build or a private repo on the box
+  (*build-edges*); whether needrestart restarts the unit after an unattended JRE upgrade.
+
+### build-edges — the deadline, out of memory, a private repo and the weekly purge, on JRE 25
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at `00dc48a`, the admin on Ubuntu's
+`openjdk-25-jre-headless`. Repos from `git daemon` on every address: `hello`; `bp`, a buildpack whose
+compile hangs, overruns its memory or does nothing, by a `mode` file in the app; and `hang` and
+`oom`, apps naming `bp` at the VM's LAN address in their `.buildpacks`. `config.json` edited in place
+between cases.
+
+- **JRE 25**: the admin started on 25.0.5.1 in 2 s, with no warning in its journal but the first
+  start's password; `hello` built in 57 s and answered.
+- **A private repo**: `mvysny/shepherd-private-test` registered as `private`; the build the
+  registration queued failed at `ls-remote`, `Permission denied (publickey)`. With its key added
+  read-only through `gh api`, `build -p private` cloned over SSH, built in 57 s and answered 200;
+  `deploy-keys/private` was `shepherd`'s, 0600, in a 0700 folder. The key came off GitHub after,
+  and from then on each poll logged that it couldn't reach the forge.
+- **The deadline**, `buildTimeoutMinutes` 1: `hang` failed after 61 s, "the build ran past its
+  1-minute limit", with no `sleep` left on the box; its compile ran as `herokuishuser`.
+- **Out of memory**, `buildResources.memoryMb` 512: the kernel killed `oom`'s `tail`, uid 32767,
+  in the build's cgroup, and the build failed with "the build ran out of its 512 MB". The first try
+  passed, the test buildpack carrying on after the kill.
+- **The weekly purge** removed `build.int` and four caches; the next `build -p hello` made the
+  network again and passed in 44 s.
+- **The doctor right after a deploy** found no route for `hello`, its container recreated a second
+  before; run again, it passed.
+- **It does not prove**: build-failure mail, since the dev box has no Gmail token to put on the VM;
+  gitlab.vaadin.com; `deploy-key --new` on the box.
