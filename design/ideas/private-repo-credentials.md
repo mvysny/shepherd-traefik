@@ -204,10 +204,8 @@ account.
 
 ## Open
 
-- `Q_check_access`: a *test access* button running `git ls-remote` with the key, so the user learns
-  at once that the key isn't on the forge yet rather than from a failed build. Where it runs: the
-  admin has no `git` **[unverified]**; Jenkins does. Or the first build's failure is enough, with
-  `build-failure-notifications.md`.
+**Nothing.** A *test access* button is postponed past the first version (the owner, 2026-12-03):
+`deploy-key-access-check.md`.
 
 ## Testbed check, when it lands
 
