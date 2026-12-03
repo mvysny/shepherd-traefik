@@ -436,7 +436,7 @@ install. What Docker did is research: new bullets in `R_run_image` and `R_cache_
   herokuish image takes 1.06 GB in podman's store. Every rebuild leaves the previous image
   dangling until the weekly prune, a delete or not (`R_run_image`). Fixed since: the admin prunes
   them once the new container runs, and at a delete (`D_buildpack`), which `RealDockerTest`
-  checks; not yet run on the testbed.
+  checks, and *deploy-cleanup* ran.
 - **It does not prove**: a Node or Python app, which no pin covers; a Vaadin app on Maven under
   Jenkins; a cold build that also pulls the herokuish image.
 
@@ -476,7 +476,7 @@ What Jenkins did is research: new bullets in `R_jenkins_image`.
   `workspace/web`, 364 KB, the last checkout with its `.env` (`R_jenkins_image`); and the stats
   above the list, which counted 3 projects until a reload. Both fixed since: the delete wipes the
   workspace first, which `RealJenkinsTest` checks, and the stats reload with the list, which its
-  Karibu test checks; neither yet run on the testbed.
+  Karibu test checks and *deploy-cleanup* ran; Jenkins has gone since.
 - **It does not prove**: a second user, who should see only their own projects; a delete during a
   build; custom domains.
 
@@ -961,7 +961,8 @@ between cases.
 - **The weekly purge** removed `build.int` and four caches; the next `build -p hello` made the
   network again and passed in 44 s.
 - **The doctor right after a deploy** found no route for `hello`, its container recreated a second
-  before; run again, it passed (`doctor-deploy-race.md`).
+  before; run again, it passed. The doctor retries a failing app since (`D_doctor`,
+  *deploy-cleanup*).
 - **It does not prove**: build-failure mail, since the dev box has no Gmail token to put on the VM;
   gitlab.vaadin.com; `deploy-key --new` on the box.
 
@@ -1033,3 +1034,26 @@ since `install-box` sends no secret to `shepherd2.test`; then `systemctl restart
   to v-herd.app alone; another colleague's spam filters, every mail here going to the owner's own
   address; `additionalAdmins` as recipients; the scheduled refresh a day on; a token revoked or
   lapsed rather than never issued.
+
+### deploy-cleanup — the doctor during a deploy, one image per project, and the stats after a delete
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at `0496742` with the doctor's retry
+uncommitted: `testbed/testbed install`, the doctor passing. `hello` and `hello2`, both
+`testbed/hello-maven` from `git daemon`, built in 45 s and 56 s. What Traefik did is research: a
+bullet in `R_traefik`.
+
+- **Traefik's gap across a deploy**: polling `hello` through Traefik every 0.1 s around
+  `shepherd-cli restart -p hello`, three times, answered 502 as the old container went, then Traefik's
+  own 404, then 200 again 1.8, 2.0 and 2.1 s after the new container's `StartedAt`.
+- **The doctor right after a restart** passed, `hello` "answers 200 …, at the second try", in 5.8 s
+  in all. With `shepherd_hello2` stopped it failed `hello2` alone, "is exited, 0 restart(s), last
+  exit code 143", after the same 5 s wait, and exited 1.
+- **One image per project**: a commit and a `build -p` of each, both passing in 34 s, left
+  `shepherd/hello` and `shepherd/hello2` with new IDs and no image of either untagged; the images'
+  total in `docker system df` stayed at 3.036 GB.
+- **The stats after the web admin's delete**, from the dev box's browser: deleting `hello2` turned
+  the stats above the list from 2 projects, 512 Mb of quota and 6305 Mb of disk to 1, 256 Mb and
+  5971 Mb, with no reload. The box kept no image, container, network or descriptor of `hello2`, and
+  the images' total fell to 2.737 GB.
+- **It does not prove**: a deploy that lands during the doctor's run rather than before it; an app
+  slow to listen, which a 5 s retry may not wait out (`D_doctor`).

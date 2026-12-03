@@ -21,7 +21,8 @@ once its projects have moved; nothing migrates from its install.
   (`D_network_per_project`), with no API (`D_hosting_firewall`), and issues the wildcard itself over
   Cloudflare DNS-01, its resolver and names on the `https` entrypoint and no TLS label on any
   router (`D_wildcard_cert`): written, and run on the testbed under its self-signed wildcard
-  (`testing.md` → *installer-tls*); the order over Cloudflare first runs with the owner's token.
+  (`testing.md` → *installer-tls*); the order over Cloudflare run from Let's Encrypt staging with
+  the owner's token (*https-rehearsal*), production's first on the real box.
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and on the
   testbed makes the self-signed wildcard Traefik serves there. **Running it again is the recovery** (the owner, 2026-12-01), so it
   converges a live box: it keeps the secrets it finds, restarts Docker only when `daemon.json`
@@ -53,16 +54,18 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`):
   written; the password run on the testbed, Google's half first on the real box;
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`): written, with the
-  zone on Cloudflare since 2026-12-02 and its `@` and `*` records at the box; the order waits on
-  the owner's token.
+  zone on Cloudflare since 2026-12-02 and its `@` and `*` records at the box; the owner's token on
+  the dev box since 2026-12-02, and the order run from Let's Encrypt staging with it (`testing.md` →
+  *https-rehearsal*).
 
 Rehearsed on the testbed first; the https half first runs on the real box, which stays disposable
 until the first colleague's project lands. Everything in the next paragraph waits until before
 v-herd.eu's projects move.
 
 What it must add to v2: private repos (written and run on the testbed, `D_private_repos`); Postgres as a container on the project's network
-(`postgres-support.md`); https on custom domains (`D_custom_https`, written and run against Pebble);
-build-failure mail (`build-failure-notifications.md`).
+(`postgres-support.md`), the one still unwritten; https on custom domains (`D_custom_https`, written
+and run against Pebble); build-failure mail (`build-failure-notifications.md`, written and run on
+the testbed with the real token).
 
 v2's dead weight is gone: with Traefik on the host's network (`D_network_per_project`),
 `shepherd-traefik-connect-networks`, the admin's `networkConnect` and `networkDisconnect` of

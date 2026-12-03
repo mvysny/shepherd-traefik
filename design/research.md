@@ -903,6 +903,13 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
 - A router rule ``Host(`admin.shepherd2.test`) && !PathPrefix(`/jenkins`)`` is accepted and
   enabled; `/` on that host reached the container, while `/jenkins` and `/jenkins/build-limits`
   answered Traefik's own `404 page not found`. **[verified 2026-12-02, Traefik v3.8]**
+- **A replaced container is routed about 2 s after it starts.** Across a `docker rm` and `docker
+  run` of an app under the same labels, Traefik on the host's network answered 502 while the old
+  container went, then its own `404 page not found`, then the app's 200 again 1.8 to 2.1 s after
+  the new container's `StartedAt`, in three runs; the app, a small Java server, listened within
+  that. **[verified 2026-12-03, Traefik v3.8]** It matches Traefik's default
+  `providers.providersThrottleDuration` of 2 s, the wait before a provider's change is applied
+  **[unverified]**.
 
 ## R_traefik_timeouts — Traefik's timeouts and body size: uploads, WebSockets, slow responses
 

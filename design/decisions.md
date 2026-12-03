@@ -980,6 +980,17 @@ found`, which a Go app answering the same text would hide. Why not wait for the 
 within 34 s of the reboot command (`testing.md` → *reboot*), and the doctor passed 13 s after the
 boot (*doctor*); an app slower to boot than that reads as a problem until a second run.
 
+**An app that fails is checked once more, 5 s later, and fails only then** (the owner,
+2026-12-03). A deploy replaces its app's container, and Traefik routes the new one about 2 s after
+it starts (`R_traefik`), so a doctor run in that moment failed an app that was fine: `install-box`'s
+own run among them, while the restarted admin's first poll deploys (`testing.md` → *build-edges*,
+*deploy-cleanup*). The failing apps wait out the 5 s together, so a box with many broken apps pays
+it once. Not skipping a container that started seconds ago: one crash-looping under `--restart
+always` always looks young. Not asking the admin whether it is deploying: it knows its deploy, not
+Traefik's lag after it. Not `install-box` waiting for the admin's first poll to settle: the
+operator's own run meets the same moment. Not leaving it: an honest FAIL that a second run clears
+teaches re-running the doctor rather than reading it.
+
 The cost. **An app's own failure fails `install-box`**: a demo its owner broke reads as a problem
 of the box until it is fixed or deleted. **A first install on v-herd.app fails the doctor for a
 minute or two**: the wildcard's order over DNS-01 takes that long, and until then Traefik serves

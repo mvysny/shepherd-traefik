@@ -6,9 +6,6 @@ note is deleted when the list is empty.
 
 ## Next, as the work lands
 
-- **The fixes since the last run, at the next**: the stats above the list counting one project
-  fewer after a delete; a rebuild leaving one `shepherd/<id>` image, its running one, and a delete
-  none, with `docker system df` showing the space back.
 - **Postgres** (`postgres-support.md`), **build-failure mail** (`build-failure-notifications.md`): each
   note ends with its own check.
 

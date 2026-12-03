@@ -4,7 +4,7 @@
 # Checks the box's health and changes nothing: the admin plane, the wildcard certificate Traefik serves,
 # and every project's app. Prints one line per check, `ok`, `FAIL` or `--` (nothing to check), and exits
 # 1 when any check fails, each FAIL line naming what is wrong. Safe at any hour: an app sees one GET of
-# its front page, the admin three GETs.
+# its front page, two if the first fails, the admin three GETs.
 #
 # USAGE
 # -----
@@ -37,7 +37,9 @@
 #   when it is not on the main domain, over http when its publication says so: any status within 15 s
 #   but 502, 503 and 504, which Traefik gives for an app it can't reach, and but Traefik's own 404 for a
 #   name it has no route for, the body `404 page not found`. Any certificate is accepted there; the
-#   wildcard's is checked above. Not followed: a redirect is an answer.
+#   wildcard's is checked above. Not followed: a redirect is an answer. An app that fails any of this is
+#   checked once more, 5 s later, all such apps together, and only a second failure is a FAIL: a deploy
+#   during the checks replaces the app's container, which Traefik routes only a moment after it starts.
 #
 # PREREQUISITES
 # -------------
@@ -86,7 +88,10 @@ fi
 # A container's state, one word: running, restarting, exited, created, paused, dead, or missing.
 state() { docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null || echo missing; }
 # What a container that isn't running did last, for its FAIL line.
-last_run() { docker inspect -f '{{.RestartCount}} restart(s), last exit code {{.State.ExitCode}}' "$1"; }
+last_run() {
+  docker inspect -f '{{.RestartCount}} restart(s), last exit code {{.State.ExitCode}}' "$1" 2>/dev/null ||
+    echo "gone a moment later"
+}
 
 # --- The admin plane --------------------------------------------------------------------------------------
 s=$(state int_traefik)
@@ -178,24 +183,23 @@ else
 fi
 
 # --- Every project's app -----------------------------------------------------------------------------------
-shopt -s nullglob
-descriptors=("$PROJECTS"/*.json)
-if (( ${#descriptors[@]} == 0 )); then
-  skip "no project registered"
-fi
-for descriptor in "${descriptors[@]}"; do
+# Checks the app of the project whose descriptor is $1: sets $verdict to ok, fail or skip, and $message to
+# the line that says why.
+check_app() {
+  local descriptor=$1 id s main https domain name scheme port url code
   id=$(basename "$descriptor" .json)
+  verdict=fail
   if ! docker image inspect "shepherd/$id" >/dev/null 2>&1; then
-    skip "$id: never built"
-    continue
+    verdict=skip message="$id: never built"
+    return
   fi
   s=$(state "shepherd_$id")
   if [[ $s == missing ]]; then
-    fail "$id: built, but there is no container shepherd_$id"
-    continue
+    message="$id: built, but there is no container shepherd_$id"
+    return
   elif [[ $s != running ]]; then
-    fail "$id: shepherd_$id is $s, $(last_run "shepherd_$id")"
-    continue
+    message="$id: shepherd_$id is $s, $(last_run "shepherd_$id")"
+    return
   fi
   # A descriptor leaves out what is at its default (D_admin_state): no publication means the main
   # domain, over https. jq's // would take a false for missing, hence the null tests.
@@ -204,8 +208,8 @@ for descriptor in "${descriptors[@]}"; do
       ($p.https | if . == null then true else . end),
       (($p.additionalDomains // [])[0] // "")
     ] | @tsv' "$descriptor" 2>"$tmp/err"); then
-    fail "$id: $descriptor does not read: $(<"$tmp/err")"
-    continue
+    message="$id: $descriptor does not read: $(<"$tmp/err")"
+    return
   fi
   if [[ $main == true ]]; then
     name="$id.$host_dns" scheme=https port=443
@@ -218,14 +222,43 @@ for descriptor in "${descriptors[@]}"; do
   : >"$tmp/body"  # curl writes no file for an empty body, which would leave the last app's here
   if ! code=$(curl -sSk -o "$tmp/body" -w '%{http_code}' --max-time 15 --resolve "$name:$port:127.0.0.1" \
       "$url" 2>"$tmp/err"); then
-    fail "$id: no answer at $url: $(<"$tmp/err")"
+    message="$id: no answer at $url: $(<"$tmp/err")"
   elif [[ $code == 502 || $code == 503 || $code == 504 ]]; then
-    fail "$id: $code at $url: Traefik can't reach the app, which listens on no \$PORT or not yet"
+    message="$id: $code at $url: Traefik can't reach the app, which listens on no \$PORT or not yet"
   elif [[ $code == 404 && $(<"$tmp/body") == '404 page not found' ]]; then
-    fail "$id: Traefik has no route for $name"
+    message="$id: Traefik has no route for $name"
   else
-    ok "$id: answers $code at $url"
+    verdict=ok message="$id: answers $code at $url"
   fi
+}
+
+shopt -s nullglob
+descriptors=("$PROJECTS"/*.json)
+if (( ${#descriptors[@]} == 0 )); then
+  skip "no project registered"
+fi
+failed=()
+for descriptor in "${descriptors[@]}"; do
+  check_app "$descriptor"
+  case $verdict in
+    ok)   ok "$message" ;;
+    skip) skip "$message" ;;
+    fail) failed+=("$descriptor") ;;
+  esac
 done
+# The apps that failed, checked once more, together: a deploy during the checks (the header's WHAT IT
+# CHECKS).
+readonly RETRY_S=5
+if (( ${#failed[@]} > 0 )); then
+  sleep "$RETRY_S"
+  for descriptor in "${failed[@]}"; do
+    check_app "$descriptor"
+    case $verdict in
+      ok)   ok "$message, at the second try" ;;
+      skip) skip "$message" ;;
+      fail) fail "$message" ;;
+    esac
+  done
+fi
 
 finish
