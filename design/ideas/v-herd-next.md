@@ -25,7 +25,7 @@ once its projects have moved; nothing migrates from its install.
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and on the
   testbed makes the self-signed wildcard Traefik serves there. **Running it again is the recovery** (the owner, 2026-12-01), so it
   converges a live box: it keeps the secrets it finds, restarts Docker only when `daemon.json`
-  changed, and ends with `docker compose up -d` and the doctor (`safe-box-upgrade.md`). Rewritten
+  changed, and ends with `docker compose up -d` and the doctor (`D_doctor`). Rewritten
   2026-12-01 and run on the testbed (`testing.md` → *installer*): no prompts, each step only when
   its result is missing (the owner's rule), `config.json` written once with `hostDNS` from
   `SHEPHERD_DOMAIN` and the `vaadin.com` allowlist; then the admin's user, unit and JRE, its build

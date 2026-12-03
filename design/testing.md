@@ -250,7 +250,7 @@ Traefik and Compose did is research: new bullets in `R_jenkins_image`, `R_traefi
 - **`uninstall` left nothing**: no `/etc/shepherd`, no `/var/opt/shepherd`, no image, no container.
 - **It does not prove**: Traefik's own layout on the host's network, routing or TLS to an app, the
   build timeout firing, a private repo, the weekly rebuild of the image, or a plugin whose newest
-  version needs a newer core than the image's (`safe-box-upgrade.md`).
+  version needs a newer core than the image's.
 
 ### nested-podman — a build on rootless podman inside `shepherd-jenkins`, without the socket
 
@@ -402,7 +402,7 @@ build queued, through its REST API from inside `int_jenkins`, as `admin`.
   is not a terminal. `< /dev/null` kept them; the wrapper now hands stdin on only when an argument
   is `-`, checked against a stub `docker` on the dev box, not yet on the testbed.
 - **It does not prove**: a reboot or an upgrade under quiet-down, nor whether Jenkins comes back
-  out of it (`safe-box-upgrade.md`); the web admin's *Shutdown* button.
+  out of it (*upgrade*); the web admin's *Shutdown* button.
 - **2026-12-02, in *reboot***: the new wrapper on the testbed. `create -f -` took its descriptor
   from a pipe over SSH; a script fed to `bash -s` was not tried.
 
@@ -533,7 +533,7 @@ their first builds took 1 min 46 s, the herokuish image's pull into podman's sto
   `web` (`R_run_image`). The commit now turns it back on and `RealDockerTest` checks the image's
   label; the next deploy left Traefik's log empty, and `web` answered.
 - **It does not prove**: a reboot during a build, or under `shutdown`'s quiet-down
-  (`safe-box-upgrade.md`); the doctor, which does not exist yet.
+  (*upgrade*); the doctor, which does not exist yet.
 
 ### custom-https — https on custom domains, against Pebble
 
@@ -964,3 +964,43 @@ between cases.
   before; run again, it passed (`doctor-deploy-race.md`).
 - **It does not prove**: build-failure mail, since the dev box has no Gmail token to put on the VM;
   gitlab.vaadin.com; `deploy-key --new` on the box.
+
+### upgrade — `shepherd-upgrade` under a build, with Docker and the JRE held from unattended-upgrades
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, from the working tree on `bc3de57` and then on
+`ffcc85b`, committed with this write-up. `hello` and `hello2`, `testbed/hello-maven` twice from
+`git daemon`. The JRE and `docker.io` downgraded to the release pocket's, 25.0.3-ea and
+29.1.3-0ubuntu4, so that each run had them to upgrade. What Ubuntu's packages did is research:
+`R_ubuntu_upgrades`, and a bullet in `R_processes`.
+
+- **The JRE replaced under the running admin**, by the downgrade: in the second before needrestart
+  restarted the unit, every process the admin started failed, `jspawnhelper` refusing its JVM's
+  release, `docker rm -f int_build` on its way out among them.
+- **First run, the JRE alone held**, started a second into a build of `hello`: the shutdown waited
+  37 s for the build, which passed. unattended-upgrades, which the VM's own timer had started 10
+  minutes after the boot, held dpkg's lock, and the script's `full-upgrade` waited two minutes for
+  it, then upgraded the JRE among 8 packages; unattended-upgrades had taken the rest, `docker.io`,
+  libc and the kernel among them, skipping the JRE as blacklisted. Traefik's tag was current; `shepherd-runtime` was rebuilt; the admin
+  started 14 s after the JRE's unpack, mapping no deleted file; the run named the reboot that
+  `libc6`, `linux-base` and `linux-image-7.0.0-44-generic` asked for. Three minutes in all, the
+  same lines in `journalctl -t shepherd-upgrade`. A second run started 5 s in exited 2, "another
+  shepherd-upgrade is running".
+- **Docker was not restarted**: unattended-upgrades had upgraded `docker.io`, and `dockerd` still ran
+  as `/usr/bin/dockerd (deleted)`, needrestart deferring it. Hence the script's restart of Docker,
+  and `docker.io` on the blacklist (the owner, 2026-12-03).
+- **Second run**: Docker restarted onto its new binary, the three containers started again within
+  one second, and the doctor passed.
+- **The reboot**, by hand after `shepherd-cli shutdown`: kernel 7.0.0-44, no
+  `/var/run/reboot-required`, the doctor passing.
+- **A failed step**: with a malformed apt source, the script exited 100 at `apt-get update` and
+  started the admin on its way out, its builds no longer shut down. An unreachable source only
+  warns, and the run goes on.
+- **Both held**: `apt-config dump` listed `openjdk-` and `docker.io` after Ubuntu's empty entry. With
+  both downgraded and the admin up, a real `unattended-upgrade` upgraded neither, "Package docker.io
+  is blacklisted", and left the admin's PID alone. The third run, started a second into a build of
+  `hello2`: the build passed, the admin stopped at 17:36:31, both packages upgraded at 17:37:45-46,
+  Docker restarted at 17:37:50 and the admin started at 17:37:55; the doctor passed.
+- **`run-parts --test /etc/cron.weekly`** listed `man-db`, `shepherd-clearcache`,
+  `shepherd-upgrade`. **`uninstall`** left no cron link and no apt file of ours.
+- **It does not prove**: cron itself firing on a Sunday, which runs without a terminal stand in for;
+  Traefik's tag moving; the shutdown's wait timing out; an upgrade of `containerd` or `runc`.

@@ -1,4 +1,4 @@
-# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys; and the PaaS products surveyed before building on it
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys, Ubuntu's unattended-upgrades and needrestart; and the PaaS products surveyed before building on it
 
 What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
 is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
@@ -852,6 +852,9 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
 - At a reboot, Docker started every container under `restart: always` as the boot ended, all five
   within the same second, each with the ID it had before and `RestartCount` still 0. **[verified
   2026-12-02, Docker 29.1.3]**
+- Without `live-restore`, `systemctl restart docker` did the same: the three containers under
+  `restart: always` started again within the same second, `RestartCount` still 0. **[verified
+  2026-12-03, Docker 29.1.3]**
 - A container's address can change at a reboot: of the two containers on one user-defined
   network, each came back with the other's, while an app alone on its network kept its own.
   **[verified 2026-12-02, Docker 29.1.3]**
@@ -1272,6 +1275,62 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
   **[verified 2026-12-03]**
 - Ubuntu 26.04 mounts `/tmp` as a tmpfs: `findmnt /tmp` reads `tmpfs`. **[verified 2026-12-03,
   Ubuntu 26.04.1 on the dev box]**
+
+## R_ubuntu_upgrades — unattended-upgrades, needrestart, docker.io's restart and a JRE replaced in place
+
+- Ubuntu 26.04's cloud image ships `unattended-upgrades` 2.12ubuntu9, `needrestart` 3.11 and
+  `update-notifier-common`, and no `anacron`. **[verified 2026-12-03]**
+- Without `anacron`, `/etc/crontab` runs `/etc/cron.weekly` by `run-parts --report` on Sundays at
+  06:47. **[verified 2026-12-03]**
+- `run-parts` runs a folder's scripts one after another, in name order: `run-parts --test
+  /etc/cron.weekly` listed `man-db`, `shepherd-clearcache`, `shepherd-upgrade`. **[verified
+  2026-12-03]**
+- `apt-daily-upgrade.timer`, which runs unattended-upgrades, fires daily at 06:00 with a randomized
+  delay of up to an hour. **[verified 2026-12-03, on the dev box's 26.04]**
+- On the testbed VM booted from its snapshot, unattended-upgrades started 10 minutes after the boot,
+  whatever the hour. **[verified 2026-12-03]**
+- unattended-upgrades matches each `Unattended-Upgrade::Package-Blacklist` entry against a package's
+  name with Python's `re.match`: a regular expression anchored at the name's start. **[src —
+  `/usr/bin/unattended-upgrade`, 2.12ubuntu9]**
+- A blacklisted package with an update pending stays, the log reading `Package docker.io is
+  blacklisted.`; the rest are upgraded, though a dry run first logs `sanity check failed` for the
+  whole set. **[verified 2026-12-03]**
+- apt adds a list's entries from every file: a later `apt.conf.d` file's `Package-Blacklist { … };`
+  adds to `50unattended-upgrades`' list, since reopening a scope "will *not* override previously
+  written entries" and only `#clear` erases a list (apt.conf(5)). `apt-config dump` listed Ubuntu's
+  empty entry and both of ours. **[docs — apt.conf(5), apt 3.2.1; verified 2026-12-03]**
+- `apt-get -o DPkg::Lock::Timeout=1800 full-upgrade` waited while unattended-upgrades held
+  `/var/lib/dpkg/lock-frontend`, printing `Waiting for cache lock: Could not get lock
+  /var/lib/dpkg/lock-frontend. It is held by process 9962 (unattended-upgr)...` about once a
+  second, and went on two minutes later, when unattended-upgrades finished. **[verified 2026-12-03]**
+- `apt-get update` with an unreachable source only warns, `Some index files failed to download`,
+  and exits 0; a malformed source line exits 100, `Malformed entry 1 in list file`. **[verified
+  2026-12-03, apt 3.2.1]**
+- Ubuntu's needrestart restarts services by itself when apt's hook runs it: its config reads "the
+  default restart mode when running as part of the APT hook is 'a'". After `apt-get install`
+  replaced the JRE, it ran `systemctl restart shepherd-admin.service` at the end of that apt run.
+  **[docs — `/etc/needrestart/needrestart.conf`, 3.11-1ubuntu2; verified 2026-12-03]**
+- needrestart never restarts a unit matching `^docker`, by its default `override_rc`: with the
+  daemon's binary replaced, it listed `systemctl restart docker.service` under "Service restarts
+  being deferred". **[src — `needrestart.conf`; verified 2026-12-03]**
+- Ubuntu's `docker.io` restarts its daemon on upgrade only when the debconf question
+  `docker.io/restart` is true. Its template defaults to false, and warns that a daemon left running
+  after an upgrade "will often have trouble starting new containers, and in some cases even
+  maintaining the containers it is currently running" (LP#1658691). **[src — `docker.io.templates`
+  and `postinst`, 29.1.3-0ubuntu4.1]**
+- Under unattended-upgrades and under `DEBIAN_FRONTEND=noninteractive` alike, it stayed false: from
+  29.1.3-0ubuntu4 to …4.1 and back, the daemon ran on as `/usr/bin/dockerd (deleted)` until
+  `systemctl restart docker`. **[verified 2026-12-03]**
+- A JVM whose `openjdk-25-jre-headless` was replaced in place fails every `ProcessBuilder.start()`:
+  the `jspawnhelper` it runs is the new release's, which refuses it, `Incorrect Java version:
+  25.0.5.1+2-1-26.04.1-Ubuntu` / `jspawnhelper version 25.0.3-ea+7-Ubuntu-2`, and the exception
+  suggests "Restart JVM, especially after in-place JDK updates". Seen replacing 25.0.5.1 with the
+  release pocket's 25.0.3-ea under a running 25.0.5.1. **[verified 2026-12-03]**
+- `update-notifier-common` writes `/var/run/reboot-required`, and in `reboot-required.pkgs` the
+  packages that asked for it: `libc6`, `linux-base` and `linux-image-7.0.0-44-generic` after a libc
+  and kernel upgrade. The reboot removed both. **[verified 2026-12-03]**
+- Its `/etc/update-motd.d/98-reboot-required` runs `update-motd-reboot-required`, which puts the
+  notice in the login banner. **[src — update-notifier-common 3.207.2, on the dev box]**
 
 ## R_jenkins_image — The official Jenkins image and its plugin list
 

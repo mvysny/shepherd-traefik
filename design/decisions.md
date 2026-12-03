@@ -69,9 +69,9 @@ The cost. **Everything between the tools is ours**: the installer, the admin wit
 and builds, and their tests. **A redeploy stops the old container before it starts the new one**:
 accepted, not mitigated, since Shepherd hosts demos and an app down for up to an hour is fine (the
 owner, 2026-12-01). **The naming contract and the descriptor are ours to keep consistent with
-Docker.** **Traefik's image moves by hand**: nothing upgrades it until the weekly upgrade exists
-(`safe-box-upgrade.md`); the admin's JRE, git and ssh are Ubuntu's, patched by unattended-upgrades
-(`D_admin_on_host`). **Postgres is ours to run**, a container on the project's network that the
+Docker.** **Traefik's minor version moves by hand**: the weekly upgrade pulls its pinned tag,
+`traefik:v3.8`, which brings that minor's patches and no more; Docker and the admin's JRE move in
+the same weekly run, the rest of Ubuntu daily (`D_box_upgrade`). **Postgres is ours to run**, a container on the project's network that the
 admin starts, where a PaaS makes it a click.
 
 ## D_buildpack — Why are apps built by a buildpack from a `Procfile`, never from their own `Dockerfile`?
@@ -865,8 +865,9 @@ file, which also redirects the bare domain to the guide. It drives Docker with t
 **The container was packaging, not isolation**: the Docker socket makes the admin root on the box
 wherever it runs (`D_single_operator`), and the builds are the same containers from either place
 (`D_build_sandbox`), so the two barely differ in security (the owner, 2026-12-03). **The host
-buys** the JRE, git and ssh from Ubuntu's archive, patched by unattended-upgrades, git and ssh from
-the next poll on, where an image is patched only when it is rebuilt; a redeploy that swaps a folder
+buys** the JRE, git and ssh from Ubuntu's archive, git and ssh patched by unattended-upgrades from
+the next poll on and the JRE by the weekly upgrade (`D_box_upgrade`), where an image is patched only
+when it is rebuilt; a redeploy that swaps a folder
 and restarts, where the container needed an image built on the box, from Docker Hub's Temurin with
 apt inside; a fixed address for the CLI and the doctor; and no admin network, `Dockerfile` or
 mounted `docker` binary. **The admin is the box's control plane now** (`D_own_builder`,
@@ -885,8 +886,9 @@ releases side by side with a link switching between them, as the Dokku variant p
 on the host (shepherd2-dokku's `design/decisions.md` → *Why does the admin run on the host rather
 than as a Dokku app?*): a rollback is a redeploy of the commit before, from the dev box.
 
-The cost. **A JRE patch takes effect at the admin's next restart**, which ends the build under way;
-whether needrestart restarts it on the box after unattended-upgrades is **[unverified]**. **The
+The cost. **A JRE patch waits for the weekly upgrade**, which stops the admin around it
+(`D_box_upgrade`). **needrestart restarts the admin** when an upgrade replaces a library it has
+loaded, which ends the build under way (`R_ubuntu_upgrades`). **The
 host carries a user, a unit and three packages**, `openjdk-25-jre-headless`, `git` and
 `openssh-client`, which `install` adds and `uninstall` removes, the packages aside. **Traefik's
 route to the admin is a file**, not a label, which `install` rewrites at every run. **A port on
@@ -974,6 +976,58 @@ The cost. **An app's own failure fails `install-box`**: a demo its owner broke r
 of the box until it is fixed or deleted. **A first install on v-herd.app fails the doctor for a
 minute or two**: the wildcard's order over DNS-01 takes that long, and until then Traefik serves
 its default certificate.
+
+## D_box_upgrade — Why does a weekly script upgrade the box, with Docker and the JRE held from unattended-upgrades, rather than unattended-upgrades alone?
+
+**`shepherd-upgrade` keeps the box current with nobody at the keyboard** (the owner, 2026-12-01;
+built 2026-12-03). `install` links it into `/etc/cron.weekly`, where it runs after
+`shepherd-clearcache`, never beside it, and the operator runs it at will. It shuts the builds down
+and waits for the one under way, stops the admin, runs `apt-get full-upgrade`, restarts Docker if
+its daemon's binary was replaced, pulls Traefik's tag and rebuilds `shepherd-runtime` with
+`--pull`, then starts the admin, which ends the shutdown; its header has each step. A failed step
+still starts the admin again, so a failed cron run leaves no admin down. Its output goes to the
+journal, since cron's would be mailed to nobody.
+
+**Docker and the JRE never move under their running processes** (the owner, 2026-12-03:
+"upgrading a jvm under a running process is not a good idea"). dpkg renames each new file over
+the old one, so a running process keeps what it has open and gets the new release for whatever it
+opens later. A JVM whose JRE was replaced starts no process at all, its `jspawnhelper` refusing a
+JVM of another release, and the admin runs `docker` and `git` for everything it does. Ubuntu's
+`docker.io`, upgraded, leaves the old daemon running, which its own debconf note warns often fails
+to start containers, and needrestart leaves Docker alone (`R_ubuntu_upgrades`). So `install` puts
+both on unattended-upgrades' blacklist, in `/etc/apt/apt.conf.d/51shepherd-unattended-upgrades`,
+and they move only in the weekly run, with the admin stopped and Docker restarted after (the owner,
+2026-12-03). **unattended-upgrades does the rest daily, as Ubuntu ships it**, and its needrestart
+restarts the services an upgrade left on replaced libraries, the admin among them, which aborts
+the build under way; the next poll builds it again (`D_own_builder`).
+
+**The reboot and the doctor are the operator's** (the owner, 2026-12-03). The script names a
+pending reboot, from `/var/run/reboot-required`, as Ubuntu's login banner does; the operator shuts
+the builds down, reboots and runs `shepherd-doctor`, or runs the doctor alone after an upgrade
+that needs no reboot (`docs/operate/maintenance.md`). **Docker restarts every app, and the script
+does nothing special about it** (the owner, 2026-12-01): no `live-restore`, no stopping the apps
+first. A daemon restart, like a reboot, stops every container and starts the `restart: always`
+ones again within a second (`R_processes`).
+
+Why not unattended-upgrades alone, the JRE and `docker.io` included, as agreed until the testbed
+showed both: an unattended JRE upgrade leaves the admin unable to run `docker` or `git` until
+needrestart restarts it at the end of the run, minutes later in a long one, and an unattended
+`docker.io` upgrade leaves the old daemon running until a reboot (`testing.md` → *upgrade*). Why
+not preseed `docker.io/restart` true, so that each upgrade restarts the daemon: every app would
+restart at whatever hour unattended-upgrades runs, and the build under way would fail. Why not
+`live-restore`: it covers patch releases of the daemon alone (`R_processes`), which Ubuntu's
+`docker.io` does not keep to within a release **[unverified]**, and a kernel update reboots anyway.
+Why not reboot by itself: a box that doesn't come back from a reboot nobody watched stays down
+until someone notices; the operator reboots when watching. Why not rebuild every app after a JDK
+fix: each app carries the JDK its buildpack installed (`R_herokuish`), and a rebuild of every
+project is one build at a time, hours; nothing until a need for it arises (the owner, 2026-12-03).
+
+The cost. **A fix to Docker or the JRE waits up to a week**, for the next weekly run. **A cron run
+tells nobody**: an upgrade that broke the admin shows when the operator next runs the doctor, or
+when a user notices. **The admin is down for the run's minutes**, its web page with it; the apps
+are not, but **every app restarts when Docker was upgraded**, and again at the reboot when the
+kernel was too. **A JDK or OS fix reaches an app only at its next build**: a new commit, or a
+*Build* click (`D_buildpack`).
 
 ## D_single_operator — Why is there exactly one SSH keyholder, with every other user in the admin?
 

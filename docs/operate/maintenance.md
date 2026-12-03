@@ -8,21 +8,41 @@ nav_order: 4
 
 ## The OS
 
-Keep the host's Linux up to date, with `apt`; unattended-upgrades does so on its own, the admin's JRE,
-`git` and `ssh` included. A new JRE takes effect when the admin restarts:
+The box keeps itself up to date. Every Sunday morning, right after the cache purge,
+`shepherd-upgrade` waits for the build under way, stops the admin, upgrades Ubuntu's packages,
+restarts Docker if Docker was upgraded, pulls Traefik's newest patch release, rebuilds the image the
+apps run on, and starts the admin again. Its log:
 
 ```bash
-$ sudo systemctl restart shepherd-admin
+$ sudo journalctl -t shepherd-upgrade
 ```
 
-A restart, or a reboot, ends the build under way, and the admin's first poll after it builds that
-commit again. To let a build finish first:
+Run it by hand at any time, as root; it takes a few minutes, while the admin is down and the apps
+are not:
+
+```bash
+$ sudo /opt/shepherd/shepherd-upgrade
+```
+
+Between its runs, unattended-upgrades installs Ubuntu's security fixes every day, as on any Ubuntu
+machine, but never Docker or the admin's JRE: each would be replaced under its running process, so
+both move only in the weekly upgrade. Restarting Docker restarts every app. An app moves onto the
+new image at its next build, a new commit or a *Build* click.
+
+**Nobody is told how a weekly run went.** After one, run `shepherd-doctor`: it names anything that
+is not working.
+
+**It never reboots.** When an upgrade needs a reboot, a new kernel say, it says so, and so does the
+login banner, `*** System restart required ***`. Reboot when it suits you:
 
 1. Sign in to the admin, go to *Admin* and click *Shutdown*, or run `sudo shepherd-cli shutdown`,
    which returns once no build runs. No further build starts until the admin restarts.
-2. Run `sudo reboot`, or restart the admin as above.
+2. Run `sudo reboot`.
 3. Once the box is back and its apps have had half a minute to start, run `shepherd-doctor`: it
    names anything that did not come back.
+
+Without the first step, a reboot, or `sudo systemctl restart shepherd-admin`, ends the build under
+way, and the admin's first poll after it builds that commit again.
 
 ## The admin
 
@@ -49,8 +69,9 @@ forge is one more line there.
 
 ## Traefik
 
-Traefik is upgraded like any compose service: change its tag in the repo's
-`prod-box/docker-compose.yaml` and push it with `./install-box`, whose `install` recreates Traefik on
-the new image. It runs on the host's network and joins no app's, so a recreated Traefik routes to
+The weekly upgrade takes Traefik's patch releases: `prod-box/docker-compose.yaml` pins a minor
+version, `traefik:v3.8`, and the upgrade pulls that tag. A new minor version is upgraded like any
+compose service: change its tag in the repo's `prod-box/docker-compose.yaml` and push it with
+`./install-box`, whose `install` recreates Traefik on the new image. It runs on the host's network and joins no app's, so a recreated Traefik routes to
 every app at once (`D_network_per_project` in
 [decisions.md](https://github.com/mvysny/shepherd-traefik/blob/main/design/decisions.md)).

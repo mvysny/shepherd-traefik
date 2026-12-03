@@ -1,0 +1,142 @@
+#!/bin/bash
+# shepherd-upgrade
+# ================
+# Upgrades the box with nobody at the keyboard: waits for the build under way, stops the admin,
+# upgrades Ubuntu's packages, Docker and the admin's JRE among them, restarts Docker, pulls Traefik's
+# tag and rebuilds shepherd-runtime on a freshly pulled run stack, then starts the admin again. It
+# never reboots: when the upgrade needs a reboot, it says so. Takes no arguments and reads no env
+# variables.
+#
+# USAGE
+# -----
+#   sudo /opt/shepherd/shepherd-upgrade        # at will, as root
+#
+# `install` links it into /etc/cron.weekly, whose scripts run-parts runs one at a time in name order:
+# it runs right after shepherd-clearcache, and never beside it. Its output goes to the terminal, if
+# any, and to the journal, which keeps a cron run's (with no mail on the box, cron discards it):
+#
+#   journalctl -t shepherd-upgrade
+#
+# Exits 0 once the box is upgraded, a reboot pending or not; 2 when it cannot run, not root or
+# another run under way; otherwise with the failed step's status, its output above, and the admin
+# started again all the same.
+#
+# WHAT IT DOES
+# ------------
+# 1. `shepherd-cli shutdown`, which returns once no build runs, then stops the unit shepherd-admin. An
+#    admin that doesn't shut down within the build deadline and ten minutes, or doesn't answer, is
+#    stopped all the same; the build it aborts, its next poll builds again. An admin that is not
+#    running is left alone, and not started at the end.
+# 2. `apt-get full-upgrade`, without prompts, keeping any config file the operator changed, and
+#    waiting out unattended-upgrades if it holds apt's lock; Ubuntu's needrestart then restarts the
+#    services left on replaced libraries, Docker aside. Then Docker restarted if its daemon's binary
+#    was replaced: Ubuntu's docker.io restarts no daemon itself. That stops every container, and
+#    starts the apps and Traefik again.
+# 3. Traefik's tag in docker-compose.yaml pulled, and int_traefik recreated if it moved: every app is
+#    offline for that restart. shepherd-runtime rebuilt with --pull, so on heroku/heroku:24's newest
+#    OS patches; each app moves onto it at its next build.
+# 4. shepherd-admin started, on the new JRE. The start also ends the shutdown, which lives in the
+#    admin's memory.
+# 5. A pending reboot named, from /var/run/reboot-required, with the packages that asked for it.
+#
+# It does not run shepherd-doctor: the operator does, after the upgrade, and after the reboot when one
+# is pending (docs/operate/maintenance.md).
+#
+# PREREQUISITES
+# -------------
+# - A box `install` has set up; root.
+#
+# WHY THE ADMIN IS STOPPED, AND DOCKER RESTARTED
+# ----------------------------------------------
+# dpkg replaces a file by renaming the new one over it, so a running process keeps what it opened at
+# start, but whatever it opens later comes from the new release. A JVM runs jspawnhelper from its own
+# release for every process it starts, and the helper refuses a JVM of another version, so an admin
+# whose JRE was replaced can run neither docker nor git until it restarts. Ubuntu's docker.io, upgraded,
+# leaves the old daemon running, which its own debconf note warns often fails to start containers. So
+# neither moves under its running process: `install` holds both back from unattended-upgrades, and
+# they move here alone, the admin stopped and Docker restarted (D_box_upgrade in design/decisions.md).
+set -euo pipefail
+
+readonly OPT_DIR=/opt/shepherd
+readonly UNIT=shepherd-admin
+
+log() { printf '==> %s\n' "$*"; }
+die() { printf 'shepherd-upgrade: %s\n' "$*" >&2; exit 2; }
+
+[[ $EUID -eq 0 ]] || die "run as root"
+
+# Everything to the journal as well, from here on.
+exec > >(tee >(systemd-cat -t shepherd-upgrade)) 2>&1
+
+# One run at a time: the operator's beside the cron's would start the admin under the other's apt.
+exec 9>/run/shepherd-upgrade.lock
+flock -n 9 || die "another shepherd-upgrade is running"
+
+# Starts the admin again if this run stopped it: at step 4, or on the way out of a failed step, so that
+# a failed cron run leaves no admin down with nobody told.
+admin_stopped=''
+start_admin() {
+  [[ -n $admin_stopped ]] || return 0
+  admin_stopped=''
+  log "starting $UNIT"
+  systemctl start "$UNIT" || log "$UNIT did not start: journalctl -u $UNIT"
+}
+trap start_admin EXIT
+trap 'exit 1' INT TERM HUP
+
+# --- 1. The builds shut down, and the admin stopped --------------------------------------------------------
+state=$(systemctl show -p ActiveState --value "$UNIT")
+case $state in
+  inactive|failed)
+    log "$UNIT is $state: left alone, and not started at the end"
+    ;;
+  *)
+    if [[ $state == active ]]; then
+      deadline=$(( $(jq -r .buildTimeoutMinutes /etc/shepherd/config.json) + 10 ))
+      log "shutting the builds down, waiting at most $deadline minutes for the one under way"
+      timeout "${deadline}m" "$OPT_DIR/shepherd-cli" shutdown \
+        || log "the admin did not shut its builds down: stopping it all the same; its next poll builds again what that aborts"
+    fi
+    log "stopping $UNIT"
+    admin_stopped=1
+    systemctl stop "$UNIT"
+    ;;
+esac
+
+# --- 2. Ubuntu's packages, and Docker onto its new daemon ------------------------------------------------------
+# DPkg::Lock::Timeout waits out unattended-upgrades, which holds the lock while it runs.
+log "upgrading Ubuntu's packages"
+export DEBIAN_FRONTEND=noninteractive
+apt=(apt-get -q -y -o DPkg::Lock::Timeout=1800
+  -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+"${apt[@]}" update
+"${apt[@]}" full-upgrade
+
+# Ubuntu's docker.io restarts no daemon when it is upgraded, its debconf docker.io/restart being false,
+# and needrestart leaves Docker alone. Restarted here, where no build runs: every container stops, and
+# the apps and Traefik start again by their restart policies.
+dockerd=$(systemctl show -p MainPID --value docker.service)
+if [[ $(readlink "/proc/$dockerd/exe" 2>/dev/null || true) == *' (deleted)' ]]; then
+  log "restarting Docker onto its upgraded daemon: every app restarts"
+  systemctl restart docker.service
+fi
+
+# --- 3. Traefik, and the image every app runs on ---------------------------------------------------------------
+log "pulling Traefik's tag"
+docker compose -f "$OPT_DIR/docker-compose.yaml" pull --quiet traefik
+docker compose -f "$OPT_DIR/docker-compose.yaml" up -d traefik
+log "rebuilding shepherd-runtime on the newest heroku/heroku:24"
+docker build --pull --quiet -t shepherd-runtime "$OPT_DIR/runtime"
+
+# --- 4. The admin, on the new JRE -------------------------------------------------------------------------------
+start_admin
+
+# --- 5. A pending reboot ----------------------------------------------------------------------------------------
+if [[ -e /var/run/reboot-required ]]; then
+  packages=$(sort -u /var/run/reboot-required.pkgs 2>/dev/null | paste -s -d ' ' || true)
+  log "a reboot is pending${packages:+, for $packages}. When it suits you: shepherd-cli shutdown," \
+    "reboot, then shepherd-doctor"
+else
+  log "no reboot needed. Run shepherd-doctor"
+fi
+log "upgraded"

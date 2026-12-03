@@ -15,7 +15,7 @@ and why they are built this way in
 - [Install](install.md): the machine, its DNS, and `install-box`.
 - [Certificates](certificates.md): the wildcard certificate over Cloudflare, and custom domains'.
 - [Configuration](configuration.md): `config.json`, and the admin's unit and token.
-- [Maintenance](maintenance.md): OS updates, the admin, Traefik, a forge's SSH host key.
+- [Maintenance](maintenance.md): the weekly upgrade and reboots, the admin, Traefik, a forge's SSH host key.
 - [shepherd-cli](shepherd-cli.md): the admin's command line, on the box.
 
 ## Scripts you run
@@ -30,6 +30,7 @@ prerequisites and warnings live there, not here.
 | `./install-box ssh root@BOX` | on your own machine: to install a fresh box, push a change to `prod-box/`, or redeploy the admin ([Install](install.md)); safe to run again |
 | `./install` | run by `install-box`; alone, it converges the box without touching the admin, and only does what is missing |
 | `./shepherd-clearcache` | not normally by hand: `install` wires it as a weekly cron. Run it if the disk fills, or to drop a removed custom domain's certificate now ([Certificates](certificates.md)) |
+| `./shepherd-upgrade` | not normally by hand: `install` wires it as a weekly cron, run right after `shepherd-clearcache`. Run it to upgrade the box now ([Maintenance](maintenance.md)) |
 | `shepherd-doctor` | any time, on the box or as `ssh root@BOX shepherd-doctor`: checks Traefik, the admin, the wildcard certificate and every app, and changes nothing. `install-box` runs it last. A `FAIL` line names what is wrong |
 | `./uninstall` | to tear the box down. **It kills *all* Docker containers, not just Shepherd's** |
 

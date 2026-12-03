@@ -38,12 +38,12 @@ the build slice on the image. `docker compose up` decides what to recreate the s
 With it:
 
 - **`install-box` ends with `apply --all`**, and a reinstall brings every project back, built one
-  at a time: hours across fifty projects (`safe-box-upgrade.md`).
+  at a time: hours across fifty projects (`D_box_upgrade`).
 - **`update` becomes validate, write, `apply -p <id>`**, deciding nothing by diffing against the
   stored file, so it no longer depends on the stored file being the last one applied.
 - **A descriptor edited in place takes at the next `apply`**, unvalidated, as `D_quota` already
   accepts of the operator.
-- **The doctor's descriptor check gets its fix** (`safe-box-upgrade.md`: every descriptor with its
+- **The doctor's descriptor check gets its fix** (`D_doctor`: every descriptor with its
   network and a running container).
 
 ## What an uninstall loses even then

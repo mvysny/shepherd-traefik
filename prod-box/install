@@ -73,8 +73,11 @@
 # - /etc/shepherd/api-token, random, which shepherd-cli and shepherd-doctor show the admin's control API;
 # - config.json and the two tokens readable by the group shepherd, the admin's, and by nobody else but
 #   root;
-# - the links /etc/cron.weekly/shepherd-clearcache, /usr/local/bin/shepherd-cli and
-#   /usr/local/bin/shepherd-doctor.
+# - /etc/apt/apt.conf.d/51shepherd-unattended-upgrades, which keeps unattended-upgrades off the
+#   admin's JRE and off docker.io: only shepherd-upgrade upgrades them, with no build running, and it
+#   restarts both (D_box_upgrade);
+# - the links /etc/cron.weekly/shepherd-clearcache, /etc/cron.weekly/shepherd-upgrade,
+#   /usr/local/bin/shepherd-cli and /usr/local/bin/shepherd-doctor.
 set -euo pipefail
 
 readonly OPT_DIR=/opt/shepherd
@@ -164,14 +167,36 @@ if [[ ! -s $API_TOKEN ]]; then
   mv "$tmp" "$API_TOKEN"
 fi
 
-# --- Links: the weekly purge of images and build caches, and the admin's CLI on root's PATH, which calls
-# the admin's control API -----------------------------------------------------------------------------------
+# --- The admin's JRE and Docker kept from unattended-upgrades, which would replace each under its running
+# process: shepherd-upgrade upgrades them weekly, with no build running, and restarts both. apt adds a
+# list's entries from every file, so this one adds to Ubuntu's 50unattended-upgrades rather than
+# replacing it --------------------------------------------------------------------------------------------
+readonly HOLD=/etc/apt/apt.conf.d/51shepherd-unattended-upgrades
+hold=$(cat <<'EOT'
+// Written by /opt/shepherd/install: unattended-upgrades never upgrades the admin's JRE under the
+// running admin, nor Docker under its running daemon, which Ubuntu's docker.io leaves running;
+// /opt/shepherd/shepherd-upgrade upgrades both weekly and restarts them (D_box_upgrade in
+// design/decisions.md). An entry is a regular expression matched at the start of a package's name.
+Unattended-Upgrade::Package-Blacklist {
+    "openjdk-";
+    "docker.io";
+};
+EOT
+)
+if [[ "$(cat "$HOLD" 2>/dev/null || true)" != "$hold" ]]; then
+  log "writing $HOLD"
+  printf '%s\n' "$hold" > "$HOLD"
+fi
+
+# --- Links: the weekly purge of images and build caches and the weekly upgrade, run-parts running them in
+# name order, and the admin's CLI on root's PATH, which calls the admin's control API ---------------------
 link_once() {  # TARGET LINK
   [[ "$(readlink "$2" 2>/dev/null || true)" == "$1" ]] && return
   log "linking $2 to $1"
   ln -sfn "$1" "$2"
 }
 link_once "$OPT_DIR/shepherd-clearcache" /etc/cron.weekly/shepherd-clearcache
+link_once "$OPT_DIR/shepherd-upgrade" /etc/cron.weekly/shepherd-upgrade
 link_once "$OPT_DIR/shepherd-cli" /usr/local/bin/shepherd-cli
 link_once "$OPT_DIR/shepherd-doctor" /usr/local/bin/shepherd-doctor
 

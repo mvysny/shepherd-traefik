@@ -9,8 +9,8 @@ note is deleted when the list is empty.
 - **The fixes since the last run, at the next**: the stats above the list counting one project
   fewer after a delete; a rebuild leaving one `shepherd/<id>` image, its running one, and a delete
   none, with `docker system df` showing the space back.
-- **Postgres** (`postgres-support.md`), **build-failure mail** (`build-failure-notifications.md`), **the upgrade script**
-  (`safe-box-upgrade.md`): each note ends with its own check.
+- **Postgres** (`postgres-support.md`), **build-failure mail** (`build-failure-notifications.md`): each
+  note ends with its own check.
 
 ## Open, for the owner
 

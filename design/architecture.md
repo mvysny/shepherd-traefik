@@ -75,6 +75,14 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   Docker's stopped containers, unused networks, `build.int` among them, and dangling images, and
   removes every `cache-<id>` no build is using. Then it drops from `acme.json` the certificates of custom domains no project
   lists, with Traefik stopped around the edit, and only when there is one (`D_custom_https`).
+- **`/etc/cron.weekly/shepherd-upgrade`**, a link to the installer's script, which `run-parts` runs
+  after the purge: it shuts the builds down, stops the admin, upgrades Ubuntu's packages, restarts
+  Docker onto a replaced daemon, pulls Traefik's tag, rebuilds `shepherd-runtime` and starts the
+  admin; a pending reboot it names and leaves to the operator (`D_box_upgrade`). Its log is
+  `journalctl -t shepherd-upgrade`.
+- **`/etc/apt/apt.conf.d/51shepherd-unattended-upgrades`**, which `install` writes: unattended-upgrades'
+  blacklist, `openjdk-` and `docker.io`, so that the JRE and Docker move only in the weekly upgrade
+  (`D_box_upgrade`).
 - **`/usr/local/bin/shepherd-cli`**, a link to the installer's script: Bash over `curl` and `jq`,
   each verb a request to the control API on `127.0.0.1:8080` (`D_control_api`).
 - **`/usr/local/bin/shepherd-doctor`**, a link to the box's health check: read-only, it checks

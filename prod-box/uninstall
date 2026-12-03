@@ -27,8 +27,10 @@
 # admin's build that install-box shipped, and the TLS certificates, which a reinstall issues or, on
 # the testbed, makes again. Also the admin's unit, shepherd-admin, and its user, shepherd;
 # /etc/docker/daemon.json (so the enlarged address pools revert); every image and volume
-# (shepherd-runtime and every project's build cache included); and the cron, shepherd-cli and
-# shepherd-doctor links. A later `install` starts from no state; the projects are registered again
+# (shepherd-runtime and every project's build cache included); the two cron links, shepherd-clearcache
+# and shepherd-upgrade, and the shepherd-cli and shepherd-doctor links; and
+# /etc/apt/apt.conf.d/51shepherd-unattended-upgrades, so that unattended-upgrades upgrades the JRE and
+# docker.io again. A later `install` starts from no state; the projects are registered again
 # (D_admin_state in design/decisions.md). The packages `install` installed stay.
 set -euo pipefail
 
@@ -72,8 +74,11 @@ rm -rf /etc/shepherd
 # this script in it; install-box replaces it at the next push.
 rm -f /opt/shepherd/.env
 
-# Remove the weekly cache-purge cron job installed by `install`.
+# Remove the weekly cache-purge and upgrade cron jobs installed by `install`, and the upgrade's hold on
+# the JRE and docker.io: with no weekly upgrade, unattended-upgrades upgrades them again.
 rm -rf /etc/cron.weekly/shepherd-clearcache
+rm -f /etc/cron.weekly/shepherd-upgrade
+rm -f /etc/apt/apt.conf.d/51shepherd-unattended-upgrades
 
 # Remove the shepherd-cli and shepherd-doctor links on root's PATH, installed by `install`.
 rm -rf /usr/local/bin/shepherd-cli
