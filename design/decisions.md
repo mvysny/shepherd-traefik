@@ -273,12 +273,16 @@ archive. Why not Docker-in-Docker, or rootful podman in `int_jenkins`: each need
 the capabilities it is made of, which hands the build root on the box again. Why not Ubuntu's own
 `podman` and `crun` profiles, attached by path, under AppArmor `unconfined`: on one boot of the
 testbed a podman process missed them and was refused its user namespace (`R_nested_podman`). Why
-not narrower AppArmor and seccomp profiles than unconfined: not tried yet
-(`ideas/narrower-jenkins-profiles.md`).
+not narrower seccomp and AppArmor profiles than unconfined (the owner, 2026-12-03): both work,
+Docker's seccomp profile with ten syscalls more and `docker-default` with podman's mounts
+(`testing.md` → *narrow-profiles*), but the build already runs inside podman's whole barrier, its
+own seccomp filter included (`R_nested_podman`), and the rest would guard only Jenkins and git,
+which run nothing a repo ships as long as the job doesn't recurse into submodules.
 
-The cost. **Two of the four relaxations are `unconfined`**: `int_jenkins`' processes have no
-seccomp filter and no AppArmor confinement, so a build that escapes its podman container meets the
-whole kernel, user namespaces included, as uid 1000. **A build shares its cap with Jenkins**
+The cost. **Two of the four relaxations are `unconfined`**: Jenkins, git, podman and conmon run
+with no seccomp filter, and nothing in `int_jenkins` has AppArmor confinement, the build included.
+A build that escapes its podman container still carries podman's seccomp filter, and meets the
+rest of the kernel, user namespaces included, as uid 1000. **A build shares its cap with Jenkins**
 (`D_quota`). **Two container engines on one box**: the herokuish image sits in podman's store for
 builds, 1.06 GB, and in Docker's to build `shepherd-runtime`; the weekly purge prunes both.
 **An AppArmor profile on the host**, which `install` loads and `uninstall` removes. **A build
