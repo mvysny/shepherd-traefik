@@ -3,7 +3,7 @@
 Ported 2026-12-01 from shepherd2-dokku's `design/ideas/vaadin-build-under-herokuish.md`, written in
 2026-09 for Dokku's herokuish builder. The build step is ours now (`D_buildpack`, `BuildWorker`), so
 the cache lives at herokuish's default `/tmp/cache` in the volume `cache-<id>`, not Dokku's
-`/cache`, and every platform-side fix is a line on our own `docker run`, not a Dokku setting.
+`/cache`, and every platform-side fix is ours to make in the build step, not a Dokku setting.
 
 **The state of play.** Maven and Gradle are warm and per project, enforced: the Java buildpack keeps
 Maven's repository and the Gradle buildpack the whole `GRADLE_USER_HOME` inside the cache
@@ -26,13 +26,21 @@ the cap, which is why a build gets 3 GB (`D_buildpack`).
   That settles the Dokku note's `.env` question: a committed `.env` hard-coding a platform path was
   only ever the fallback for a box-side setting Dokku might not pass to the build, and ours does.
 - **`~/.vaadin`, where Vaadin downloads its Node, is never cached.** During a Maven build
-  `user.home` is the build directory, since the Java buildpack exports `-Duser.home=${build_dir}`
-  (`R_cache_volume`); otherwise `$HOME` is `/app` during the build (`R_herokuish`). Either way it is
-  outside the cache volume.
+  `user.home` is the build directory, `/tmp/build`, since the Java buildpack exports
+  `-Duser.home=${build_dir}` (`R_cache_volume`). Under Gradle it is `/app`: that is `$HOME` during
+  the build (`R_herokuish`) and `herokuishuser`'s home in `/etc/passwd`
+  ([`include/default_user.bash` at v0.11.28](https://github.com/gliderlabs/herokuish/blob/v0.11.28/include/default_user.bash)),
+  so whichever of the two Java reads **[src]**. Either way it is outside the cache volume.
+- **herokuish wipes and moves exactly those two directories**
+  ([`include/buildpack.bash` at v0.11.28](https://github.com/gliderlabs/herokuish/blob/v0.11.28/include/buildpack.bash))
+  **[src]**: before the compile, `rm -rf /app && cp -r /tmp/app /app`, then `cp -r /app/. /tmp/build`;
+  after it, `_move-build-to-app` runs `rm -rf /app/*` and `mv /tmp/build/* /app` under `dotglob`,
+  dotfiles included, and all of it under `set -eo pipefail`. So Maven's `.vaadin` moves into the
+  image, Gradle's is deleted, and the next build's fresh checkout has neither.
 - **Vaadin has no knob for where `~/.vaadin` lives** (checked against the Vaadin 24 docs,
   2026-09-10): Node is installed into `~/.vaadin/node`, found globally, or installed project-locally
   by `frontend-maven-plugin`. `requireHomeNodeExec` only forces the `~/.vaadin` choice; moving it
-  means moving `user.home`.
+  means moving `user.home`, or making `~/.vaadin` a link.
 - **A system Node is out of reach**: `heroku/heroku:24-build` ships no language runtimes **[docs]**,
   and the Node buildpack exports no `PATH` for the next buildpack **[src]**.
 
@@ -65,7 +73,25 @@ volume. It doesn't stop `npm install` running, but stops it going to the network
 
 ### 3. Move `~/.vaadin` into the cache volume
 
-For Maven, `-Duser.home=/tmp/cache/home` in `MAVEN_CUSTOM_OPTS`: the buildpack puts its own
+**A symlink, recommended.** `BuildWorker` puts `app/.vaadin -> /tmp/cache/.vaadin` into the input
+tar beside the checkout, and the build container's `sh -c` runs `mkdir -p /tmp/cache/.vaadin` before
+`/build`. `cp -r` copies a symlink as a symlink, so the link lands in both `/app` and `/tmp/build`:
+one link covers Gradle's `~` and Maven's. `rm -rf` and `mv` take the link and leave its target, so
+the cache survives the wipes and the image carries a dangling link instead of a Node toolchain
+**[unverified]**. It needs nothing in the repo, and isolation holds: each project's link points
+into its own volume. Watch for:
+
+- **The target has to exist** before Vaadin creates the directory, since `Files.createDirectories`
+  throws on a link to nothing; hence the `mkdir`, and herokuish then chowns it with the rest of the
+  cache to `herokuishuser` **[unverified]**.
+- **The same trick covers npm's cache**, `~/.npm`, `$HOME` being `/app` under both buildpacks;
+  candidate 2 is the simpler knob for that.
+
+Proved by one testbed run on karibu (Gradle) and one on a Maven Vaadin app: the second build of each
+logs no Node download, and the image holds no Node.
+
+**Moving `user.home` instead**, the first idea here. For Maven, `-Duser.home=/tmp/cache/home` in
+`MAVEN_CUSTOM_OPTS`: the buildpack puts its own
 `-Duser.home` in `MAVEN_OPTS` and then appends `MAVEN_CUSTOM_OPTS` on Maven's command line, and
 Maven copies command-line `-D` properties into system properties, so ours should win
 **[unverified]**. Check it doesn't move the `settings.xml` lookup somewhere unhelpful. The catch:
@@ -75,21 +101,24 @@ would fight the repo's for the one variable **[unverified which wins]**: it has 
 replace it.
 
 For Gradle, `user.home` is `$HOME`, `/app`, and the Gradle buildpack refuses `JAVA_OPTS` and
-`JAVA_TOOL_OPTIONS` from the env dir (`R_cache_volume`), so moving it takes another route: the mount
-below, or a property the Vaadin Gradle plugin reads **[unverified that one exists]**.
+`JAVA_TOOL_OPTIONS` from the env dir (`R_cache_volume`), so moving it takes another route: the
+symlink, or a property the Vaadin Gradle plugin reads **[unverified that one exists]**.
 
-**The platform-side fallback is now trivial**: one more mount on our own `docker run`, a per-project
-volume over the build user's `~/.vaadin`. Where Dokku would have needed a `docker-options` line per
-app, here it is a line in the build step, and isolation holds because the volume's name is ours.
+**Not a volume mounted over `~/.vaadin`**, the platform-side fix this note first proposed: the wipes
+go through it. Mounted at `/app/.vaadin`, `rm -rf /app` empties the volume and then fails on the
+mount point; it sits in an `&&` list, which `set -e` ignores, so the `cp` of the checkout is skipped
+and the build runs on an empty tree. Mounted at `/tmp/build/.vaadin`, the `mv` of a mount point
+fails (`EBUSY`), and with it the build **[inferred from src, unverified]**.
 
-### Also check: what the commit keeps
+### Also check: what the image keeps
 
-`docker commit` keeps `/app`: the checkout as the build left it, moved there from the build
-directory, while whatever the build wrote under `$HOME` is destroyed by that move (`R_herokuish`).
-So under Maven, where `~/.vaadin` sits in the build directory, a downloaded Node ships in the image,
-and under either buildpack so does the project's `node_modules` **[inferred, unverified]**: every
-app image would carry a Node toolchain it never runs. The Maven app's image held only the JDK,
-`target/` and its sources (`R_herokuish`), so it downloaded none; karibu's has not been looked at.
+The app's image is `/app` on `shepherd-runtime` (`D_buildpack`): the checkout as the build left it,
+moved there from the build directory, while whatever the build wrote under `$HOME` is deleted by
+that move (`R_herokuish`). So under Maven, where `~/.vaadin` sits in the build directory, a
+downloaded Node ships in the image, and under either buildpack so does the project's `node_modules`
+**[inferred, unverified]**: every app image would carry a Node toolchain it never runs. The symlink
+of 3 takes the Node out; `node_modules` stays. The Maven app's image held only the JDK, `target/`
+and its sources (`R_herokuish`), so it downloaded none; karibu's has not been looked at.
 
 ## Rejected: a `heroku/nodejs` + `heroku/java` multi-buildpack
 
@@ -116,6 +145,7 @@ the build step can write, and each is a measurement on the testbed before it is 
 
 ## Where this graduates to
 
-What the box shows about 2 and 3 → `design/research.md` (`R_herokuish`, `R_vaadin_builds`); the
-recommendation to stay on the bundle, and any recipe → `docs/user/prepare-your-repo.md`; box-wide
-build variables → the build step's comment header. Then delete this file.
+herokuish's wipes and moves, and what the box shows about 2 and 3 → `design/research.md`
+(`R_herokuish`, `R_vaadin_builds`); the recommendation to stay on the bundle, and any recipe →
+`docs/user/prepare-your-repo.md`; box-wide build variables and the symlink → `BuildWorker`'s doc
+comment. Then delete this file.
