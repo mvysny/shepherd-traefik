@@ -67,7 +67,6 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
     }
 
     internal fun getJobXml(project: Project): String {
-        val emailNotificationSendTo = project.emailNotificationSendTo.joinToString(" ")
         // Jenkins runs a script with no #! line as `sh -xe`, which would print every export, the
         // licence key's included, into the build log the admin shows.
         val command = listOf("#!/bin/sh -e") +
@@ -130,13 +129,7 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
       <configuredLocalRules/>
     </hudson.tasks.Shell>
   </builders>
-  <publishers>
-    <hudson.tasks.Mailer plugin="mailer">
-      <recipients>${emailNotificationSendTo.escapeXml()}</recipients>
-      <dontNotifyEveryUnstableBuild>false</dontNotifyEveryUnstableBuild>
-      <sendToIndividuals>false</sendToIndividuals>
-    </hudson.tasks.Mailer>
-  </publishers>
+  <publishers/>
   <buildWrappers>
     <hudson.plugins.timestamper.TimestamperBuildWrapper plugin="timestamper"/>
     <hudson.plugins.build__timeout.BuildTimeoutWrapper plugin="build-timeout">

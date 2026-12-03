@@ -56,7 +56,7 @@ public object ProjectIdAsStringSerializer : KSerializer<ProjectId> {
 
 /**
  * Information about the project owner, how to reach him in case the project needs to be modified/misbehaves.
- * Jenkins may send notification emails about the failed builds to [email].
+ * A failed build is mailed to [email] ([Project.emailNotificationSendTo]).
  * @property name e.g. `Martin Vysny`
  * @property email e.g. `mavi@vaadin.com`
  */
@@ -312,7 +312,8 @@ public data class Project(
     }
 
     /**
-     * Lists e-mails of people that needs to be contacted if the project fails to build.
+     * Whom a failed build is mailed to: the owner and [additionalAdmins], never a commit's author, whose
+     * address is whatever the committer typed.
      */
     public val emailNotificationSendTo: Set<String> get() = allAdmins
 }

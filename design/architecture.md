@@ -69,7 +69,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   `int_shepherd` mounts `/etc/shepherd` read-only, and so reads Jenkins' password from
   `jenkins/admin-password` there, and the build step's token from `jenkins/deploy-token`. Beside
   them, `traefik/cloudflare-token`, the DNS token on v-herd.app, which `install-box` brings from the
-  dev box (`D_wildcard_cert`).
+  dev box (`D_wildcard_cert`), and `gmail-token.json`, v-herd.app's Gmail token for the `gmail.send`
+  scope alone, which `gmail-consent` makes on the dev box and `install-box` brings the same way. Mail
+  is on exactly when it is there; Jenkins mounts `jenkins/` alone, so never sees it.
 - **`/var/opt/shepherd`**: Jenkins' home; `podman`, Jenkins' rootless store, the herokuish image and
   every `cache-<id>`, its files owned by Jenkins' subordinate uids; Traefik's certificates; and
   `admin`, the admin's state,

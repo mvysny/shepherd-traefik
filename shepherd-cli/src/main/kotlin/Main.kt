@@ -1,5 +1,6 @@
 import com.github.mvysny.shepherd.api.Build
 import com.github.mvysny.shepherd.api.Config
+import com.github.mvysny.shepherd.api.Mail
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ShepherdClient
@@ -201,6 +202,20 @@ enum class Command(val argName: String) {
                 println("Still queued, not started under quiet-down: ${queued.joinToString { it.id }}")
             }
             println("Shepherd is shut down, it is now safe to reboot the machine")
+        }
+    },
+
+    /**
+     * `test-mail`: sends one mail through the box's Gmail token, to the admin or `--to`, so a box
+     * proves its mail works before the failure that mattered.
+     */
+    TestMail("test-mail") {
+        override fun run(args: Args, client: ShepherdClient) {
+            val host = client.getConfig().hostDNS
+            val to = args.testMailSubcommand.to ?: client.getConfig().adminEmail
+            args.createMailSender().send(Mail(setOf(to), "[$host] Shepherd: test mail",
+                "A test from `shepherd-cli test-mail` on $host: the box's Gmail token sends mail. Safe to delete."))
+            println("Sent a test mail to $to")
         }
     },
     ;

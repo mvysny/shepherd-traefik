@@ -181,14 +181,21 @@ public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
  * Jenkins reads the same file (`prod-box/jenkins/casc.yaml`), so it is the password's only copy.
  * @property deployTokenFile the token Jenkins' build step shows the admin's `/jenkins/` endpoints,
  * random, written by the installer beside [jenkinsPasswordFile]; Jenkins reads the same file.
+ * @property gmailTokenFile the Gmail token [GmailSender] mails with, which `gmail-consent` makes on the
+ * dev box and the installer copies here, root-only. Jenkins never mounts it. Mail is on exactly when
+ * the file exists: a test box gets none.
  */
 public class LocalFS(
     public val configFile: Path = Path("/etc/shepherd/config.json"),
     public val stateFolder: StateFolder = StateFolder(),
     public val jenkinsPasswordFile: Path = Path("/etc/shepherd/jenkins/admin-password"),
     public val deployTokenFile: Path = Path("/etc/shepherd/jenkins/deploy-token"),
+    public val gmailTokenFile: Path = Path("/etc/shepherd/gmail-token.json"),
 ) {
     public fun loadConfig(): Config = Config.load(configFile)
+
+    /** The box's mail, or null while it has no [gmailTokenFile]. */
+    public fun createMailSender(): GmailSender? = if (gmailTokenFile.exists()) GmailSender(gmailTokenFile) else null
 }
 
 public fun LocalFS.createClient(): ShepherdClient {

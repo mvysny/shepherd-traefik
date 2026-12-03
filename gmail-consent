@@ -1,7 +1,7 @@
 #!/bin/bash
 # gmail-consent
 # =============
-# Obtains, once, the long-lived Gmail token the admin sends build-failure mail with: a consent in the
+# Obtains, once, the long-lived Gmail token the admin mails with: a consent in the
 # browser for the scope gmail.send and nothing else, through the "Desktop app" OAuth client of the
 # Google Cloud project v-herd. Saves the client and its refresh token as
 # ~/.config/shepherd/gmail-token.json, mode 0600, in Google's `authorized_user` format.
@@ -18,8 +18,11 @@
 # expected: paste that page's address back into the script. It trades the code for a refresh token,
 # refreshes it once to prove it works and grants gmail.send alone, and only then writes the file.
 #
-# A re-run replaces the file. The token it held stays valid until it lapses or the app is removed at
-# https://myaccount.google.com/permissions, which ends every token of this client at once.
+# ../install-box ships the file to v-herd.app, where install keeps it as /etc/shepherd/gmail-token.json;
+# `shepherd-cli test-mail` on the box then proves it sends. A re-run here replaces the file, and the box
+# keeps its own copy until it is deleted there and install-box runs again. A replaced token stays valid
+# until it lapses or the app is removed at https://myaccount.google.com/permissions, which ends every
+# token of this client at once.
 #
 # PREREQUISITES
 # -------------
@@ -29,13 +32,12 @@
 #
 # WHY THIS IS NEEDED
 # ------------------
-# The admin mails a project's owner and admins when its build fails, from mavi@vaadin.com through the
-# Gmail API (design/ideas/build-failure-notifications.md), and Jenkins never holds the token. The
+# The admin is to mail a project's owner and admins when its build fails, from mavi@vaadin.com through
+# the Gmail API (design/ideas/build-failure-notifications.md), and Jenkins never holds the token. The
 # admin's Google sign-in cannot hand it one: GoogleSignInButton returns an ID token only, never an
 # authorization code. A Desktop client takes a loopback redirect, so the consent runs from any machine
 # with no redirect URI registered. The one scope means a stolen token sends mail but never reads the
-# mailbox. The file stays in ~/.config/shepherd beside the Cloudflare token, out of this public repo;
-# install-box doesn't ship it yet.
+# mailbox. The file stays in ~/.config/shepherd beside the Cloudflare token, out of this public repo.
 set -euo pipefail
 
 readonly OUT="$HOME/.config/shepherd/gmail-token.json"

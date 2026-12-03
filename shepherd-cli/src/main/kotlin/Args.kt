@@ -2,6 +2,7 @@
 
 import com.github.mvysny.shepherd.api.FakeShepherdClient
 import com.github.mvysny.shepherd.api.LocalFS
+import com.github.mvysny.shepherd.api.MailSender
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ShepherdClient
 import com.github.mvysny.shepherd.api.createClient
@@ -22,9 +23,21 @@ data class Args(
     val updateSubcommand: UpdateSubcommand,
     val buildLogSubcommand: BuildLogSubcommand,
     val deployKeySubcommand: DeployKeySubcommand,
+    val testMailSubcommand: TestMailSubcommand,
 ) {
 
     fun createClient(): ShepherdClient = if (fake) FakeShepherdClient() else LocalFS().createClient()
+
+    /**
+     * The box's mail; with [fake], one that prints each mail instead of sending it.
+     * @throws IllegalStateException if the box has no Gmail token: mail is off.
+     */
+    fun createMailSender(): MailSender = if (fake) MailSender { println(it.toRfc822()) } else {
+        val fs = LocalFS()
+        checkNotNull(fs.createMailSender()) {
+            "Mail is off: no ${fs.gmailTokenFile}. gmail-consent makes it on the dev box, and install-box ships it"
+        }
+    }
 
     companion object {
         fun parse(args: Array<String>): Args {
@@ -37,7 +50,8 @@ data class Args(
             val updateSubcommand = UpdateSubcommand()
             val buildLogSubcommand = BuildLogSubcommand()
             val deployKeySubcommand = DeployKeySubcommand()
-            parser.subcommands(ListProjectSubcommand(), ShowProjectSubcommand(), LogsSubcommand(), createSubcommand, deleteSubcommand, MetricsSubcommand(), updateSubcommand, BuildsSubcommand(), buildLogSubcommand, StatsSubcommand(), RestartSubcommand(), ShutDownSubcommand(), deployKeySubcommand)
+            val testMailSubcommand = TestMailSubcommand()
+            parser.subcommands(ListProjectSubcommand(), ShowProjectSubcommand(), LogsSubcommand(), createSubcommand, deleteSubcommand, MetricsSubcommand(), updateSubcommand, BuildsSubcommand(), buildLogSubcommand, StatsSubcommand(), RestartSubcommand(), ShutDownSubcommand(), deployKeySubcommand, testMailSubcommand)
             val parserResult = parser.parse(args)
             val commandName = parserResult.commandName.takeUnless { it == parser.programName }
             val cmd = Command.entries.firstOrNull { it.argName == commandName }
@@ -52,6 +66,7 @@ data class Args(
                 updateSubcommand,
                 buildLogSubcommand,
                 deployKeySubcommand,
+                testMailSubcommand,
             )
         }
     }
@@ -99,5 +114,9 @@ class DeployKeySubcommand: Subcommand(Command.DeployKey.argName, "Prints a priva
     override fun execute() {}
 }
 class ShutDownSubcommand: Subcommand(Command.Shutdown.argName, "Shuts down Shepherd and awaits until it's fully shut down.") {
+    override fun execute() {}
+}
+class TestMailSubcommand: Subcommand(Command.TestMail.argName, "Sends one mail through the box's Gmail token, proving that mail leaves the box.") {
+    val to by option(ArgType.String, "to", description = "The recipient; the admin, config.json's adminEmail, if missing")
     override fun execute() {}
 }

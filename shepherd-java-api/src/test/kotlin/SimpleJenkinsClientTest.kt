@@ -58,13 +58,7 @@ shepherd-build vaadin-boot-example-gradle</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>
   </builders>
-  <publishers>
-    <hudson.tasks.Mailer plugin="mailer">
-      <recipients>mavi@vaadin.com</recipients>
-      <dontNotifyEveryUnstableBuild>false</dontNotifyEveryUnstableBuild>
-      <sendToIndividuals>false</sendToIndividuals>
-    </hudson.tasks.Mailer>
-  </publishers>
+  <publishers/>
   <buildWrappers>
     <hudson.plugins.timestamper.TimestamperBuildWrapper plugin="timestamper"/>
     <hudson.plugins.build__timeout.BuildTimeoutWrapper plugin="build-timeout">
@@ -135,13 +129,7 @@ shepherd-build jdbi-orm-vaadin-crud-demo</command>
       <configuredLocalRules/>
     </hudson.tasks.Shell>
   </builders>
-  <publishers>
-    <hudson.tasks.Mailer plugin="mailer">
-      <recipients>mavi@vaadin.com someone.else@foo.eu foo@bar.baz</recipients>
-      <dontNotifyEveryUnstableBuild>false</dontNotifyEveryUnstableBuild>
-      <sendToIndividuals>false</sendToIndividuals>
-    </hudson.tasks.Mailer>
-  </publishers>
+  <publishers/>
   <buildWrappers>
     <hudson.plugins.timestamper.TimestamperBuildWrapper plugin="timestamper"/>
     <hudson.plugins.build__timeout.BuildTimeoutWrapper plugin="build-timeout">

@@ -31,6 +31,9 @@
 #                    a file holding the Cloudflare API token v-herd.app's Traefik orders the wildcard
 #                    with, which ../install-box hands over. Copied when the box has no token yet,
 #                    ignored on any other domain, and a missing file is no error.
+#   SHEPHERD_GMAIL_TOKEN_FILE
+#                    a file holding the Gmail token the admin mails with, which ../gmail-consent makes
+#                    and ../install-box hands over: kept as the Cloudflare token is.
 #   SHEPHERD_ACME_CASERVER
 #                    the ACME directory both of Traefik's resolvers order from, written into .env at
 #                    every run. Default Let's Encrypt's production directory; the testbed passes
@@ -62,6 +65,7 @@
 #   domain, the testbed's, a self-signed wildcard for it, testbed.crt and testbed.key in
 #   /var/opt/shepherd/tls-certificates, and dynamic/testbed.yaml there, which makes it Traefik's
 #   default certificate (D_wildcard_cert);
+# - on v-herd.app, when ../install-box hands one over, the Gmail token, /etc/shepherd/gmail-token.json;
 # - /etc/shepherd/config.json, the box-wide settings (D_admin_state); in /etc/shepherd/jenkins,
 #   admin-password, the password of Jenkins' one account, and deploy-token, which Jenkins' build step
 #   shows the admin's /jenkins/ endpoints (D_deploy_endpoint): both random, both read by Jenkins and
@@ -261,6 +265,18 @@ EOT
   fi
 fi
 
+# --- The Gmail token the admin mails with, v-herd.app's alone, so a test box mails nobody: the one
+# install-box hands over, kept once it is here, as the Cloudflare token is. Root-only, in /etc/shepherd,
+# which the admin mounts whole and Jenkins never does -------------------------------------------------------
+readonly GMAIL_TOKEN=/etc/shepherd/gmail-token.json
+if [[ "$host_dns" == v-herd.app && ! -s "$GMAIL_TOKEN" && -s "${SHEPHERD_GMAIL_TOKEN_FILE:-}" ]]; then
+  log "writing $GMAIL_TOKEN"
+  tmp=$(mktemp /etc/shepherd/.gmail-token.json.XXXXXX)  # mode 0600; renamed into place, never half-written
+  cat "$SHEPHERD_GMAIL_TOKEN_FILE" > "$tmp"
+  chmod 0400 "$tmp"
+  mv "$tmp" "$GMAIL_TOKEN"
+fi
+
 # --- .env: the values docker-compose.yaml reads, the domain and the ACME email from config.json, which
 # owns them, the wildcard's resolver, and the ACME directory, from this run's environment. install-box
 # replaces this folder at every push, so a re-run writes it again; a changed directory recreates Traefik
@@ -303,6 +319,14 @@ No Cloudflare token in $TOKEN, so Traefik cannot get the wildcard, and every htt
 request gets its fallback certificate. Save the token on the dev box as ~/.config/shepherd/cloudflare-token
 (docs/operate/certificates.md) and run ./install-box again, then restart Traefik:
   cd $OPT_DIR && docker compose restart traefik
+EOT
+fi
+if [[ "$host_dns" == v-herd.app && ! -s "$GMAIL_TOKEN" ]]; then
+  cat <<EOT
+
+No Gmail token in $GMAIL_TOKEN, so the box mails nobody. Make it on the dev box with
+./gmail-consent (its header says how) and run ./install-box again; shepherd-cli test-mail then
+proves that mail leaves the box.
 EOT
 fi
 echo

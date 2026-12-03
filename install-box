@@ -48,6 +48,9 @@
 #   token Traefik orders the wildcard with (README.md -> https). It rides in the push, and install
 #   keeps it on the box when the box has none yet (D_wildcard_cert in design/decisions.md). Any
 #   other domain gets no token.
+# - Here, optional, when the domain is v-herd.app: ~/.config/shepherd/gmail-token.json, the Gmail token
+#   the admin mails with, which ./gmail-consent makes. It rides and stays as the Cloudflare token does;
+#   without it, the box mails nobody.
 # - The box: Ubuntu 26.04 (prod-box/install says what else), reachable over SSH_COMMAND, with curl.
 #
 # WHY THIS IS NEEDED
@@ -80,12 +83,19 @@ if [[ -n "${SHEPHERD_ACME_CASERVER:-}" ]]; then
   install_env+=" SHEPHERD_ACME_CASERVER=$SHEPHERD_ACME_CASERVER"
 fi
 
-# The Cloudflare token goes to v-herd.app alone, as the push's cloudflare-token.
-readonly TOKEN="$HOME/.config/shepherd/cloudflare-token"
-token=()
+# The secrets go to v-herd.app alone, from ~/.config/shepherd into the push: the Cloudflare token, which
+# its Traefik can't do without, and the Gmail token, when gmail-consent has made one.
+readonly SECRETS="$HOME/.config/shepherd"
+secrets=()
 if [[ "${SHEPHERD_DOMAIN:-v-herd.app}" == v-herd.app ]]; then
-  [[ -s "$TOKEN" ]] || die "no $TOKEN: v-herd.app's Traefik needs its Cloudflare token (README.md -> https)"
-  token=(-C "$(dirname "$TOKEN")" "$(basename "$TOKEN")")
+  [[ -s "$SECRETS/cloudflare-token" ]] \
+    || die "no $SECRETS/cloudflare-token: v-herd.app's Traefik needs its Cloudflare token (README.md -> https)"
+  secrets=(-C "$SECRETS" cloudflare-token)
+  if [[ -s "$SECRETS/gmail-token.json" ]]; then
+    secrets+=(gmail-token.json)
+  else
+    log "no $SECRETS/gmail-token.json, so the box gets none: ./gmail-consent makes it"
+  fi
 fi
 
 # --- The admin, built here --------------------------------------------------------------------------------
@@ -112,7 +122,7 @@ rm -rf "$dir.old"
 if [ -d "$dir" ]; then mv "$dir" "$dir.old"; fi
 mv "$in/prod-box" "$dir"
 rm -rf "$dir.old"
-'"$install_env"' SHEPHERD_CLOUDFLARE_TOKEN_FILE="$in/cloudflare-token" "$dir/install" </dev/null
+'"$install_env"' SHEPHERD_CLOUDFLARE_TOKEN_FILE="$in/cloudflare-token" SHEPHERD_GMAIL_TOKEN_FILE="$in/gmail-token.json" "$dir/install" </dev/null
 rm -rf "$ctx.old"
 mv "$ctx" "$ctx.old"
 mv "$in/admin-image" "$ctx"
@@ -135,14 +145,14 @@ echo "==> the admin answers; the doctor:"
 "$dir/shepherd-doctor" || { echo "install-box: installed, but the doctor found the problems above" >&2; exit 1; }'
 
 # The push, one tar: prod-box/ as it is in the working tree, the admin's build context laid out as
-# the root Dockerfile expects it, under admin-image/, and on v-herd.app the token. It lands in a 0700
+# the root Dockerfile expects it, under admin-image/, and on v-herd.app the secrets. It lands in a 0700
 # folder on the box, removed when the script there exits.
 log "pushing prod-box/ and the admin to the box"
 {
   git -C "$REPO" ls-files -z -- prod-box
   git -C "$REPO" ls-files -z --others --exclude-standard -- prod-box
   printf '%s\0' Dockerfile shepherd-web/build/install/shepherd-web shepherd-cli/build/install/shepherd-cli
-} | tar -C "$REPO" --null -T - "${token[@]}" -czf - --owner=0 --group=0 --numeric-owner \
+} | tar -C "$REPO" --null -T - "${secrets[@]}" -czf - --owner=0 --group=0 --numeric-owner \
       --transform 's,^Dockerfile$,admin-image/Dockerfile,' \
       --transform 's,^shepherd-\(web\|cli\)/build/install/,admin-image/,' |
   "$@" "sudo sh -c '$remote'"

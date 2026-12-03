@@ -110,6 +110,12 @@ class MainTest {
         assertContains(run("restart", "-p", id.id), "Restarting ProjectId(id=vaadin-boot-example-gradle)", "Restarted ")
     }
 
+    @Test fun testMail() {
+        assertContains(run("--fake", "test-mail"), "To: mavi@vaadin.com\r\n", "Subject: [v-herd.app] Shepherd: test mail\r\n",
+            "the box's Gmail token sends mail", "Sent a test mail to mavi@vaadin.com")
+        assertContains(run("--fake", "test-mail", "--to", "foo@vaadin.com"), "To: foo@vaadin.com\r\n", "Sent a test mail to foo@vaadin.com")
+    }
+
     @Test fun shutdown() {
         assertContains(run("shutdown"), "Initiating shutdown", "Shepherd is shut down")
         expect(true) { client.builder.isShuttingDown() }

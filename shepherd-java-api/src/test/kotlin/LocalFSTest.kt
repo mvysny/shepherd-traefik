@@ -96,6 +96,13 @@ class LocalFSTest {
         expect("shepherd2.test") { fs.loadConfig().hostDNS }
     }
 
+    @Test fun mailIsOnExactlyWithAGmailToken() {
+        val fs = LocalFS(root / "config.json", StateFolder(root / "state"), gmailTokenFile = root / "gmail-token.json")
+        expect(null) { fs.createMailSender() }
+        fs.gmailTokenFile.writeText("{}")
+        expect(true) { fs.createMailSender() != null }
+    }
+
     @Test fun createClient() {
         val fs = LocalFS(root / "config.json", StateFolder(root / "state"), root / "jenkins-password")
         JsonUtils.saveToFile(Config(4000, Resources(512, 1f), Resources(2048, 2f), 15, hostDNS = "shepherd2.test", adminEmail = "mavi@vaadin.com"), fs.configFile)

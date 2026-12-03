@@ -8,4 +8,3 @@ credentials            # SimpleJenkinsClient.putCredential: the REST API of the 
 ssh-credentials        # putCredential: BasicSSHUserPrivateKey, the deploy key's credential type
 timestamper            # getJobXml: the job's TimestamperBuildWrapper
 build-timeout          # getJobXml: the job's BuildTimeoutWrapper, a backstop at JOB_TIMEOUT_MINUTES
-mailer                 # getJobXml: the job's Mailer publisher, until the admin sends build-failure mail (build-failure-notifications.md)

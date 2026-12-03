@@ -21,8 +21,8 @@
 #
 # NOTHING SURVIVES
 # ----------------
-# All of /etc/shepherd: config.json, Jenkins' password and the Cloudflare token, which the next
-# install-box hands over again. All of /var/opt/shepherd: the admin's
+# All of /etc/shepherd: config.json, Jenkins' password, the Cloudflare token and the Gmail token,
+# the tokens being what the next install-box hands over again. All of /var/opt/shepherd: the admin's
 # state (every project's descriptor, the user registry and the admin's password), the admin's
 # build that install-box shipped, Jenkins' home, its podman store with every project's build cache,
 # and the TLS certificates, which a reinstall issues or, on the testbed, makes again. Also /etc/docker/daemon.json (so the
@@ -51,7 +51,7 @@ read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 systemctl restart docker.service
 
 # Jenkins' home and podman store, the admin's state and the TLS certificates; then the box-wide
-# settings, Jenkins' password and the Cloudflare token.
+# settings, Jenkins' password, the Cloudflare token and the Gmail token.
 rm -rf /var/opt/shepherd
 rm -rf /etc/shepherd
 
