@@ -5,22 +5,27 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.slf4j.LoggerFactory
 import java.net.URI
 import java.net.URLEncoder
 import java.net.http.HttpClient
 import java.net.http.HttpRequest.BodyPublishers
 import java.net.http.HttpResponse.BodyHandlers
+import java.net.http.HttpTimeoutException
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.util.Base64
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.io.path.readText
 
 /**
  * Sends mail through the Gmail API, as the account whose token [tokenFile] holds:
  *
  * ```
- * GmailSender(LocalFS().gmailTokenFile).send(Mail(setOf("mavi@vaadin.com"), "Hello", "It works."))
+ * val gmail = GmailSender(LocalFS().gmailTokenFile).start()   // refreshes the token weekly until close()
+ * gmail.send(Mail(setOf("mavi@vaadin.com"), "Hello", "It works."))
  * ```
  *
  * [tokenFile] is what `gmail-consent` saves: Google's `authorized_user` JSON, an OAuth client and its
@@ -31,20 +36,49 @@ import kotlin.io.path.readText
  *
  * @param tokenUri Google's token endpoint, and [sendUri] Gmail's `users.messages.send`; a test points
  * both at a fake.
+ * @param timeout how long one call to Google may take, from connecting until the response arrives;
+ * past it, [send] and [refresh] fail with [HttpTimeoutException].
  */
 class GmailSender(
     private val tokenFile: Path,
     private val httpClient: HttpClient = HttpClient.newHttpClient(),
     private val tokenUri: URI = URI("https://oauth2.googleapis.com/token"),
     private val sendUri: URI = URI("https://gmail.googleapis.com/gmail/v1/users/me/messages/send"),
-) : MailSender {
+    private val timeout: Duration = Duration.ofSeconds(30),
+    private val refreshEvery: Duration = Duration.ofDays(7),
+) : MailSender, AutoCloseable {
     private var accessToken: String? = null
     private var expiresAt: Instant = Instant.MIN
+    private val refresher = Executors.newSingleThreadScheduledExecutor { Thread(it, "gmail-refresh").apply { isDaemon = true } }
+
+    /**
+     * Calls [refresh] now and then every [refreshEvery], on a thread of its own until [close], and logs
+     * the outcome: Google drops a refresh token unused for six months, and a box whose builds stay green
+     * sends nothing for that long. The call at the start puts a dead token in the log as the admin boots.
+     */
+    fun start(): GmailSender = apply {
+        refresher.scheduleWithFixedDelay(::refreshAndLog, 0, refreshEvery.toMillis(), TimeUnit.MILLISECONDS)
+    }
+
+    private fun refreshAndLog() {
+        try {
+            refresh()
+            log.info("The Gmail token refreshed: mail is on")
+        } catch (e: Exception) {
+            log.error("The Gmail token didn't refresh, so no mail leaves the box: gmail-consent makes a new one", e)
+        }
+    }
+
+    /** Stops [start]'s refreshes. */
+    override fun close() {
+        refresher.shutdownNow()
+    }
 
     @Synchronized
     override fun send(mail: Mail) {
         val raw = Base64.getUrlEncoder().encodeToString(mail.toRfc822().toByteArray())
         val request = sendUri.buildRequest {
+            timeout(timeout)
             header("Authorization", "Bearer ${currentAccessToken()}")
             header("Content-Type", "application/json")
             POST(BodyPublishers.ofString(buildJsonObject { put("raw", raw) }.toString()))
@@ -61,10 +95,9 @@ class GmailSender(
 
     /**
      * Trades the refresh token for a fresh access token, which [send] then uses until a minute before
-     * it expires. Call it about weekly besides: Google drops a refresh token unused for six months, and
-     * a box whose builds stay green sends nothing for that long.
-     * @throws HttpResponseException if Google refuses the token, `invalid_grant` once it lapsed or was
-     * revoked: `gmail-consent` makes a new one.
+     * it expires.
+     * @throws HttpResponseException if Google refuses the token, `invalid_grant` once it lapsed, was
+     * revoked or the account's password changed: `gmail-consent` makes a new one.
      */
     @Synchronized
     fun refresh() {
@@ -76,6 +109,7 @@ class GmailSender(
             "refresh_token" to user.refreshToken,
         ).entries.joinToString("&") { (name, value) -> "$name=${URLEncoder.encode(value, Charsets.UTF_8)}" }
         val request = tokenUri.buildRequest {
+            timeout(timeout)
             header("Content-Type", "application/x-www-form-urlencoded")
             POST(BodyPublishers.ofString(form))
         }
@@ -106,5 +140,6 @@ class GmailSender(
 
     private companion object {
         private val json = Json { ignoreUnknownKeys = true }
+        private val log = LoggerFactory.getLogger(GmailSender::class.java)
     }
 }

@@ -9,26 +9,36 @@ import org.junit.jupiter.api.io.TempDir
 import java.net.InetSocketAddress
 import java.net.URI
 import java.net.URLDecoder
+import java.net.http.HttpTimeoutException
 import java.nio.file.Path
+import java.time.Duration
+import java.time.Instant
 import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import kotlin.io.path.div
 import kotlin.io.path.writeText
 import kotlin.test.expect
 
 /**
  * Runs [GmailSender] against an in-process fake of Google: `/token` hands out access tokens
- * `access-1`, `access-2`… or answers [tokenStatus]; `/send` records each mail or answers [sendStatus].
+ * `access-1`, `access-2`… or answers [tokenStatus]; `/send` records each mail or answers [sendStatus],
+ * or with [sendHangs] answers nothing until the test ends.
  */
 class GmailSenderTest {
     @TempDir lateinit var root: Path
     private lateinit var server: HttpServer
+    private lateinit var base: String
     private lateinit var sender: GmailSender
+    private val tokenFile: Path get() = root / "gmail-token.json"
 
-    private val tokenForms = mutableListOf<Map<String, String>>()
+    private val tokenForms = CopyOnWriteArrayList<Map<String, String>>()  // polled while the server's thread adds
     private var tokenStatus = 200
     private var expiresIn = 3599
     private val sent = mutableListOf<Pair<String, String>>()  // the Authorization header, the decoded mail
     private var sendStatus = 200
+    private var sendHangs = false
+    private val testEnded = CountDownLatch(1)
 
     @BeforeEach fun start() {
         server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
@@ -43,6 +53,7 @@ class GmailSenderTest {
             exchange.respond(tokenStatus, body)
         }
         server.createContext("/send") { exchange ->
+            if (sendHangs) testEnded.await()
             val raw = exchange.requestBody.readAllBytes().decodeToString().substringAfter("\"raw\":\"").substringBefore('"')
             if (sendStatus == 200) {
                 sent += exchange.requestHeaders.getFirst("Authorization") to Base64.getUrlDecoder().decode(raw).decodeToString()
@@ -50,14 +61,27 @@ class GmailSenderTest {
             exchange.respond(sendStatus, if (sendStatus == 200) """{"id": "1a23", "labelIds": ["SENT"]}""" else """{"error": {"code": $sendStatus}}""")
         }
         server.start()
-        val tokenFile = root / "gmail-token.json"
-        tokenFile.writeText("""{"type": "authorized_user", "client_id": "the-client", "client_secret": "the-secret", "refresh_token": "1//the+refresh"}""")
-        val base = "http://localhost:${server.address.port}"
+        writeTokenFile()
+        base = "http://localhost:${server.address.port}"
         sender = GmailSender(tokenFile, tokenUri = URI("$base/token"), sendUri = URI("$base/send"))
     }
 
     @AfterEach fun stop() {
+        sender.close()
+        testEnded.countDown()
         server.stop(0)
+    }
+
+    private fun writeTokenFile() {
+        tokenFile.writeText("""{"type": "authorized_user", "client_id": "the-client", "client_secret": "the-secret", "refresh_token": "1//the+refresh"}""")
+    }
+
+    private fun awaitTokenRequests(count: Int) {
+        val deadline = Instant.now() + Duration.ofSeconds(10)
+        while (tokenForms.size < count) {
+            check(Instant.now() < deadline) { "${tokenForms.size} token requests, not $count" }
+            Thread.sleep(10)
+        }
     }
 
     private fun com.sun.net.httpserver.HttpExchange.respond(status: Int, body: String) {
@@ -114,5 +138,24 @@ class GmailSenderTest {
         val ex = assertThrows<HttpResponseException> { sender.send(mail) }
         expect(true, ex.message) { "invalid_grant" in ex.message!! }
         expect(listOf()) { sent }
+    }
+
+    @Test fun aCallThatHangsTimesOut() {
+        sendHangs = true
+        sender = GmailSender(tokenFile, tokenUri = URI("$base/token"), sendUri = URI("$base/send"), timeout = Duration.ofMillis(500))
+        assertThrows<HttpTimeoutException> { sender.send(mail) }
+    }
+
+    @Test fun startRefreshesAtOnce() {
+        sender.start()
+        awaitTokenRequests(1)
+    }
+
+    @Test fun aFailedRefreshDoesNotStopTheNextOnes() {
+        tokenFile.writeText("not json")
+        sender = GmailSender(tokenFile, tokenUri = URI("$base/token"), sendUri = URI("$base/send"), refreshEvery = Duration.ofMillis(50)).start()
+        Thread.sleep(200)  // the first refreshes fail on the file
+        writeTokenFile()
+        awaitTokenRequests(1)
     }
 }

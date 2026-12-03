@@ -67,6 +67,7 @@ class Services private constructor(
     @OptIn(ExperimentalPathApi::class)
     override fun close() {
         builder.close()
+        (mail as? AutoCloseable)?.close()
         fakeRoot?.deleteRecursively()
     }
 
@@ -130,7 +131,7 @@ class Services private constructor(
         fun newReal(fs: LocalFS) {
             destroy()
             val config = fs.loadConfig()
-            val mail = fs.createMailSender()
+            val mail = fs.createMailSender()?.start()
             val containers = TraefikDockerRuntimeContainerSystem(config.hostDNS)
             val seedAdmin = randomPasswordAdmin(config.adminEmail, fs.stateFolder.adminPassword)
             val userRegistry = UserRegistry(fs.stateFolder.users, seedAdmin)

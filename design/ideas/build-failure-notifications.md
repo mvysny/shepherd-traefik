@@ -7,8 +7,9 @@ are the ones v2's code already has, and the admin sends the mail. A spike on 202
 Gmail route works for `v-herd`.
 
 **Built, 2026-12-03**: `gmail-consent`; the token's road to the box (`install-box`, `install`,
-`uninstall`, `LocalFS.gmailTokenFile`); `GmailSender` and `Mail` in the admin's `backend` package;
-`shepherd-cli test-mail`; and the mail itself, sent by the admin's own builder as each build ends
+`uninstall`, `LocalFS.gmailTokenFile`); `GmailSender` and `Mail` in the admin's `backend` package,
+the sender refreshing its token as the admin starts and weekly after; `shepherd-cli test-mail`; and
+the mail itself, sent by the admin's own builder as each build ends
 (`D_own_builder`), *How the admin learns of a build* below. Not yet run on a box: the testbed gets
 no token, and the dev box has none to give it. The doctor doesn't check the token.
 
@@ -56,7 +57,8 @@ Google's filters deliver its mail, and replies reach the owner.
 - **Who sends.** The admin, as each build it runs ends; see *How the admin learns of a build*.
 - **How it sends** (`GmailSender`, built). Two HTTPS POSTs from the JVM, with no library: the
   refresh token for an access token, cached until a minute before it expires, then the message to
-  Gmail's `users.messages.send`. A 400 there is a `MailRejectedException`, never worth a retry; any
+  Gmail's `users.messages.send`. Each is cut at 30 seconds, since the mail leaves on the box's one
+  build thread, which a call left hanging would stop for good. A 400 there is a `MailRejectedException`, never worth a retry; any
   other failure, a lapsed token's `invalid_grant` among them, is an `IOException` worth one.
 - **The token.** `gmail-consent` (built) obtains it once on the dev box, through a consent in the
   Google Cloud project `v-herd`, and saves it as `~/.config/shepherd/gmail-token.json` beside the
@@ -69,6 +71,12 @@ Google's filters deliver its mail, and replies reach the owner.
   `/etc/shepherd/gmail-token.json`, root's and readable by the admin's group. The path is fixed in
   `LocalFS`. Mail is on exactly when the file is there, so the testbed, which gets none, mails
   nobody.
+- **What kills the token.** Google drops a refresh token unused for six months, and one that holds a
+  Gmail scope when the account's password changes ([Google's OAuth docs](https://developers.google.com/identity/protocols/oauth2),
+  *Refresh token expiration*, read 2026-12-03). So `GmailSender.start()` refreshes it as the admin
+  starts and weekly after, and logs either outcome. A password change still ends mail without a
+  word to anyone, since a failed send is only logged. It is mended by `gmail-consent`, then deleting
+  the box's copy, which `install` never overwrites, then `install-box`.
 - **The mail carries a link, not the log.** Build output leaks config, so it never enters a
   mailbox.
 
@@ -142,17 +150,21 @@ through Gmail like any mail the owner writes.
 
 Settled (the owner, in the console, 2026-12-02): the sign-in clients sit in the owner's Google
 Cloud project `v-herd`, in Vaadin's organisation, and its consent screen is *Internal*. So the
-7-day refresh-token expiry of an *External* app in *Testing* **[unverified]** does not apply. The
+7-day refresh-token expiry, which Google's OAuth docs set for an *External* consent screen in
+*Testing*, does not apply. The
 project declares no scopes yet, because sign-in needs none.
 
 ## Still to build
 
-- **A run with a real token**, on the testbed with the owner's token copied in by hand, or on
-  v-herd.app: a failed build's mail and a fixed one's, landing.
-- **A weekly `GmailSender.refresh()`**, run by the build worker's thread or a timer beside it: Google drops a refresh
-  token unused for six months, and a box whose builds stay green sends nothing for that long.
-- **The doctor** could flag v-herd.app without `/etc/shepherd/gmail-token.json`, once a missing token
-  costs a mail.
+- **A run with a real token**, once the owner has run `gmail-consent`: on the testbed, with the
+  token copied in by hand to `/etc/shepherd/gmail-token.json` and `shepherd-admin` restarted, since
+  the admin looks for the file only as it starts; or on v-herd.app. A project owned by
+  `mavi@vaadin.com`, `shepherd-cli test-mail`, then a failed build's mail and a fixed one's, landing.
+- **The doctor** checks that the token refreshes, not merely that the file is there: a password
+  change kills the token and leaves the file. The doctor is Bash and reads, so the admin has to
+  tell it, through the control API say; the shape is open.
+- **Open, the owner's call**: a warning in the admin's UI, for the ADMIN, while the token doesn't
+  refresh. The doctor tells only whoever runs it.
 - **`docs/operate/`**: the consent step and `shepherd-cli test-mail`, held back until mail goes out,
   since the guide leaves out what isn't built.
 
