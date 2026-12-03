@@ -13,7 +13,6 @@ admin where anyone with a vaadin.com Google account registers and runs their own
 - **Polled, not pushed.** A repo is hosted without push access and without a webhook, so Shepherd can host demos from repos we don't own.
 - **Per-project build cache.** One project's build can never read or resolve another project's artifacts.
 - **Every app at `https://<id>.v-herd.app` from the moment it exists**, under one wildcard certificate, with no per-app certificate work.
-- **Off-the-shelf, glued.** Every part of the box is an off-the-shelf tool; what we write is the glue between them.
 - **Cheap to keep running.** The platform's own upkeep stays small next to the apps it hosts.
 
 ## Design docs
