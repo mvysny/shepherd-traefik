@@ -409,8 +409,33 @@ time of writing:
   container, volume or network of ours left. The unit read `failed` after the stop: the JVM exits
   143 on SIGTERM. `SuccessExitStatus=143` fixed it, checked on the VM reset and installed again: a
   stop leaves it `inactive`, with no warning in its journal.
-- **Not run**: a private repo with its deploy key, the deadline and an out-of-memory build on the
-  box, the weekly purge taking `build.int`, build-failure mail.
+
+**The second testbed run, at `00dc48a`, the admin on `openjdk-25-jre-headless`**, the VM reset to
+`fresh`. Repos from `git daemon` on every address of the VM, so that a build on `build.int` fetches
+a buildpack at the host's LAN address: `hello`, and `bp`, a buildpack whose compile hangs, overruns
+its memory or does nothing, by a `mode` file in the app, named in `hang`'s and `oom`'s
+`.buildpacks`.
+
+- **JRE 25**: the admin started on Ubuntu's 25.0.5.1 in 2 s, its journal without a warning but the
+  first start's admin password; `hello` built in 57 s and answered.
+- **A private repo with its deploy key**: `mvysny/shepherd-private-test` registered as `private`;
+  the build the registration queued failed at `ls-remote`, `Permission denied (publickey)`; with the
+  key added read-only on GitHub through `gh api`, `build -p private` cloned over SSH, built in 57 s and
+  answered 200. The key, `deploy-keys/private`, was `shepherd`'s, 0600, in a 0700 folder. The key
+  came off GitHub after the run; from then on each poll logged that it couldn't ask the forge.
+- **The deadline**: `buildTimeoutMinutes` 1 in `config.json`, `hang` cut after 61 s, "the build ran
+  past its 1-minute limit", no `sleep` left on the box; its compile ran as `herokuishuser`.
+- **Out of memory**: `buildResources.memoryMb` 512, `oom`'s compile, `head -c 3000m /dev/zero | tail`:
+  the kernel's memcg killer took `tail`, uid 32767, and the build failed with "the build ran out of
+  its 512 MB", Docker's `OOMKilled` set though the kill wasn't the container's PID 1. (The first try
+  passed: the test buildpack carried on after the kill.)
+- **The weekly purge**: `shepherd-clearcache` removed `build.int` and the four caches; the next
+  `build -p hello` made the network again and passed in 44 s.
+- **The doctor right after a deploy** found no route for `hello`, its container recreated a second
+  before; run again, it answered. Traefik's docker provider takes a moment for a new container, as
+  before the move.
+- **Not run: build-failure mail.** The dev box has no `~/.config/shepherd/gmail-token.json`, so no
+  token to put on the VM; `./gmail-consent` needs the owner in a browser.
 
 **Next**: commit, then the docs (`D_java_admin`: the CLI as the API's client and the admin on the
 host; `D_rootless_build` as the build's sandbox; `docs/operate/`, which still has the admin in
