@@ -17,7 +17,8 @@ private val serializedJson = """{"id":"vaadin-boot-example-gradle","description"
 val fakeProject2 = Project(
     id = ProjectId("jdbi-orm-vaadin-crud-demo"),
     description = "JDBI-ORM example project",
-    gitRepo = GitRepo("https://github.com/mvysny/jdbi-orm-vaadin-crud-demo", "master", credentialsID = "c4d257ce-0048-11ee-a0b5-ffedf9ffccf4"),
+    webpage = "https://github.com/mvysny/jdbi-orm-vaadin-crud-demo",
+    gitRepo = GitRepo("git@github.com:mvysny/jdbi-orm-vaadin-crud-demo.git", "master", private = true),
     owner = ProjectOwner("Martin Vysny", "mavi@vaadin.com"),
     runtime = ProjectRuntime(
         Resources.defaultRuntimeResources,
@@ -40,7 +41,7 @@ val fakeProject2 = Project(
     additionalServices = setOf(Service(ServiceType.Postgres)),
     additionalAdmins = setOf("someone.else@foo.eu", "foo@bar.baz")
 )
-private val serializedJson2 = """{"id":"jdbi-orm-vaadin-crud-demo","description":"JDBI-ORM example project","gitRepo":{"url":"https://github.com/mvysny/jdbi-orm-vaadin-crud-demo","branch":"master","credentialsID":"c4d257ce-0048-11ee-a0b5-ffedf9ffccf4"},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0},"envVars":{"JDBC_URL":"jdbc:postgresql://postgres-service:5432/postgres","JDBC_USERNAME":"postgres","JDBC_PASSWORD":"mysecretpassword"}},"build":{"buildEnv":{"VAADIN_OFFLINE_KEY":"q3984askdjalkd9823","GREETING":"it's ok"}},"publication":{"publishOnMainDomain":false,"additionalDomains":["demo.jdbiorm.eu"]},"additionalServices":[{"type":"Postgres"}],"additionalAdmins":["someone.else@foo.eu","foo@bar.baz"]}"""
+private val serializedJson2 = """{"id":"jdbi-orm-vaadin-crud-demo","description":"JDBI-ORM example project","webpage":"https://github.com/mvysny/jdbi-orm-vaadin-crud-demo","gitRepo":{"url":"git@github.com:mvysny/jdbi-orm-vaadin-crud-demo.git","branch":"master","private":true},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0},"envVars":{"JDBC_URL":"jdbc:postgresql://postgres-service:5432/postgres","JDBC_USERNAME":"postgres","JDBC_PASSWORD":"mysecretpassword"}},"build":{"buildEnv":{"VAADIN_OFFLINE_KEY":"q3984askdjalkd9823","GREETING":"it's ok"}},"publication":{"publishOnMainDomain":false,"additionalDomains":["demo.jdbiorm.eu"]},"additionalServices":[{"type":"Postgres"}],"additionalAdmins":["someone.else@foo.eu","foo@bar.baz"]}"""
 
 
 class ProjectIdTest {
@@ -102,65 +103,62 @@ class ProjectTest {
 }
 
 class GitRepoTest {
-    @Test
-    fun validation() {
-        // valid repos
-        GitRepo(
-            "https://github.com/mvysny/shepherd-java-client",
-            "master",
-            null
-        )
-        GitRepo(
-            "git@github.com:mvysny/shepherd-java-client.git",
-            "master",
-            "dbe7586a-86f2-11ef-ad36-bb31ef1eb1e7"
-        )
+    // https://stackoverflow.com/q/31801271/377320
+    private val sshUrls = listOf(
+        "git@github.com:mvysny/shepherd-java-client.git",
+        "ssh://user@host.xz:port/path/to/repo.git/",
+        "ssh://user@host.xz/path/to/repo.git/",
+        "ssh://host.xz:port/path/to/repo.git/",
+        "ssh://host.xz/path/to/repo.git/",
+        "ssh://user@host.xz/~user/path/to/repo.git/",
+        "ssh://host.xz/~user/path/to/repo.git/",
+        "ssh://user@host.xz/~/path/to/repo.git",
+        "ssh://host.xz/~/path/to/repo.git",
+        "git+ssh://host.xz/path/to/repo.git",
+        "user@host.xz:/path/to/repo.git/",
+        "host.xz:/path/to/repo.git/",
+        "user@host.xz:~user/path/to/repo.git/",
+        "host.xz:~user/path/to/repo.git/",
+        "user@host.xz:path/to/repo.git",
+        "host.xz:path/to/repo.git",
+        "git@github.com:onuridrisoglu/mtk-ballpark.git",
+    )
+    private val otherUrls = listOf(
+        "https://github.com/mvysny/shepherd-java-client",
+        "rsync://host.xz/path/to/repo.git/",
+        "git://host.xz/path/to/repo.git/",
+        "git://host.xz/~user/path/to/repo.git/",
+        "http://host.xz/path/to/repo.git/",
+        "https://host.xz/path/to/repo.git/",
+    )
 
-        // https://stackoverflow.com/q/31801271/377320
-        listOf(
-            "https://github.com/mvysny/shepherd-java-client",
-            "git@github.com:mvysny/shepherd-java-client.git",
-            "ssh://user@host.xz:port/path/to/repo.git/",
-            "ssh://user@host.xz/path/to/repo.git/",
-            "ssh://host.xz:port/path/to/repo.git/",
-            "ssh://host.xz/path/to/repo.git/",
-            "ssh://user@host.xz/path/to/repo.git/",
-            "ssh://host.xz/path/to/repo.git/",
-            "ssh://user@host.xz/~user/path/to/repo.git/",
-            "ssh://host.xz/~user/path/to/repo.git/",
-            "ssh://user@host.xz/~/path/to/repo.git",
-            "ssh://host.xz/~/path/to/repo.git",
-            "user@host.xz:/path/to/repo.git/",
-            "host.xz:/path/to/repo.git/",
-            "user@host.xz:~user/path/to/repo.git/",
-            "host.xz:~user/path/to/repo.git/",
-            "user@host.xz:path/to/repo.git",
-            "host.xz:path/to/repo.git",
-            "rsync://host.xz/path/to/repo.git/",
-            "git://host.xz/path/to/repo.git/",
-            "git://host.xz/~user/path/to/repo.git/",
-            "git@github.com:onuridrisoglu/mtk-ballpark.git",
-            "http://host.xz/path/to/repo.git/",
-            "https://host.xz/path/to/repo.git/",
-        ).forEach { GitRepo(it, "master") }
+    @Test fun validation() {
+        sshUrls.forEach { GitRepo(it, "master", private = true) }
+        otherUrls.forEach { GitRepo(it, "master") }
 
-        // invalid repos
-        assertThrows<IllegalArgumentException> {
-            GitRepo("foo", "master")
+        assertThrows<IllegalArgumentException> { GitRepo("foo", "master") }
+        assertThrows<IllegalArgumentException> { GitRepo("foo git@github.com:mvysny/shepherd-java-client.git", "master", private = true) }
+    }
+
+    @Test fun `a private repo takes an SSH URL, and an SSH URL a private repo`() {
+        sshUrls.forEach { expect(true, it) { GitRepo.isSshUrl(it) } }
+        otherUrls.forEach { expect(false, it) { GitRepo.isSshUrl(it) } }
+        sshUrls.forEach { url ->
+            val ex = assertThrows<IllegalArgumentException>(url) { GitRepo(url, "master") }
+            expect(true, ex.message) { ex.message!!.contains("takes a private repo") }
         }
-        assertThrows<IllegalArgumentException> {
-            GitRepo(
-                "foo git@github.com:mvysny/shepherd-java-client.git",
-                "master"
-            )
+        otherUrls.forEach { url ->
+            val ex = assertThrows<IllegalArgumentException>(url) { GitRepo(url, "master", private = true) }
+            expect(true, ex.message) { ex.message!!.contains("takes its SSH clone URL") }
         }
-        assertThrows<IllegalArgumentException> {
-            GitRepo(
-                "git@github.com:mvysny/shepherd-java-client.git",
-                "master",
-                "abc"
-            )
-        }
+    }
+
+    @Test fun deployKeysPage() {
+        expect("https://github.com/mvysny/foo/settings/keys") { GitRepo("git@github.com:mvysny/foo.git", "main", private = true).deployKeysPage }
+        expect("https://github.com/mvysny/foo/settings/keys") { GitRepo("ssh://git@github.com/mvysny/foo", "main", private = true).deployKeysPage }
+        expect("https://gitlab.vaadin.com/vaadin/sub/foo/-/settings/repository") { GitRepo("git@gitlab.vaadin.com:vaadin/sub/foo.git", "main", private = true).deployKeysPage }
+        expect("https://gitlab.vaadin.com/vaadin/foo/-/settings/repository") { GitRepo("ssh://git@gitlab.vaadin.com:2222/vaadin/foo.git", "main", private = true).deployKeysPage }
+        expect(null) { GitRepo("https://github.com/mvysny/foo", "main").deployKeysPage }
     }
 }
 

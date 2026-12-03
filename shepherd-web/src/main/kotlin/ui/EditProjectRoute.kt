@@ -20,9 +20,10 @@ import com.github.mvysny.karibudsl.v10.trimmingConverter
 import com.github.mvysny.karibudsl.v10.verticalLayout
 import com.github.mvysny.karibudsl.v23.multiSelectComboBox
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.ClientFeatures
+import com.github.mvysny.shepherd.api.DeployKey
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ServiceType
+import com.github.mvysny.shepherd.api.ShepherdClient
 import com.github.mvysny.shepherd.web.Bootstrap
 import com.github.mvysny.shepherd.web.GitUrlValidator
 import com.github.mvysny.shepherd.web.ProjectIdValidator
@@ -30,7 +31,9 @@ import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.host
 import com.github.mvysny.shepherd.web.security.checkProjectId
 import com.github.mvysny.shepherd.web.security.getCurrentUser
+import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.Form
+import com.github.mvysny.shepherd.web.ui.components.deployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.StringContainsNoWhitespacesValidator
 import com.github.mvysny.shepherd.web.ui.components.namedVarSetField
 import com.github.mvysny.shepherd.web.ui.components.simpleStringSetField
@@ -87,6 +90,23 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
     override val binder: Binder<MutableProject> = beanValidationBinder()
 
     private val config = Bootstrap.getClient().getConfig()
+    private lateinit var deployKeyPanel: DeployKeyPanel
+
+    /**
+     * The deploy key made when *private* was ticked, for [ShepherdClient.createProject]; null while
+     * it's unticked. Made once per form, so the key the user already added on the forge survives an
+     * untick and a tick again.
+     */
+    val deployKey: DeployKey? get() = if (deployKeyPanel.isVisible) madeKey else null
+    private var madeKey: DeployKey? = null
+
+    private fun showDeployKey(private: Boolean) {
+        if (private && madeKey == null) {
+            madeKey = Services.get().client.generateDeployKey()
+            deployKeyPanel.publicKey = madeKey!!.publicKey
+        }
+        deployKeyPanel.isVisible = private
+    }
 
     init {
         val isAdmin = getCurrentUser().isAdmin
@@ -111,7 +131,8 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         h3("Git Repository") {
             colspan = 2
         }
-        textField("GIT Repository URL: the git repository from where the project comes from, e.g. https://github.com/mvysny/vaadin-boot-example-gradle . For private repos, use the ssh-like link e.g. git@github.com:mvysny/shepherd-java-client.git . WARN: this can not be changed later.") {
+        textField("GIT Repository URL: the git repository from where the project comes from, e.g. https://github.com/mvysny/vaadin-boot-example-gradle . " +
+                "A private repo takes its SSH clone URL, e.g. git@github.com:mvysny/shepherd-java-client.git (on GitHub: the green Code button, then SSH). WARN: this can not be changed later.") {
             setId("gitRepoURL")
             isEnabled = creatingNew // can't change git repo URL atm
             bind(binder)
@@ -119,6 +140,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
                 .validateNoWhitespaces()
                 .withValidator(GitUrlValidator)
                 .bind(MutableProject::gitRepoURL)
+            addValueChangeListener { deployKeyPanel.gitRepoUrl = it.value }
         }
         textField("GIT Repository branch: usually `master` or `main`") {
             setId("gitRepoBranch")
@@ -127,13 +149,18 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
                 .validateNoWhitespaces()
                 .bind(MutableProject::gitRepoBranch)
         }
-        textField("GIT Repository Credentials ID. WARN: this can not be changed later") {
-            setId("gitRepoCredentialsID")
-            isVisible = isAdmin && features.supportsPrivateRepos
-            bind(binder)
-                .trimmingConverter()
-                .validateNoWhitespaces()
-                .bind(MutableProject::gitRepoCredentialsID)
+        checkBox("Private repo: Shepherd clones it with a deploy key of the project's own, which you add to the repo. WARN: this can not be changed later.") {
+            setId("gitRepoPrivate")
+            isVisible = features.supportsPrivateRepos
+            isEnabled = creatingNew
+            bind(binder).bind(MutableProject::gitRepoPrivate)
+            if (creatingNew) {
+                addValueChangeListener { showDeployKey(it.value) }
+            }
+        }
+        deployKeyPanel = deployKeyPanel {
+            colspan = 2
+            isVisible = false
         }
         h3("Owner & Project Admins") {
             colspan = 2

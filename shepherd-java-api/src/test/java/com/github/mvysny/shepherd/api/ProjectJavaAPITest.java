@@ -13,7 +13,7 @@ public class ProjectJavaAPITest {
         System.out.println(pid);
 
         var project = new Project(new ProjectId("foo"), "Foo", "http://bar",
-                new GitRepo("git://foo", "main", null),
+                new GitRepo("git://foo", "main", false),
                 new ProjectOwner("Foo", "foo@bar.baz"),
                 new ProjectRuntime(Resources.getDefaultRuntimeResources()),
                 new BuildSpec(),

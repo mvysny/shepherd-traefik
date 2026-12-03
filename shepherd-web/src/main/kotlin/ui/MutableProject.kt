@@ -26,7 +26,6 @@ import jakarta.validation.constraints.NotNull
 import jakarta.validation.constraints.Pattern
 import org.hibernate.validator.constraints.Length
 import org.hibernate.validator.constraints.URL
-import org.hibernate.validator.constraints.UUID
 import java.math.BigDecimal
 
 /**
@@ -36,7 +35,7 @@ import java.math.BigDecimal
  * @property webpage WebPage: the project home page. May be empty, in such case GitRepo URL is considered the home page
  * @property gitRepoURL the git repository from where the project comes from, e.g. `https://github.com/mvysny/vaadin-boot-example-gradle`
  * @property gitRepoBranch usually `master` or `main`
- * @property gitRepoCredentialsID todo document
+ * @property gitRepoPrivate the repo is private: [GitRepo.private].
  * @property projectOwnerName The project owner name.
  * @property projectOwnerEmail How to reach the project owner in case the project needs to be modified/misbehaves.
  * Jenkins will send notification emails about the failed builds here.
@@ -76,9 +75,7 @@ data class MutableProject(
     @field:NotBlank
     @field:Length(max = 255)
     var gitRepoBranch: String?,
-    @field:Length(max = 255)
-    @field:UUID
-    var gitRepoCredentialsID: String?,
+    var gitRepoPrivate: Boolean,
     @field:NotNull
     @field:NotBlank
     @field:Length(max = 255)
@@ -117,7 +114,7 @@ data class MutableProject(
             webpage = null,
             gitRepoURL = null,
             gitRepoBranch = "main",
-            gitRepoCredentialsID = null,
+            gitRepoPrivate = false,
             projectOwnerName = owner.name,
             projectOwnerEmail = owner.email,
             projectAdmins = mutableSetOf(),
@@ -147,6 +144,11 @@ data class MutableProject(
         if (publishAdditionalDomains.any { it.endsWith(".$host") }) {
             throw ValidationException("Additional domains must not contain *.$host")
         }
+        try {
+            GitRepo(gitRepoURL!!, gitRepoBranch!!, gitRepoPrivate)
+        } catch (e: IllegalArgumentException) {
+            throw ValidationException(e.message, e)
+        }
         if (envVars.any { it.name == "PORT" }) {
             throw ValidationException("Runtime env var PORT is set by Shepherd to ${ProjectRuntime.PORT}, the port the app must listen on")
         }
@@ -161,7 +163,7 @@ data class MutableProject(
             gitRepo = GitRepo(
                 gitRepoURL!!,
                 gitRepoBranch!!,
-                gitRepoCredentialsID
+                gitRepoPrivate
             ),
             owner = ProjectOwner(projectOwnerName!!, projectOwnerEmail!!),
             runtime = ProjectRuntime(
@@ -200,7 +202,7 @@ fun Project.toMutable(): MutableProject = MutableProject(
     webpage = webpage,
     gitRepoURL = gitRepo.url,
     gitRepoBranch = gitRepo.branch,
-    gitRepoCredentialsID = gitRepo.credentialsID,
+    gitRepoPrivate = gitRepo.private,
     projectOwnerName = owner.name,
     projectOwnerEmail = owner.email,
     projectAdmins = additionalAdmins?.toMutableSet() ?: setOf(),

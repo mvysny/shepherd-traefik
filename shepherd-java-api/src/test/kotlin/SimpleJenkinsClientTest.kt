@@ -101,8 +101,8 @@ shepherd-build vaadin-boot-example-gradle</command>
     <configVersion>2</configVersion>
     <userRemoteConfigs>
       <hudson.plugins.git.UserRemoteConfig>
-        <url>https://github.com/mvysny/jdbi-orm-vaadin-crud-demo</url>
-        <credentialsId>c4d257ce-0048-11ee-a0b5-ffedf9ffccf4</credentialsId>
+        <url>git@github.com:mvysny/jdbi-orm-vaadin-crud-demo.git</url>
+        <credentialsId>deploy-jdbi-orm-vaadin-crud-demo</credentialsId>
       </hudson.plugins.git.UserRemoteConfig>
     </userRemoteConfigs>
     <branches>

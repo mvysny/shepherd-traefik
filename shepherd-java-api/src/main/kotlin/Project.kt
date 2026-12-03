@@ -14,7 +14,6 @@ import kotlinx.serialization.json.Json
 import java.io.FileNotFoundException
 import java.net.URI
 import java.nio.file.Path
-import java.util.UUID
 
 /**
  * The Project ID must:
@@ -115,30 +114,48 @@ public data class BuildSpec @JvmOverloads constructor(
 private val envVarName = "[A-Za-z_][A-Za-z0-9_]*".toRegex()
 
 /**
- * A git repository.
- * @property url the git repository from where the project comes from, e.g. `https://github.com/mvysny/vaadin-boot-example-gradle`
+ * A git repository: a public one over https, or a [private] one over SSH.
+ *
+ * ```
+ * GitRepo("https://github.com/mvysny/vaadin-boot-example-gradle", "master")
+ * GitRepo("git@github.com:mvysny/shepherd-java-client.git", "main", private = true)
+ * ```
+ *
+ * @property url where the project's sources come from
  * @property branch usually `master` or `main`
- * @property credentialsID a Jenkins credentials UUID to be used when accessing remote private repository. See the README for more details.
+ * @property private Jenkins clones it with the project's own deploy key ([DeployKey]), which the
+ * repo's owner adds on the forge. Neither half of the key is in the descriptor: [StateFolder.deployKeys]
+ * holds it.
+ * @throws IllegalArgumentException if [private] and [url] disagree: a private repo takes its SSH
+ * clone URL, and an SSH URL, which no forge serves without a key, takes a private repo.
  */
 @Serializable
 public data class GitRepo(
     val url: String,
     val branch: String,
-    val credentialsID: String? = null
+    val private: Boolean = false,
 ) {
     init {
         require(!url.containsWhitespaces()) { "url '$url' must not contain whitespaces" }
         validateGitUrl(url)
         require(!branch.containsWhitespaces()) { "branch '$branch' must not contain whitespaces" }
-        require(credentialsID == null || !credentialsID.containsWhitespaces()) { "credentialsID '$credentialsID' must not contain whitespaces" }
-        if (credentialsID != null) {
-            UUID.fromString(credentialsID) // make sure it's a UUID
+        if (private) {
+            require(isSshUrl(url)) { "A private repo takes its SSH clone URL, such as git@github.com:owner/repo.git, not '$url'" }
+        } else {
+            require(!isSshUrl(url)) { "'$url' is an SSH URL, which takes a private repo: Shepherd clones it with a deploy key of the project's own" }
         }
     }
+
+    /**
+     * The forge's page where the repo's owner adds a private repo's deploy key, or null for a
+     * public repo: [deployKeysPageOf] its [url].
+     */
+    public val deployKeysPage: String? get() = if (private) deployKeysPageOf(url) else null
 
     public companion object {
         // https://mirrors.edge.kernel.org/pub/software/scm/git/docs/git-clone.html#URLS
         private val scpLikeSyntaxRegex = "([A-Za-z][A-Za-z0-9+.-]*@)?[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9+.\\-/~]*".toRegex()
+        private val sshSchemes = listOf("ssh://", "git+ssh://", "ssh+git://")
 
         public fun validateGitUrl(url: String) {
             require(url.contains(':'))  { "url '$url' must contain colon (can not be a local path)" }
@@ -146,6 +163,41 @@ public data class GitRepo(
                 URI.create(url) // don't convert to URL otherwise this would fail: unknown protocol: ssh
             } else {
                 require(scpLikeSyntaxRegex.matches(url)) { "url '$url' doesn't have valid scp-like syntax" }
+            }
+        }
+
+        /**
+         * Whether git reaches [url] over SSH: `ssh://git@github.com/owner/repo.git`, or the scp-like
+         * `git@github.com:owner/repo.git`.
+         */
+        public fun isSshUrl(url: String): Boolean =
+            sshSchemes.any { url.startsWith(it) } || (!url.contains("://") && scpLikeSyntaxRegex.matches(url))
+
+        /**
+         * The forge's page where the owner of the repo at SSH [url] adds its deploy key, or null
+         * when [url] isn't an SSH URL. GitHub's for `github.com`, GitLab's for any other host:
+         *
+         * ```
+         * git@github.com:mvysny/foo.git            → https://github.com/mvysny/foo/settings/keys
+         * git@gitlab.vaadin.com:vaadin/foo.git     → https://gitlab.vaadin.com/vaadin/foo/-/settings/repository
+         * ```
+         */
+        public fun deployKeysPageOf(url: String): String? {
+            if (!isSshUrl(url)) return null
+            val (host, path) = sshHostAndPath(url)
+            val repo = path.trim('/').removeSuffix(".git")
+            return if (host == "github.com") "https://github.com/$repo/settings/keys" else "https://$host/$repo/-/settings/repository"
+        }
+
+        /** `git@github.com:owner/repo.git` and `ssh://git@github.com:22/owner/repo.git` → `github.com` to `owner/repo.git`. */
+        private fun sshHostAndPath(url: String): Pair<String, String> {
+            val scheme = sshSchemes.firstOrNull { url.startsWith(it) }
+            return if (scheme != null) {
+                val uri = URI.create("ssh://" + url.removePrefix(scheme))
+                uri.host to uri.path
+            } else {
+                val hostAndPath = url.substringAfter('@').split(':', limit = 2)
+                hostAndPath[0] to hostAndPath[1]
             }
         }
     }

@@ -22,6 +22,16 @@ jenkins:
   authorizationStrategy:
     loggedInUsersCanDoAnything:
       allowAnonymousRead: false
+security:
+  # A private project's job clones over SSH, from GitHub or gitlab.vaadin.com: ssh accepts these
+  # host keys and refuses any other host, never asking and never trusting a first sight. A forge
+  # that changes its key is updated here by hand. Where each key came from: D_private_repos.
+  gitHostKeyVerificationConfiguration:
+    sshHostKeyVerificationStrategy:
+      manuallyProvidedKeyVerificationStrategy:
+        approvedHostKeys: |-
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          gitlab.vaadin.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHbM3BszeI/p6C1sTc9qE27rOHyaw6QnU8SGo9SN1X7G
 unclassified:
   location:
     url: "http://jenkins:8080/"

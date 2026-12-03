@@ -20,7 +20,8 @@ data class Args(
     val deleteSubcommand: DeleteSubcommand,
     val createSubcommand: CreateSubcommand,
     val updateSubcommand: UpdateSubcommand,
-    val buildLogSubcommand: BuildLogSubcommand
+    val buildLogSubcommand: BuildLogSubcommand,
+    val deployKeySubcommand: DeployKeySubcommand,
 ) {
 
     fun createClient(): ShepherdClient = if (fake) FakeShepherdClient() else LocalFS().createClient()
@@ -35,7 +36,8 @@ data class Args(
             val createSubcommand = CreateSubcommand()
             val updateSubcommand = UpdateSubcommand()
             val buildLogSubcommand = BuildLogSubcommand()
-            parser.subcommands(ListProjectSubcommand(), ShowProjectSubcommand(), LogsSubcommand(), createSubcommand, deleteSubcommand, MetricsSubcommand(), updateSubcommand, BuildsSubcommand(), buildLogSubcommand, StatsSubcommand(), RestartSubcommand(), ShutDownSubcommand())
+            val deployKeySubcommand = DeployKeySubcommand()
+            parser.subcommands(ListProjectSubcommand(), ShowProjectSubcommand(), LogsSubcommand(), createSubcommand, deleteSubcommand, MetricsSubcommand(), updateSubcommand, BuildsSubcommand(), buildLogSubcommand, StatsSubcommand(), RestartSubcommand(), ShutDownSubcommand(), deployKeySubcommand)
             val parserResult = parser.parse(args)
             val commandName = parserResult.commandName.takeUnless { it == parser.programName }
             val cmd = Command.entries.firstOrNull { it.argName == commandName }
@@ -48,7 +50,8 @@ data class Args(
                 deleteSubcommand,
                 createSubcommand,
                 updateSubcommand,
-                buildLogSubcommand
+                buildLogSubcommand,
+                deployKeySubcommand,
             )
         }
     }
@@ -89,6 +92,10 @@ class StatsSubcommand: Subcommand(Command.Stats.argName, "Prints Shepherd runtim
     override fun execute() {}
 }
 class RestartSubcommand: Subcommand(Command.Restart.argName, "Restarts containers of given project.") {
+    override fun execute() {}
+}
+class DeployKeySubcommand: Subcommand(Command.DeployKey.argName, "Prints a private project's deploy key, the line its repo's owner adds on the forge.") {
+    val new by option(ArgType.Boolean, "new", description = "Replaces the key with a new one first: the repo clones again once its owner swaps the new one in").default(false)
     override fun execute() {}
 }
 class ShutDownSubcommand: Subcommand(Command.Shutdown.argName, "Shuts down Shepherd and awaits until it's fully shut down.") {

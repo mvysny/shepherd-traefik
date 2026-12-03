@@ -75,6 +75,22 @@ class RealJenkinsTest {
         client.deleteJobIfExists(fakeProject.id) // nothing to delete: logs and returns
     }
 
+    @Test fun credentialCreateUpdateDelete() {
+        val client = jenkinsClient
+        val id = fakeProject2.id
+        try {
+            expect(false) { client.hasCredential(id) }
+            client.putCredential(id, DeployKey.generate("test").privateKey)
+            expect(true) { client.hasCredential(id) }
+            client.putCredential(id, DeployKey.generate("test").privateKey)
+            expect(true) { client.hasCredential(id) }
+        } finally {
+            client.deleteCredentialIfExists(id)
+        }
+        expect(false) { client.hasCredential(id) }
+        client.deleteCredentialIfExists(id) // nothing to delete
+    }
+
     @Nested inner class JenkinsBasedShepherdClientTest {
         private val containers = InMemoryRuntimeContainerSystem()
         private lateinit var fs: LocalFS
@@ -235,11 +251,65 @@ class RealJenkinsTest {
 
         @Test fun backend() {
             expect("InMemory + Jenkins") { client.description }
-            expect(containers.features) { client.features }
+            expect(containers.features.copy(supportsPrivateRepos = true)) { client.features }
             expect("https://vaadin-boot-example-gradle.v-herd.app") { client.getMainDomainDeployURL(id) }
             expect(jenkinsUrl) { client.getConfig().jenkins.url }
             expect(setOf()) { client.builder.getCurrentlyBeingBuilt() }
             client.close()
+        }
+
+        /**
+         * A private project's job clones over SSH with its deploy key. No forge has the key, so each
+         * clone fails at sign-in, after ssh checked the forge's host key against `casc.yaml`'s pins.
+         */
+        @Nested inner class PrivateRepo {
+            private fun privateProject(url: String) = fakeProject.copy(gitRepo = GitRepo(url, "master", private = true))
+
+            /** Creates [project] and returns its first build's log. */
+            private fun firstBuildLog(project: Project): String {
+                client.createProject(project)
+                val build = awaitBuilds(1).single()
+                expect(BuildResult.FAILURE) { build.outcome }
+                return client.builder.getBuildLog(id, build.number)
+            }
+
+            @Test fun createRotateDelete() {
+                client.createProject(privateProject("git@github.com:mvysny/vaadin-boot-example-gradle.git"))
+                expect(true) { fs.stateFolder.deployKeys.exists(id) }
+                expect(true) { jenkinsClient.hasCredential(id) }
+                val publicKey = client.getDeployKey(id)!!
+                expect(true, publicKey) { publicKey.startsWith("ssh-ed25519 ") }
+
+                val newKey = client.rotateDeployKey(id)
+                expect(false) { newKey == publicKey }
+                expect(newKey) { client.getDeployKey(id) }
+
+                // a Jenkins that lost the credential gets it back with the next update
+                jenkinsClient.deleteCredentialIfExists(id)
+                client.updateProject(client.getProjectInfo(id).copy(description = "updated"))
+                expect(true) { jenkinsClient.hasCredential(id) }
+
+                client.deleteProject(id)
+                expect(false) { fs.stateFolder.deployKeys.exists(id) }
+                expect(false) { jenkinsClient.hasCredential(id) }
+            }
+
+            @Test fun githubHostKeyIsPinned() {
+                val log = firstBuildLog(privateProject("git@github.com:mvysny/vaadin-boot-example-gradle.git"))
+                expect(true, log) { log.contains("Permission denied (publickey)") }
+                expect(false, log) { log.contains("Host key verification failed") }
+            }
+
+            @Test fun gitlabVaadinComHostKeyIsPinned() {
+                val log = firstBuildLog(privateProject("git@gitlab.vaadin.com:vaadin/no-such-repo.git"))
+                expect(true, log) { log.contains("Permission denied (publickey)") }
+                expect(false, log) { log.contains("Host key verification failed") }
+            }
+
+            @Test fun anyOtherHostIsRefused() {
+                val log = firstBuildLog(privateProject("git@bitbucket.org:mvysny/no-such-repo.git"))
+                expect(true, log) { log.contains("Host key verification failed") }
+            }
         }
 
         @Nested inner class Validate {
@@ -257,9 +327,6 @@ class RealJenkinsTest {
             }
             @Test fun subdomainOfMainDomain() {
                 expectRejected(fakeProject.copy(publication = Publication(additionalDomains = setOf("foo.v-herd.app"))), "must not contain *.v-herd.app")
-            }
-            @Test fun privateRepo() {
-                expectRejected(fakeProject.copy(gitRepo = fakeProject2.gitRepo), "doesn't support private repositories")
             }
             @Test fun httpsOnCustomDomain() {
                 expectRejected(fakeProject.copy(publication = Publication(https = true, additionalDomains = setOf("foo.com"))), "doesn't support HTTPS on custom domains")

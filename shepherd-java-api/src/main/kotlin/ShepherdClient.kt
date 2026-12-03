@@ -34,14 +34,40 @@ public interface ShepherdClient : Closeable {
      * Creates new [project]:
      *
      * * writes its descriptor, `/var/opt/shepherd/admin/projects/<id>.json` ([StateFolder]);
+     * * a private one's ([GitRepo.private]): stores its deploy key, [deployKey] or a new one, in
+     *   [StateFolder.deployKeys], and hands Jenkins a copy to clone with;
      * * creates the project's runtime setup, e.g. its Docker network
      * * registers the project to Jenkins and starts first Jenkins build. The build is configured to call the `shepherd-build` script.
      *
      * Fails if the project json config file already exists. Blocks until the project is created.
+     * @param deployKey the pair [generateDeployKey] made when the web form's *private* box was
+     * ticked, already on the forge; null makes a new one, which [getDeployKey] then shows.
      * @throws IllegalArgumentException if the updated project memory or CPU requirements would overflow the
-     * available memory or configured max values (see [getConfig] and [Config.maxProjectRuntimeResources]).
+     * available memory or configured max values (see [getConfig] and [Config.maxProjectRuntimeResources]),
+     * or [deployKey] is given for a public project.
      */
-    public fun createProject(project: Project)
+    public fun createProject(project: Project, deployKey: DeployKey? = null)
+
+    /**
+     * Makes a new deploy key pair and stores it nowhere: [createProject] stores the one it's handed.
+     */
+    public fun generateDeployKey(): DeployKey = DeployKey.generate("shepherd@${getConfig().hostDNS}")
+
+    /**
+     * The public half of [id]'s deploy key, the line the repo's owner adds on the forge, at
+     * [GitRepo.deployKeysPage]; null for a public project.
+     * @throws NoSuchProjectException if the project doesn't exist.
+     * @throws IllegalStateException if the private project has lost its key: [rotateDeployKey] makes one.
+     */
+    public fun getDeployKey(id: ProjectId): String?
+
+    /**
+     * Replaces private project [id]'s deploy key with a new one, Jenkins' copy included, and returns
+     * its public half. The repo clones again once its owner swaps the new key in on the forge.
+     * @throws NoSuchProjectException if the project doesn't exist.
+     * @throws IllegalArgumentException if the project is public.
+     */
+    public fun rotateDeployKey(id: ProjectId): String
 
     /**
      * Updates the project:
@@ -68,7 +94,7 @@ public interface ShepherdClient : Closeable {
 
     /**
      * Deletes given project: stops and removes all builds, stops and removes its containers and network,
-     * and removes its descriptor.
+     * and removes its descriptor, and a private one's deploy key with Jenkins' copy.
      * Kills all running project containers.
      *
      * This function will still try to unregister the project from Jenkins and Docker
@@ -429,7 +455,7 @@ public class NoSuchProjectException(public val projectId: ProjectId, cause: Thro
 
 /**
  * Features supported by a Shepherd backend.
- * @property supportsPrivateRepos if false, [GitRepo.credentialsID] is not supported and must be null.
+ * @property supportsPrivateRepos if false, [GitRepo.private] is not supported and must be false.
  * @property supportsCustomDomains If false, [Publication.additionalDomains] is unsupported and must be empty.
  * @property supportsHttpsOnCustomDomains If false, [Publication.https] is unsupported and must be false.
  * @property supportedServices set of supported service types, may be empty.

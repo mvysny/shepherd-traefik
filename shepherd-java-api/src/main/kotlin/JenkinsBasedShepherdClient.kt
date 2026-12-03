@@ -15,6 +15,7 @@ public class JenkinsBasedShepherdClient(
     private val containerSystem: RuntimeContainerSystem
 ) : ShepherdClient {
     private val descriptors get() = fs.stateFolder.projects
+    private val deployKeys get() = fs.stateFolder.deployKeys
 
     private fun checkProjectExists(id: ProjectId) {
         descriptors.requireProjectExists(id)
@@ -96,29 +97,59 @@ public class JenkinsBasedShepherdClient(
         }
     }
 
-    override fun createProject(project: Project) {
+    override fun createProject(project: Project, deployKey: DeployKey?) {
         // check prerequisites
         require(!project.id.isReserved) { "${project.id} is reserved" }
         descriptors.requireProjectDoesntExist(project.id)
+        require(deployKey == null || project.gitRepo.private) { "${project.id.id} is public: a deploy key is for a private repo" }
         validate(project)
 
-        // 1. Create project JSON file
+        // 1. Create project JSON file, and a private one's deploy key
         descriptors.writeProjectJson(project)
+        if (project.gitRepo.private) {
+            deployKeys.write(project.id, deployKey ?: generateDeployKey())
+        }
 
         // 2. Create the project's runtime setup in Docker
         containerSystem.createProject(project)
 
-        // 3. Create Jenkins job
+        // 3. Create Jenkins job, and the credential it clones with
+        pushDeployKey(project)
         jenkins.createJob(project)
 
         // 4. Run the build immediately
         jenkins.build(project.id)
     }
 
+    /**
+     * Hands Jenkins a copy of private [project]'s deploy key, as the credential its job clones with.
+     * At each create and update, so a Jenkins that lost it gets it back.
+     */
+    private fun pushDeployKey(project: Project) {
+        if (project.gitRepo.private) {
+            jenkins.putCredential(project.id, deployKeys.readPrivateKey(project.id))
+        }
+    }
+
+    override fun getDeployKey(id: ProjectId): String? {
+        val project = descriptors.getProjectInfo(id)
+        return if (project.gitRepo.private) deployKeys.publicKey(id) else null
+    }
+
+    override fun rotateDeployKey(id: ProjectId): String {
+        val project = descriptors.getProjectInfo(id)
+        require(project.gitRepo.private) { "${id.id} is public: it has no deploy key" }
+        deployKeys.write(id, generateDeployKey())
+        pushDeployKey(project)
+        return deployKeys.publicKey(id)
+    }
+
     override fun deleteProject(id: ProjectId) {
         jenkins.deleteJobIfExists(id)
+        jenkins.deleteCredentialIfExists(id)
         containerSystem.deleteBuildCache(id)
         containerSystem.deleteProject(id)
+        deployKeys.deleteIfExists(id)
         descriptors.deleteIfExists(id)
     }
 
@@ -145,6 +176,9 @@ public class JenkinsBasedShepherdClient(
         require(oldProject.gitRepo.url == project.gitRepo.url) { "gitRepo is not allowed to be changed: new ${project.gitRepo.url} old ${project.gitRepo.url}" }
 
         validate(project)
+        // First, so a private project that lost its key fails before anything changes; the same key
+        // pushed again changes nothing else.
+        pushDeployKey(project)
 
         // 1. Overwrite the project JSON file
         descriptors.writeProjectJson(project)
@@ -175,8 +209,9 @@ public class JenkinsBasedShepherdClient(
     override fun close() {
     }
 
+    // Jenkins clones, so a private repo is its feature, whatever runs the containers.
     override val features: ClientFeatures
-        get() = containerSystem.features
+        get() = containerSystem.features.copy(supportsPrivateRepos = true)
 
     override val description: String
         get() = containerSystem.name + " + Jenkins"
@@ -223,7 +258,7 @@ public fun ShepherdClient.validate(updatedOrCreatedProject: Project) {
 
     // 3. Check features
     val features = this.features
-    require(features.supportsPrivateRepos || updatedOrCreatedProject.gitRepo.credentialsID == null) {
+    require(features.supportsPrivateRepos || !updatedOrCreatedProject.gitRepo.private) {
         "Current backend doesn't support private repositories"
     }
     require(features.supportsCustomDomains || updatedOrCreatedProject.publication.additionalDomains.isEmpty()) {

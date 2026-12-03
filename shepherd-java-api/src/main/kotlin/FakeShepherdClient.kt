@@ -51,10 +51,25 @@ public class FakeShepherdClient @JvmOverloads constructor(
     override fun getProjectInfo(id: ProjectId): Project = descriptors.getProjectInfo(id)
     override fun existsProject(id: ProjectId): Boolean = descriptors.existsProject(id)
 
-    override fun createProject(project: Project) {
+    private val deployKeys = stateFolder.deployKeys
+
+    override fun createProject(project: Project, deployKey: DeployKey?) {
         descriptors.requireProjectDoesntExist(project.id)
+        require(deployKey == null || project.gitRepo.private) { "${project.id.id} is public: a deploy key is for a private repo" }
         validate(project)
         descriptors.writeProjectJson(project)
+        if (project.gitRepo.private) {
+            deployKeys.write(project.id, deployKey ?: generateDeployKey())
+        }
+    }
+
+    override fun getDeployKey(id: ProjectId): String? =
+        if (descriptors.getProjectInfo(id).gitRepo.private) deployKeys.publicKey(id) else null
+
+    override fun rotateDeployKey(id: ProjectId): String {
+        require(descriptors.getProjectInfo(id).gitRepo.private) { "${id.id} is public: it has no deploy key" }
+        deployKeys.write(id, generateDeployKey())
+        return deployKeys.publicKey(id)
     }
 
     override fun updateProject(project: Project) {
@@ -66,6 +81,7 @@ public class FakeShepherdClient @JvmOverloads constructor(
     }
 
     override fun deleteProject(id: ProjectId) {
+        deployKeys.deleteIfExists(id)
         descriptors.deleteIfExists(id)
     }
 

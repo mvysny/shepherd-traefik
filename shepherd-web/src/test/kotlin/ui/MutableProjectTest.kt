@@ -2,6 +2,7 @@ package com.github.mvysny.shepherd.web.ui
 
 import com.github.mvysny.shepherd.api.FakeShepherdClient
 import com.github.mvysny.shepherd.api.Project
+import com.github.mvysny.shepherd.api.GitRepo
 import com.github.mvysny.shepherd.web.AbstractAppTest
 import com.github.mvysny.shepherd.web.Bootstrap
 import jakarta.validation.ConstraintViolationException
@@ -49,8 +50,14 @@ class MutableProjectTest : AbstractAppTest() {
         ).forEach {
             val m = fakeProject.toMutable()
             m.gitRepoURL = it
+            m.gitRepoPrivate = GitRepo.isSshUrl(it)
             m.validate()
         }
+    }
+
+    @Test fun aPrivateRepoTakesAnSshUrl() {
+        expectInvalid("takes its SSH clone URL") { gitRepoPrivate = true }
+        expectInvalid("takes a private repo") { gitRepoURL = "git@github.com:mvysny/foo.git" }
     }
 
     private fun expectInvalid(message: String, block: MutableProject.() -> Unit) {

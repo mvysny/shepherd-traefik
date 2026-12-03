@@ -10,6 +10,7 @@ import com.github.mvysny.shepherd.web.Bootstrap
 import com.github.mvysny.shepherd.web.security.getCurrentUser
 import com.github.mvysny.shepherd.web.ui.components.SimpleStringSetField
 import com.vaadin.flow.component.UI
+import com.vaadin.flow.component.checkbox.Checkbox
 import com.vaadin.flow.component.textfield.TextField
 import org.junit.jupiter.api.Test
 import kotlin.test.expect
@@ -37,6 +38,7 @@ class ProjectFormTest : AbstractAppTest() {
         _get<TextField> { id = "description" } ._setValue("A cool project")
         _get<TextField> { id = "gitRepoURL" } ._setValue("git@github.com:mvysny/shepherd-java-client.git")
         _get<TextField> { id = "gitRepoBranch" } ._setValue("main")
+        _get<Checkbox> { id = "gitRepoPrivate" } ._setValue(true)
         _get<SimpleStringSetField> { id = "additionalAdmins" } ._setValue(setOf("foo", "bar", "baz"))
 
         form.binder._expectValid()
@@ -45,7 +47,8 @@ class ProjectFormTest : AbstractAppTest() {
         val myproject = project.toProject(Bootstrap.getClient())
         expect("my-project-2") { myproject.id.id }
         expect("A cool project") { myproject.description }
-        expect(GitRepo("git@github.com:mvysny/shepherd-java-client.git", "main")) { myproject.gitRepo }
+        expect(GitRepo("git@github.com:mvysny/shepherd-java-client.git", "main", private = true)) { myproject.gitRepo }
+        expect(true) { form.deployKey!!.publicKey.startsWith("ssh-ed25519 ") }
         expect(setOf("mavi@vaadin.com", "foo", "bar", "baz")) { myproject.allAdmins }
     }
 }

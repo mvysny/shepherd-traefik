@@ -118,7 +118,7 @@ class ProjectListRoute : KComposite(), BeforeEnterObserver {
         val project = MutableProject.newEmpty(getCurrentUser())
         val form = ProjectForm(true)
         FormDialog(form, project) {
-            Bootstrap.getClient().createProject(project.toProject(Services.get().client))
+            Bootstrap.getClient().createProject(project.toProject(Services.get().client), form.deployKey)
             UI.getCurrent().page.reload()
         } .open()
     }

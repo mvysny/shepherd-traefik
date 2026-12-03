@@ -3,6 +3,9 @@
 # earns its line by what names it.
 configuration-as-code  # casc.yaml configures Jenkins at every start, with no setup wizard
 git                    # SimpleJenkinsClient.getJobXml: the job's SCM and its H/5 poll
+git-client             # casc.yaml: the pinned SSH host keys, gitHostKeyVerificationConfiguration
+credentials            # SimpleJenkinsClient.putCredential: the REST API of the store a deploy key goes in
+ssh-credentials        # putCredential: BasicSSHUserPrivateKey, the deploy key's credential type
 timestamper            # getJobXml: the job's TimestamperBuildWrapper
 build-timeout          # getJobXml: the job's BuildTimeoutWrapper, a backstop at JOB_TIMEOUT_MINUTES
 mailer                 # getJobXml: the job's Mailer publisher, until build-failure-notifications.md decides

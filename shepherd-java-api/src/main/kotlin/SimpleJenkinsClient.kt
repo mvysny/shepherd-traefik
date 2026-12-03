@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import org.slf4j.LoggerFactory
+import java.io.FileNotFoundException
 import java.io.InputStream
 import java.net.CookieManager
 import java.net.URI
@@ -71,10 +72,10 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
                 project.build.buildEnv.map { (name, value) -> "export BUILD_ENV_$name=${value.shellQuoted()}" } +
                 "set -x" +
                 "shepherd-build ${project.id.id}"  // on PATH: shepherd-jenkins' image carries it
-        val credentials = if (project.gitRepo.credentialsID == null) {
+        val credentials = if (!project.gitRepo.private) {
             ""
         } else {
-            "\n        <credentialsId>${project.gitRepo.credentialsID.escapeXml()}</credentialsId>"
+            "\n        <credentialsId>${project.id.jenkinsCredentialId.escapeXml()}</credentialsId>"
         }
 
         // you can get the job XML from e.g. http://localhost:8080/job/beverage-buddy-vok/config.xml
@@ -186,6 +187,53 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
         val xml = getJobXml(project)
         post("job/${project.jenkinsJobName}/config.xml/api/json", xml) {
             header("Content-type", "text/xml; charset=utf-8")
+        }
+    }
+
+    /**
+     * Creates or replaces [id]'s credential, [jenkinsCredentialId]: an SSH key with user `git`, in
+     * Jenkins' global store, where its job's SCM finds it.
+     */
+    fun putCredential(id: ProjectId, privateKey: String) {
+        val xml = """
+<com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey plugin="ssh-credentials">
+  <scope>GLOBAL</scope>
+  <id>${id.jenkinsCredentialId.escapeXml()}</id>
+  <description>${id.id.escapeXml()}: the deploy key Shepherd made</description>
+  <username>git</username>
+  <privateKeySource class="com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey${'$'}DirectEntryPrivateKeySource">
+    <privateKey>${privateKey.escapeXml()}</privateKey>
+  </privateKeySource>
+</com.cloudbees.jenkins.plugins.sshcredentials.impl.BasicSSHUserPrivateKey>
+        """.trim()
+        if (hasCredential(id)) {
+            log.info("Updating Jenkins credential ${id.jenkinsCredentialId}")
+            post("$CREDENTIALS/credential/${id.jenkinsCredentialId}/config.xml", xml) {
+                header("Content-type", "application/xml; charset=utf-8")
+            }
+        } else {
+            log.info("Creating Jenkins credential ${id.jenkinsCredentialId}")
+            post("$CREDENTIALS/createCredentials", xml) {
+                header("Content-type", "application/xml; charset=utf-8")
+            }
+        }
+    }
+
+    fun hasCredential(id: ProjectId): Boolean = try {
+        get("$CREDENTIALS/credential/${id.jenkinsCredentialId}/api/json") {}
+        true
+    } catch (e: FileNotFoundException) {
+        log.debug("No Jenkins credential ${id.jenkinsCredentialId}", e)
+        false
+    }
+
+    /**
+     * Deletes [id]'s credential; does nothing if there's none.
+     */
+    fun deleteCredentialIfExists(id: ProjectId) {
+        if (hasCredential(id)) {
+            log.info("Deleting Jenkins credential ${id.jenkinsCredentialId}")
+            post("$CREDENTIALS/credential/${id.jenkinsCredentialId}/doDelete")
         }
     }
 
@@ -333,6 +381,9 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
 
         private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
+        /** The credentials plugin's REST API, on Jenkins' own store's global domain. */
+        private const val CREDENTIALS = "credentials/store/system/domain/_"
+
         /**
          * Jenkins aborts every job after this long: a backstop for a hang outside the build
          * container, such as the clone or the deploy. The build itself is cut sooner, at
@@ -396,6 +447,12 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
      */
     fun isFullyStopped() = isQuietingDown() && getBuildExecutorStatus().isEmpty()
 }
+
+/**
+ * The Jenkins credential a private project's job clones with, `deploy-<id>`: derived from the id,
+ * never typed, so a project can't name another's.
+ */
+internal val ProjectId.jenkinsCredentialId: String get() = "deploy-$id"
 
 @Serializable
 internal data class JenkinsJobs(

@@ -75,7 +75,7 @@ class MainTest {
     }
 
     @Test fun commandsNeedingProjectIdFailWithoutIt() {
-        listOf("show", "logs", "metrics", "builds", "buildlog", "restart").forEach { command ->
+        listOf("show", "logs", "metrics", "builds", "buildlog", "restart", "deploy-key").forEach { command ->
             val ex = assertThrows<IllegalArgumentException>(command) { run(command) }
             expect("This command requires the project ID") { ex.message }
         }
@@ -150,6 +150,26 @@ class MainTest {
         expect(false) { client.existsProject(project.id) }
     }
 
+    @Test fun privateProjectsDeployKey() {
+        val project = client.getProjectInfo(id).copy(id = ProjectId("my-project"),
+            gitRepo = GitRepo("git@github.com:mvysny/my-project.git", "main", private = true))
+        val created = withStdin(project.toJson()) { run("create", "-f", "-") }.lines()
+        expect("my-project clones with this deploy key: its repo's owner adds it, read-only, at https://github.com/mvysny/my-project/settings/keys") { created[0] }
+        val key = client.getDeployKey(project.id)!!
+        expect(key) { created[1] }
+
+        expect(listOf(created[0], key, "")) { run("deploy-key", "-p", "my-project").lines() }
+
+        val rotated = run("deploy-key", "-p", "my-project", "--new").lines()
+        expect(false) { rotated[1] == key }
+        expect(client.getDeployKey(project.id)) { rotated[1] }
+    }
+
+    @Test fun publicProjectHasNoDeployKey() {
+        val ex = assertThrows<IllegalArgumentException> { run("deploy-key", "-p", id.id) }
+        expect("vaadin-boot-example-gradle is public: it has no deploy key") { ex.message }
+    }
+
     @Test fun createAndUpdateFromStdin() {
         val project = client.getProjectInfo(id).copy(id = ProjectId("my-project"))
         withStdin(project.toJson()) { run("create", "-f", "-") }
@@ -159,11 +179,11 @@ class MainTest {
         expect("Updated") { client.getProjectInfo(project.id).description }
     }
 
-    private fun withStdin(input: String, block: () -> Unit) {
+    private fun <T> withStdin(input: String, block: () -> T): T {
         val original = System.`in`
         System.setIn(ByteArrayInputStream(input.toByteArray(Charsets.UTF_8)))
         try {
-            block()
+            return block()
         } finally {
             System.setIn(original)
         }

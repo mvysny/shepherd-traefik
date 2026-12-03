@@ -74,6 +74,22 @@ enum class Command(val argName: String) {
         override fun run(args: Args, client: ShepherdClient) {
             val project = loadProject(args.createSubcommand.jsonFile)
             client.createProject(project)
+            if (project.gitRepo.private) {
+                printDeployKey(project, client.getDeployKey(project.id)!!)
+            }
+        }
+    },
+
+    /**
+     * The `deploy-key` command: prints a private project's deploy key, after replacing it with
+     * `--new`.
+     */
+    DeployKey("deploy-key") {
+        override fun run(args: Args, client: ShepherdClient) {
+            val project = client.getProjectInfo(requireProjectId(args))
+            require(project.gitRepo.private) { "${project.id.id} is public: it has no deploy key" }
+            val publicKey = if (args.deployKeySubcommand.new) client.rotateDeployKey(project.id) else client.getDeployKey(project.id)!!
+            printDeployKey(project, publicKey)
         }
     },
 
@@ -209,5 +225,18 @@ enum class Command(val argName: String) {
  */
 private fun loadProject(file: String): Project =
     if (file == "-") Project.fromJson(System.`in`.reader().readText()) else Project.loadFromFile(Path(file))
+
+/**
+ * Tells where [project]'s deploy key goes; the key's line comes last, alone, for a script to `tail -1`:
+ *
+ * ```
+ * my-project clones with this deploy key: its repo's owner adds it, read-only, at https://github.com/mvysny/my-project/settings/keys
+ * ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI… shepherd@v-herd.app
+ * ```
+ */
+private fun printDeployKey(project: Project, publicKey: String) {
+    println("${project.id.id} clones with this deploy key: its repo's owner adds it, read-only, at ${project.gitRepo.deployKeysPage}")
+    println(publicKey)
+}
 
 fun Build.formatShort(): String = "#${number} [${outcome}]: Started ${buildStarted.atZone(ZoneId.systemDefault())}, duration $duration"

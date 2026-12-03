@@ -108,6 +108,43 @@ class FakeShepherdClientTest {
         expect(listOf()) { client.getAllProjectIDs() }
         expect(false) { client.existsProject(fakeProject.id) }
     }
+    @Nested inner class DeployKeys {
+        private val client = FakeShepherdClient().withFakeProject()
+        private val id = fakeProject2.id
+
+        @Test fun `a private project gets a new key`() {
+            client.createProject(fakeProject2)
+            val publicKey = client.getDeployKey(id)!!
+            expect(true, publicKey) { publicKey.startsWith("ssh-ed25519 ") && publicKey.endsWith(" shepherd@v-herd.app") }
+            expect(publicKey) { client.getDeployKey(id) }
+            expect(null) { client.getDeployKey(fakeProject.id) }
+            assertThrows<NoSuchProjectException> { client.getDeployKey(ProjectId("foo")) }
+        }
+        @Test fun `the form's key is the one kept`() {
+            val key = client.generateDeployKey()
+            client.createProject(fakeProject2, key)
+            expect(key.publicKey) { client.getDeployKey(id) }
+            expect(key.privateKey) { client.stateFolder.deployKeys.readPrivateKey(id) }
+        }
+        @Test fun `a public project takes no key`() {
+            val ex = assertThrows<IllegalArgumentException> { client.createProject(fakeProject.copy(id = ProjectId("foo")), client.generateDeployKey()) }
+            expect(true, ex.message) { ex.message!!.contains("is public") }
+            expect(false) { client.existsProject(ProjectId("foo")) }
+        }
+        @Test fun rotate() {
+            client.createProject(fakeProject2)
+            val old = client.getDeployKey(id)
+            val new = client.rotateDeployKey(id)
+            expect(false) { old == new }
+            expect(new) { client.getDeployKey(id) }
+            assertThrows<IllegalArgumentException> { client.rotateDeployKey(fakeProject.id) }
+        }
+        @Test fun `delete takes the key along`() {
+            client.createProject(fakeProject2)
+            client.deleteProject(id)
+            expect(false) { client.stateFolder.deployKeys.exists(id) }
+        }
+    }
     @Test fun getAllProjectsOfOwner() {
         val client = FakeShepherdClient().withFakeProject()
         expect(1) { client.getAllProjects("mavi@vaadin.com").size }

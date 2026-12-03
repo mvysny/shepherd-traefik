@@ -9,18 +9,23 @@ import com.github.mvysny.kaributesting.v10._expectOne
 import com.github.mvysny.kaributesting.v10._expectValid
 import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributesting.v10._setValue
+import com.github.mvysny.kaributesting.v10.expectNotifications
 import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.api.GitRepo
 import com.github.mvysny.shepherd.api.Project
+import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.web.AbstractAppTest
 import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.SimpleStringSetField
 import com.vaadin.flow.component.button.Button
 import com.vaadin.flow.component.dialog.Dialog
+import com.vaadin.flow.component.checkbox.Checkbox
+import com.vaadin.flow.component.html.Anchor
+import com.vaadin.flow.component.textfield.TextArea
 import com.vaadin.flow.component.textfield.TextField
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import java.util.UUID
 import kotlin.test.expect
 
 class EditProjectRouteTest : AbstractAppTest() {
@@ -39,20 +44,18 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<TextField> { id = "projectid" } ._expectDisabled()
         _get<TextField> { id = "gitRepoURL" } ._expectDisabled()
         _get<TextField> { id = "gitRepoBranch" } ._expectEnabled()
-        _get<TextField> { id = "gitRepoCredentialsID" } ._expectEnabled()
+        _get<Checkbox> { id = "gitRepoPrivate" } ._expectDisabled()
+        _expectNone<DeployKeyPanel>()
     }
 
-    @Test fun changeGitBranchAndCreds() {
+    @Test fun changeGitBranch() {
         _get<TextField> { id = "gitRepoBranch" } ._setValue("foobar")
-        val cid = UUID.randomUUID().toString()
-        _get<TextField> { id = "gitRepoCredentialsID" } ._setValue(cid)
 
         _get<ProjectForm>().binder._expectValid()
         _get<Button> { text = "Save & Apply" } ._click()
         _expectNone<Dialog>()
         val project = Bootstrap.getClient().getAllProjects(null)[0].project
         expect("foobar") { project.gitRepo.branch }
-        expect(cid) { project.gitRepo.credentialsID }
     }
 
     @Test fun createProjectAllFieldsEnabled() {
@@ -61,7 +64,7 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<TextField> { id = "projectid" } ._expectEnabled()
         _get<TextField> { id = "gitRepoURL" } ._expectEnabled()
         _get<TextField> { id = "gitRepoBranch" } ._expectEnabled()
-        _get<TextField> { id = "gitRepoCredentialsID" } ._expectEnabled()
+        _get<Checkbox> { id = "gitRepoPrivate" } ._expectEnabled()
     }
 
     @Test fun createBasicProject() {
@@ -71,8 +74,9 @@ class EditProjectRouteTest : AbstractAppTest() {
         _expectOne<Dialog>()
         _get<TextField> { id = "projectid" } ._setValue("my-project")
         _get<TextField> { id = "description" } ._setValue("A cool project")
-        _get<TextField> { id = "gitRepoURL" } ._setValue("git@github.com:mvysny/shepherd-java-client.git")
+        _get<TextField> { id = "gitRepoURL" } ._setValue("https://github.com/mvysny/shepherd-java-client")
         _get<TextField> { id = "gitRepoBranch" } ._setValue("main")
+        _expectNone<DeployKeyPanel>()
 
         _get<ProjectForm>().binder._expectValid()
         _get<Button> { text = "Save" } ._click()
@@ -85,6 +89,46 @@ class EditProjectRouteTest : AbstractAppTest() {
         val myproject = allProjects.first { it.project.id.id == "my-project" } .project
         expect("my-project") { myproject.id.id }
         expect("A cool project") { myproject.description }
-        expect(GitRepo("git@github.com:mvysny/shepherd-java-client.git", "main")) { myproject.gitRepo }
+        expect(GitRepo("https://github.com/mvysny/shepherd-java-client", "main")) { myproject.gitRepo }
+        expect(null) { Bootstrap.getClient().getDeployKey(myproject.id) }
+    }
+
+    @Test fun createPrivateProject() {
+        navigateTo<ProjectListRoute>()
+        _get<Button> { text = "Create New Project" } ._click()
+        _get<TextField> { id = "projectid" } ._setValue("my-private-project")
+        _get<TextField> { id = "description" } ._setValue("A cool project")
+        _get<TextField> { id = "gitRepoURL" } ._setValue("git@github.com:mvysny/shepherd-java-client.git")
+        _get<TextField> { id = "gitRepoBranch" } ._setValue("main")
+
+        // ticking private shows the key at once, before Save, and where it goes
+        _get<Checkbox> { id = "gitRepoPrivate" } ._setValue(true)
+        val shown = _get<TextArea> { id = "deployKey" }.value
+        expect(true, shown) { shown.startsWith("ssh-ed25519 ") }
+        expect("https://github.com/mvysny/shepherd-java-client/settings/keys") { _get<Anchor> { text = "The repo's deploy keys" }.href }
+
+        // an untick and a tick again keep the key the user may already have added
+        _get<Checkbox> { id = "gitRepoPrivate" } ._setValue(false)
+        _expectNone<DeployKeyPanel>()
+        _get<Checkbox> { id = "gitRepoPrivate" } ._setValue(true)
+        expect(shown) { _get<TextArea> { id = "deployKey" }.value }
+
+        _get<Button> { text = "Save" } ._click()
+        _expectNone<Dialog>()
+        val project = Bootstrap.getClient().getProjectInfo(ProjectId("my-private-project"))
+        expect(GitRepo("git@github.com:mvysny/shepherd-java-client.git", "main", private = true)) { project.gitRepo }
+        expect(shown) { Bootstrap.getClient().getDeployKey(project.id) }
+    }
+
+    @Test fun anSshUrlTakesAPrivateRepo() {
+        navigateTo<ProjectListRoute>()
+        _get<Button> { text = "Create New Project" } ._click()
+        _get<TextField> { id = "projectid" } ._setValue("my-unticked-project")
+        _get<TextField> { id = "description" } ._setValue("A cool project")
+        _get<TextField> { id = "gitRepoURL" } ._setValue("git@github.com:mvysny/shepherd-java-client.git")
+        _get<Button> { text = "Save" } ._click()
+        _expectOne<Dialog>()
+        expectNotifications("There are errors in the form: 'git@github.com:mvysny/shepherd-java-client.git' is an SSH URL, which takes a private repo: Shepherd clones it with a deploy key of the project's own")
+        expect(false) { Bootstrap.getClient().existsProject(ProjectId("my-unticked-project")) }
     }
 }
