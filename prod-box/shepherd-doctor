@@ -4,7 +4,7 @@
 # Checks the box's health and changes nothing: the admin plane, the wildcard certificate Traefik serves,
 # and every project's app. Prints one line per check, `ok`, `FAIL` or `--` (nothing to check), and exits
 # 1 when any check fails, each FAIL line naming what is wrong. Safe at any hour: an app sees one GET of
-# its front page, the admin one request.
+# its front page, the admin three GETs.
 #
 # USAGE
 # -----
@@ -21,6 +21,12 @@
 #   127.0.0.1:8080, its web page and its control API, asked with the token in /etc/shepherd/api-token;
 #   and not shut down: a shutdown, from the admin's Shutdown or `shepherd-cli shutdown`, starts no build
 #   until the admin restarts.
+# - The admin's mail, as the admin reports it at /api/mail. On v-herd.app it has its Gmail token,
+#   /etc/shepherd/gmail-token.json; a test box, which install-box gives none, may go without. A token
+#   is checked only by using it, which is the admin's to do, daily: so the check is that the admin's
+#   last refresh worked, and a FAIL quotes Google's answer, `invalid_grant` for a token that lapsed, was
+#   revoked or died with its account's password. A token there that the admin started without is a
+#   FAIL too: the admin looks for the file only as it starts.
 # - The certificate Traefik serves for admin.<hostDNS>: not Traefik's own default certificate, which it
 #   falls back to when it holds no wildcard; naming *.<hostDNS>; and with more than a sixth of its
 #   lifetime left. Traefik renews a 90-day certificate with 30 days left (R_traefik_acme in
@@ -87,6 +93,9 @@ s=$(state int_traefik)
 if [[ $s == running ]]; then ok "int_traefik running"; else fail "int_traefik is $s"; fi
 
 readonly ADMIN=http://127.0.0.1:8080
+# A GET of the admin's control API, $1 the path under /api.
+api() { curl -fsS --max-time 15 -H @<(printf 'Authorization: Bearer %s\n' "$(<"$API_TOKEN")") "$ADMIN/api$1"; }
+api_up=false
 s=$(systemctl is-active shepherd-admin 2>/dev/null || true)
 if [[ $s != active ]]; then
   fail "the admin's unit shepherd-admin is ${s:-missing}: the admin is down (journalctl -u shepherd-admin)"
@@ -95,14 +104,52 @@ else
     fail "the admin does not answer at $ADMIN/: $(<"$tmp/err") (journalctl -u shepherd-admin)"
   elif [[ ! -s $API_TOKEN ]]; then
     fail "no $API_TOKEN, the token of the admin's control API: run /opt/shepherd/install"
-  elif ! shut_down=$(curl -fsS --max-time 15 -H @<(printf 'Authorization: Bearer %s\n' "$(<"$API_TOKEN")") \
-      "$ADMIN/api/stats" 2>"$tmp/err" | jq -r .shuttingDown); then
+  elif ! shut_down=$(api /stats 2>"$tmp/err" | jq -r .shuttingDown); then
     fail "the admin's control API does not answer at $ADMIN/api/: $(<"$tmp/err")"
   elif [[ $shut_down == true ]]; then
+    api_up=true
     fail "the builds are shut down, so none starts: the admin's Shutdown or shepherd-cli shutdown did" \
       "that, and it lasts until the admin restarts"
   else
+    api_up=true
     ok "shepherd-admin active, the admin answering and starting builds"
+  fi
+fi
+
+# --- The admin's mail --------------------------------------------------------------------------------------
+readonly GMAIL_TOKEN=/etc/shepherd/gmail-token.json
+# How long ago the ISO-8601 time $1 was.
+ago() {
+  local s=$(( $(date +%s) - $(date -d "$1" +%s) ))
+  if (( s < 7200 )); then echo "$(( s / 60 )) min"
+  elif (( s < 172800 )); then echo "$(( s / 3600 )) h"
+  else echo "$(( s / 86400 )) days"
+  fi
+}
+if [[ $api_up != true ]]; then
+  skip "mail not checked: the admin's control API doesn't answer"
+elif ! mail=$(api /mail 2>"$tmp/err"); then
+  fail "the admin's control API does not answer at $ADMIN/api/mail: $(<"$tmp/err")"
+elif [[ $(jq -r .on <<<"$mail") != true ]]; then
+  if [[ -e $GMAIL_TOKEN ]]; then
+    fail "mail is off, though $GMAIL_TOKEN is there: the admin started without it, and looks for it" \
+      "only as it starts (systemctl restart shepherd-admin)"
+  elif [[ $host_dns == v-herd.app ]]; then
+    fail "mail is off: no $GMAIL_TOKEN, so no build-failure mail leaves the box. ./gmail-consent makes" \
+      "it on the dev box, and ./install-box ships it"
+  else
+    skip "mail off: no Gmail token, as on any box but v-herd.app"
+  fi
+else
+  refreshed=$(jq -r '.refreshed // empty' <<<"$mail")
+  error=$(jq -r '.error // empty' <<<"$mail")
+  if [[ -z $refreshed ]]; then
+    skip "mail on, its Gmail token not refreshed yet: the admin refreshes it as it starts"
+  elif [[ -n $error ]]; then
+    fail "the Gmail token's refresh $(ago "$refreshed") ago failed, so no mail leaves the box: $error." \
+      "If Google refused the token, ./gmail-consent on the dev box makes a new one"
+  else
+    ok "mail on, the Gmail token refreshed $(ago "$refreshed") ago"
   fi
 fi
 

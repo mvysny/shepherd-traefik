@@ -49,7 +49,7 @@ class GmailSenderTest {
             }
             tokenForms += form
             val body = if (tokenStatus == 200) """{"access_token": "access-${tokenForms.size}", "expires_in": $expiresIn, "scope": "https://www.googleapis.com/auth/gmail.send", "token_type": "Bearer"}"""
-                else """{"error": "invalid_grant", "error_description": "Token has been expired or revoked."}"""
+                else "{\n  \"error\": \"invalid_grant\",\n  \"error_description\": \"Token has been expired or revoked.\"\n}"
             exchange.respond(tokenStatus, body)
         }
         server.createContext("/send") { exchange ->
@@ -138,6 +138,16 @@ class GmailSenderTest {
         val ex = assertThrows<HttpResponseException> { sender.send(mail) }
         expect(true, ex.message) { "invalid_grant" in ex.message!! }
         expect(listOf()) { sent }
+    }
+
+    @Test fun eachRefreshIsRecorded() {
+        expect(null) { sender.lastRefresh }
+        sender.send(mail)
+        expect(null) { sender.lastRefresh!!.error }
+        tokenStatus = 400
+        assertThrows<HttpResponseException> { sender.refresh() }
+        val error = sender.lastRefresh!!.error!!
+        expect(true, error) { "invalid_grant" in error && "Token has been expired or revoked." in error && '\n' !in error }
     }
 
     @Test fun aCallThatHangsTimesOut() {

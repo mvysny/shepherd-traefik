@@ -86,7 +86,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 - **`/usr/local/bin/shepherd-cli`**, a link to the installer's script: Bash over `curl` and `jq`,
   each verb a request to the control API on `127.0.0.1:8080` (`D_control_api`).
 - **`/usr/local/bin/shepherd-doctor`**, a link to the box's health check: read-only, it checks
-  Traefik, the admin's unit and API, the certificate Traefik serves and every built project's
+  Traefik, the admin's unit and API, the admin's mail as the admin reports it, the certificate
+  Traefik serves and every built project's
   container and app through Traefik, and exits 1 naming what is wrong; `install-box` runs it last
   (`D_doctor`).
 

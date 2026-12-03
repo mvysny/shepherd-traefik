@@ -8,11 +8,11 @@ Gmail route works for `v-herd`.
 
 **Built, 2026-12-03**: `gmail-consent`; the token's road to the box (`install-box`, `install`,
 `uninstall`, `LocalFS.gmailTokenFile`); `GmailSender` and `Mail` in the admin's `backend` package,
-the sender refreshing its token as the admin starts and weekly after; `shepherd-cli test-mail`; and
-the mail itself, sent by the admin's own builder as each build ends
+the sender refreshing its token as the admin starts and daily after; `shepherd-cli test-mail`;
+`shepherd-doctor`'s mail check, the last refresh as the admin reports it (`D_doctor`); and the mail
+itself, sent by the admin's own builder as each build ends
 (`D_own_builder`), *How the admin learns of a build* below. Run with the real token on the testbed,
-a failed build's mail and a fixed one's landing (`design/testing.md`, *build-mail*). The doctor
-doesn't check the token.
+a failed build's mail and a fixed one's landing (`design/testing.md`, *build-mail*).
 
 ## What v2 had
 
@@ -75,9 +75,10 @@ Google's filters deliver its mail, and replies reach the owner.
 - **What kills the token.** Google drops a refresh token unused for six months, and one that holds a
   Gmail scope when the account's password changes ([Google's OAuth docs](https://developers.google.com/identity/protocols/oauth2),
   *Refresh token expiration*, read 2026-12-03). So `GmailSender.start()` refreshes it as the admin
-  starts and weekly after, and logs either outcome. A password change still ends mail without a
-  word to anyone, since a failed send is only logged. It is mended by `gmail-consent`, then deleting
-  the box's copy, which `install` never overwrites, then `install-box`.
+  starts and daily after, and logs either outcome, which `shepherd-doctor` also reports. A password
+  change ends mail with no word to anyone but the log and the doctor, since a failed send is only
+  logged. Today a token is replaced by `gmail-consent`, then deleting the box's copy, which
+  `install` never overwrites, then `install-box`; the recovery procedure is the owner's to settle.
 - **The mail carries a link, not the log.** Build output leaks config, so it never enters a
   mailbox.
 
@@ -166,11 +167,9 @@ project declares no scopes yet, because sign-in needs none.
 - **The token's road through `install-box` and `install`**, which hand it to v-herd.app alone:
   on the https rehearsal (`TESTBED_DOMAIN=v-herd.app`), or at go-live, `shepherd-cli test-mail`
   then proving it.
-- **The doctor** checks that the token refreshes, not merely that the file is there: a password
-  change kills the token and leaves the file. The doctor is Bash and reads, so the admin has to
-  tell it, through the control API say; the shape is open.
-- **Open, the owner's call**: a warning in the admin's UI, for the ADMIN, while the token doesn't
-  refresh. The doctor tells only whoever runs it.
+- **Open, the owner's call: the recovery procedure for a dead token**, once the owner has run the
+  doctor and read the logs. Until then no warning in the admin's UI (the owner, 2026-12-03), though
+  the doctor tells only whoever runs it.
 - **`docs/operate/`**: the consent step and `shepherd-cli test-mail`, held back until mail goes out,
   since the guide leaves out what isn't built.
 

@@ -1023,7 +1023,13 @@ since `install-box` sends no secret to `shepherd2.test`; then `systemctl restart
   spam, each body a line and the link to `https://admin.shepherd2.test/project/builds/mail`. No
   mail warning in the admin's journal.
 - **After**: the token deleted from the VM, no copy left on its disk.
+- **The doctor's mail check, a second run the same day**, on the VM reset, at `96d21e2` with the
+  check uncommitted, the token put in and taken out as above. No token on `shepherd2.test`: `--`.
+  No token, on a copy of `config.json` naming v-herd.app: FAIL. The token put in with the admin
+  running: FAIL, the admin having started without it. After a restart: `ok`, refreshed 0 min ago.
+  Its `refresh_token` swapped for one Google never issued, and a restart: FAIL, quoting Google's
+  answer on one line, `invalid_grant`, `Bad Request`, beside an ERROR in the admin's journal.
 - **It does not prove**: the token's road through `install-box` and `install`, which hand it over
   to v-herd.app alone; another colleague's spam filters, every mail here going to the owner's own
-  address; `additionalAdmins` as recipients; the weekly refresh a week on; a refused or lapsed token
-  on a box, which `GmailSenderTest`'s fakes cover.
+  address; `additionalAdmins` as recipients; the scheduled refresh a day on; a token revoked or
+  lapsed rather than never issued.

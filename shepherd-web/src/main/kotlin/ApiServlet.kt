@@ -2,7 +2,9 @@ package com.github.mvysny.shepherd.web
 
 import com.github.mvysny.shepherd.web.backend.Build
 import com.github.mvysny.shepherd.web.backend.BuildResult
+import com.github.mvysny.shepherd.web.backend.GmailSender
 import com.github.mvysny.shepherd.web.backend.Mail
+import com.github.mvysny.shepherd.web.backend.MailSender
 import com.github.mvysny.shepherd.web.backend.NoSuchProjectException
 import com.github.mvysny.shepherd.web.backend.Project
 import com.github.mvysny.shepherd.web.backend.ProjectId
@@ -49,6 +51,7 @@ import kotlin.io.path.readText
  * | `POST /api/projects/<id>/deploy-key`   | replaces the key with a new one, then as `GET`        |
  * | `GET /api/stats`                       | the box's [Stats]                                     |
  * | `POST /api/shutdown`                   | lets no further build start, until a restart: 204     |
+ * | `GET /api/mail`                        | mail on or off, its token's last refresh: [ApiMail]   |
  * | `POST /api/test-mail[?to=<address>]`   | mails the admin, or `to`, through the box's mail      |
  *
  * A refusal answers with a plain-text reason: 400 for a bad request or descriptor, 401 without the
@@ -134,6 +137,9 @@ class ApiServlet : HttpServlet() {
             services.builder.initiateShutdown()
             ctx.status(HttpStatus.NO_CONTENT)
         }
+        config.routes.get("/api/mail") { ctx ->
+            ctx.respondJson(ApiMail.of(services.mail))
+        }
         config.routes.post("/api/test-mail") { ctx ->
             val config = services.config
             val to = ctx.queryParam("to") ?: config.adminEmail
@@ -217,6 +223,28 @@ data class ApiProject(val project: Project, val homePage: String, val publishedU
 @Serializable
 data class ApiBuild(val number: Int, val started: String, val durationMs: Long, val outcome: BuildResult) {
     constructor(build: Build) : this(build.number, build.buildStarted.toString(), build.duration.toMillis(), build.outcome)
+}
+
+/**
+ * The box's mail, as `shepherd-doctor` checks it:
+ *
+ * ```
+ * {"on":true,"refreshed":"2026-12-03T17:42:27.212Z","error":null}
+ * ```
+ *
+ * @property on false while the admin has no Gmail token, which it looks for only as it starts.
+ * @property refreshed ISO-8601, UTC: when the token was last refreshed ([GmailSender.lastRefresh]);
+ * null before the first, and always on the dev mode's fake, which refreshes nothing.
+ * @property error [GmailSender.Refresh.error]
+ */
+@Serializable
+data class ApiMail(val on: Boolean, val refreshed: String?, val error: String?) {
+    companion object {
+        fun of(mail: MailSender?): ApiMail {
+            val last = (mail as? GmailSender)?.lastRefresh
+            return ApiMail(mail != null, last?.at?.toString(), last?.error)
+        }
+    }
 }
 
 /**

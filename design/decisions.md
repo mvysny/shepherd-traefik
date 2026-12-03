@@ -947,9 +947,17 @@ Every part of the box restarts itself: Docker's restart policy, the compose file
 `restart: always`, Traefik's renewal ticker. So a part that stays down goes unnoticed until a user
 reports it: builds left shut down after an upgrade, an app whose container is gone, a wildcard
 whose renewals fail. It checks `int_traefik` running, the admin's unit active, the admin answering
-with its builds not shut down, the certificate Traefik serves for `admin.<hostDNS>`, and every
-built project's container and its app through Traefik; its header has each check and its
-threshold. It only reads, so it is safe at any hour, and it exits 1 naming what is wrong.
+with its builds not shut down, the admin's mail, the certificate Traefik serves for
+`admin.<hostDNS>`, and every built project's container and its app through Traefik; its header has
+each check and its threshold. It only reads, so it is safe at any hour, and it exits 1 naming what
+is wrong.
+
+**The admin's mail, by the admin's own word** (the owner, 2026-12-03). Whether a Gmail refresh
+token still works shows only when it is used, and using it is the admin's job: `GmailSender`
+refreshes it as the admin starts and daily after, so its answer is at most a day old. The doctor
+reads that answer at `/api/mail` and never touches the token itself. No token fails on v-herd.app,
+where mail is due, and nowhere else; a token the admin started without fails anywhere, since the
+admin looks for the file only as it starts.
 
 **On the host, in Bash, because the admin is one of the things it checks**: `shepherd-cli` is the
 admin's client and stops with it (`D_control_api`). The doctor reads what the admin reads anyway,

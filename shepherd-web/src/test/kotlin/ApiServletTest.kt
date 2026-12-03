@@ -143,6 +143,10 @@ class ApiServletTest {
         expect(true) { Json.decodeFromString<Stats>(get("/stats").second).shuttingDown }
     }
 
+    @Test fun mail() {
+        expect(200 to """{"on":true,"refreshed":null,"error":null}""") { get("/mail") }  // the fake refreshes nothing
+    }
+
     @Test fun testMail() {
         expect(200 to "Sent a test mail to mavi@vaadin.com\n") { post("/test-mail") }
         expect(200 to "Sent a test mail to foo@vaadin.com\n") { post("/test-mail?to=foo@vaadin.com") }
