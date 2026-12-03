@@ -774,7 +774,8 @@ network with both entrypoints and the `https` entrypoint's TLS, and a stand-in f
   new key swapped in on the repo, through `gh api`, the one after cloned.
 - **Delete** took the job, the credential, the key file, the descriptor and the container. **Left
   behind**: `workspace/private-test@tmp`, empty, where the clone kept its temporary key; the delete
-  wipes `workspace/<id>` alone.
+  wiped `workspace/<id>` alone. Fixed since: the delete removes `@tmp` too, which `RealJenkinsTest`
+  checks; not yet run on the testbed.
 - **It does not prove**: the web admin's form and the project page on the box (Karibu's tests cover
   them), gitlab.vaadin.com past the sign-in (`RealJenkinsTest` gets that far with a key it holds
   on no repo), a Jenkins whose `jenkins_home` was wiped, and the cutover's six repos.

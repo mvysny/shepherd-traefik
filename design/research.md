@@ -1275,6 +1275,9 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
   credentials" and passes the key in a temp file under `workspace/<job>@tmp`, and after the clone no
   file under `workspace*` held it. `doWipeOutWorkspace` leaves that `@tmp` folder, empty.
   **[verified 2026-12-03, `lts-jdk21`]**
+- A script POSTed to `/scriptText` removed it, `WorkspaceList.tempDir(ws).deleteRecursive()` on the
+  job's workspace, and ran without error on a job that had none. A script that throws is answered
+  200, with the stack trace as the output. **[verified 2026-12-03, `lts-jdk21`]**
 - A job whose credential is gone logs `Warning: CredentialId "<id>" could not be found.` and clones
   without one, and then without the pinned host keys too: plain `ssh` failed "Host key verification
   failed". **[verified 2026-12-03, `lts-jdk21`]**

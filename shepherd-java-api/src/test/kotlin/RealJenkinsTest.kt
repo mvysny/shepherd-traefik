@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
 import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
@@ -73,6 +74,14 @@ class RealJenkinsTest {
         }
         expect(listOf()) { client.getJobsOverview() }
         client.deleteJobIfExists(fakeProject.id) // nothing to delete: logs and returns
+    }
+
+    @Test fun runScript() {
+        expect("hello\n") { jenkinsClient.runScript("println 'hello'") }
+        // the console answers a failing script with 200 and its stack trace
+        val ex = assertThrows<IOException> { jenkinsClient.runScript("throw new IllegalStateException('boom')") }
+        expect(false, ex.toString()) { ex is HttpResponseException }
+        expect(true, ex.message) { ex.message!!.contains("IllegalStateException: boom") }
     }
 
     @Test fun credentialCreateUpdateDelete() {
@@ -304,6 +313,14 @@ class RealJenkinsTest {
                 val log = firstBuildLog(privateProject("git@gitlab.vaadin.com:vaadin/no-such-repo.git"))
                 expect(true, log) { log.contains("Permission denied (publickey)") }
                 expect(false, log) { log.contains("Host key verification failed") }
+            }
+
+            @Test fun deleteLeavesNoWorkspace() {
+                firstBuildLog(privateProject("git@github.com:mvysny/vaadin-boot-example-gradle.git"))
+                val workspaces = { jenkins.execInContainer("ls", "/var/jenkins_home/workspace").stdout.lines().filter { it.isNotBlank() } }
+                expect(listOf("vaadin-boot-example-gradle", "vaadin-boot-example-gradle@tmp")) { workspaces() }
+                client.deleteProject(id)
+                expect(listOf()) { workspaces() }
             }
 
             @Test fun anyOtherHostIsRefused() {

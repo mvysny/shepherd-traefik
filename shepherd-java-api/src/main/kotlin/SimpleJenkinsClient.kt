@@ -7,7 +7,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import org.slf4j.LoggerFactory
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
+import java.net.URLEncoder
 import java.net.CookieManager
 import java.net.URI
 import java.net.http.HttpClient
@@ -250,17 +252,18 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
     }
 
     /**
-     * Deletes Jenkins job for given project, and its workspace, the last checkout. Does nothing if
-     * the job doesn't exist - logs a warning log instead.
+     * Deletes Jenkins job for given project, and its workspace, the last checkout, with the
+     * workspace's `@tmp` sibling. Does nothing if the job doesn't exist - logs a warning log instead.
      *
      * All ongoing builds of the project are automatically canceled.
      *
      * The function returns only after all the builds are canceled and the project is deleted.
      *
      * ## Implementation notes
-     * The workspace is wiped first, while the job can still name it: Jenkins' delete keeps it
-     * (`R_jenkins_image`). A build caught checking out at that moment may write a few files back
-     * before the delete cancels it.
+     * Both are wiped first, while the job can still name them: Jenkins' delete keeps them
+     * (`R_jenkins_image`). `@tmp` is where a private repo's clone keeps its key while it runs, and
+     * no REST call removes it, so a script does. A build caught checking out at that moment may
+     * write a few files back before the delete cancels it.
      */
     fun deleteJobIfExists(id: ProjectId) {
         if (!hasJob(id)) {
@@ -270,8 +273,34 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
 
         log.info("Deleting Jenkins job ${id.jenkinsJobName}. This also cancels all ongoing builds of this project.")
         post("job/${id.jenkinsJobName}/doWipeOutWorkspace")
+        runScript("""
+            def j = jenkins.model.Jenkins.get()
+            def ws = j.getWorkspaceFor(j.getItemByFullName('${id.jenkinsJobName}'))
+            hudson.slaves.WorkspaceList.tempDir(ws).deleteRecursive()
+        """.trimIndent())
         // deletes the job (=project in Jenkins terminology), canceling any ongoing builds of this job.
         post("job/${id.jenkinsJobName}/doDelete/api/json")
+    }
+
+    /**
+     * Runs the Groovy [script] in Jenkins' script console, `/scriptText`, and returns what it printed.
+     * @throws IOException if the script fails: the console answers 200 with its stack trace, so a
+     * script that ends without one prints a marker this checks for.
+     */
+    internal fun runScript(script: String): String {
+        val url = URI("$jenkinsUrl/scriptText")
+        val form = "script=" + URLEncoder.encode("$script\nprint '$SCRIPT_DONE'", Charsets.UTF_8)
+        val request = url.buildRequest {
+            POST(BodyPublishers.ofString(form))
+            header("Content-type", "application/x-www-form-urlencoded")
+            basicAuth(jenkinsUsername, jenkinsPassword)
+            crumb()
+        }
+        val output = httpClient.send(request, BodyHandlers.ofString()).checkOk().body()
+        if (!output.endsWith(SCRIPT_DONE)) {
+            throw IOException("Jenkins' script failed: $output")
+        }
+        return output.removeSuffix(SCRIPT_DONE)
     }
 
     /**
@@ -383,6 +412,9 @@ internal class SimpleJenkinsClient @JvmOverloads constructor(
 
         /** The credentials plugin's REST API, on Jenkins' own store's global domain. */
         private const val CREDENTIALS = "credentials/store/system/domain/_"
+
+        /** What [runScript]'s script prints last, once nothing failed. */
+        private const val SCRIPT_DONE = "shepherd-script-done"
 
         /**
          * Jenkins aborts every job after this long: a backstop for a hang outside the build

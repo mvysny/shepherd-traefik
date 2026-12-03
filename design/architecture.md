@@ -159,8 +159,9 @@ the build sees starts a Jenkins build, a change only to the runtime restarts the
 anything else (a description, an owner) does neither.
 
 **A project is deleted** (web admin or `shepherd-cli delete`): its Jenkins job goes first, so no
-poll starts another build, its workspace wiped just before it, since Jenkins' delete keeps that
-last checkout (`R_jenkins_image`), and its credential `deploy-<id>` after it; then `cache-<id>`, removed from Jenkins' podman store by a `docker exec`
+poll starts another build, its workspace wiped just before it, the last checkout, with its `@tmp`
+sibling, where a private repo's clone keeps its key while it runs, since Jenkins' delete keeps both
+(`R_jenkins_image`); its credential `deploy-<id>` after it; then `cache-<id>`, removed from Jenkins' podman store by a `docker exec`
 into `int_jenkins` as `jenkins`, since the admin's Docker sees none of podman's volumes; then the
 container `shepherd_<id>`, the image `shepherd/<id>` with any untagged one of the project's, and
 the network `<id>.shepherd`; a private project's key file; the descriptor last. A project registered later under the same id starts with nothing of this one's.
