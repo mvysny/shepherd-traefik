@@ -1,10 +1,9 @@
 package com.github.mvysny.shepherd.web.ui
 
-import com.github.mvysny.shepherd.api.FakeShepherdClient
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.GitRepo
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.Services
 import jakarta.validation.ConstraintViolationException
 import jakarta.validation.ValidationException
 import org.junit.jupiter.api.assertThrows
@@ -12,14 +11,14 @@ import kotlin.test.Test
 import kotlin.test.expect
 
 class MutableProjectTest : AbstractAppTest() {
-    private val fakeProject: Project = Bootstrap.getClient().getAllProjects(null)[0].project
+    private val fakeProject: Project = Services.get().projects.list()[0].project
 
     @Test fun smoke() {
         fakeProject.toMutable()
     }
 
     @Test fun allInformationCopiedCorrectly() {
-        expect(fakeProject) { fakeProject.toMutable().toProject(FakeShepherdClient()) }
+        expect(fakeProject) { fakeProject.toMutable().toProject(Services.get().projects) }
     }
 
     @Test fun testGitUrls() {

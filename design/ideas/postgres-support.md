@@ -10,11 +10,11 @@ is ever migrated**: the old boxes' Postgres data dies with them.
 
 ## What v2 already has
 
-- **The model and the form**: `additionalServices: [{"type": "Postgres"}]` in the descriptor, a
-  tick-box in the web admin.
+- **The model**: `additionalServices: [{"type": "Postgres"}]` in the descriptor. The web admin's
+  tick-box, hidden while no service was supported, is gone.
 - **A reserved name, `shepherd_<id>_psql`** (`TraefikDockerRuntimeContainerSystem`), killed when the
-  project is deleted and when the tick-box is cleared. Nothing ever starts it: `createProject`
-  refuses any additional service, and `ClientFeatures` lists none, so `validate()` refuses the tick.
+  project is deleted and when the descriptor drops Postgres. Nothing ever starts it:
+  `Projects.validate()` and the container system's `createProject` refuse any additional service.
 - **`restartProject` leaves the database alone**, by design: an app restart or rebuild never
   restarts its Postgres.
 - **The isolation it needs**: a network per project, joined by the app alone, Traefik routing from

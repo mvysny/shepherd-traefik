@@ -95,20 +95,23 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 
 ## Wiring
 
-- The admin's modules depend downward: `shepherd-web` and `shepherd-cli` → `shepherd-java-api`.
-  Nothing in `shepherd-java-api` references Vaadin.
-- Both front-ends reach the box through one interface, `ShepherdClient`. Production wires
-  `JenkinsBasedShepherdClient` in `LocalFS.createClient()`, from the config; dev mode and the tests
-  wire `FakeShepherdClient`, which needs neither Jenkins nor Docker.
+- The admin is one Gradle module, `shepherd-web`; its `backend` package references no Vaadin, and
+  the UI and `ApiServlet` depend on it, never the other way round.
+- A project is created, updated and deleted through `Projects`, the one class that keeps its
+  descriptor, deploy key, containers and builds in step; a read of one part goes to that part
+  (`ProjectFolder`, `BuildFolder`, `BuildWorker`). The one interface is the seam with Docker,
+  `RuntimeContainerSystem`: `Services.newReal()` wires `TraefikDockerRuntimeContainerSystem`, and
+  `Services.newFake()`, for dev mode and the tests, `InMemoryRuntimeContainerSystem` under the same
+  `Projects`, its `BuildWorker` never started.
 - `JenkinsBasedShepherdClient` composes `SimpleJenkinsClient` (Jenkins' REST API; a job's name is
   the project id, its build step calls `shepherd-build <id>`) with
   `TraefikDockerRuntimeContainerSystem` (the `docker` CLI: networks, `docker run` with Traefik
   labels, logs and stats, and `docker update` of `int_jenkins`).
-- A private project's deploy key is made by `ShepherdClient.generateDeployKey()`, `ssh-keygen` in
+- A private project's deploy key is made by `Projects.generateDeployKey()`, `ssh-keygen` in
   `int_shepherd`, and stored by `DeployKeyFolder`; `SimpleJenkinsClient` pushes it to Jenkins'
   credentials REST API as `deploy-<id>`, which the job's SCM names (`D_private_repos`).
-- In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
-  swap in fakes through `Services.newFake()`.
+- In `shepherd-web`, global services live in the `Services` singleton, set once at boot; dev mode
+  and the tests set it with `Services.newFake()`.
 - The build step is a script Jenkins runs, not admin code: it reaches the admin only over HTTP, at
   `http://int_shepherd:8080/jenkins/` with the token, which `shepherd-web`'s `JenkinsServlet`
   answers: `projects/<id>/build` as a build starts, which `ShepherdClient.startBuild()` answers with
@@ -148,8 +151,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 
 **A project is registered** (web admin or `shepherd-cli create`):
 
-1. `ShepherdClient.validate()` checks the reserved ids (`D_admin_namespace`), the per-project
-   maxima, the box's memory quota with this project added, and what the backend supports.
+1. `Projects.validate()` checks the reserved ids (`D_admin_namespace`), the per-project
+   maxima, the box's memory quota with this project added, and refuses an additional service.
 2. The descriptor is written to `/var/opt/shepherd/admin/projects/<id>.json`, and a private
    project's deploy key to `deploy-keys/<id>`: the one the web form made when *private* was ticked,
    or a new one, which `shepherd-cli create` prints.
@@ -173,7 +176,7 @@ the network `<id>.shepherd`; a private project's key file; the descriptor last. 
 
 ## Where to start reading
 
-`shepherd-java-api/src/main/kotlin/ShepherdClient.kt`, then `JenkinsBasedShepherdClient.kt` and
+`shepherd-web/src/main/kotlin/backend/Projects.kt`, then `BuildWorker.kt` and
 `containers/TraefikDockerRuntimeContainerSystem.kt`; on the box's side, `prod-box/install`'s header
 and `prod-box/docker-compose.yaml`.
 

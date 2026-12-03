@@ -1,10 +1,10 @@
 package com.github.mvysny.shepherd.web
 
-import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.ResourcesUsage
-import com.github.mvysny.shepherd.api.Stats
+import com.github.mvysny.shepherd.web.backend.GitRepo
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ResourcesUsage
+import com.github.mvysny.shepherd.web.backend.Stats
 import kotlinx.serialization.json.Json
 import org.eclipse.jetty.ee10.servlet.ServletContextHandler
 import org.eclipse.jetty.server.Server
@@ -22,13 +22,13 @@ import kotlin.test.expect
 
 /**
  * Drives [ApiServlet] over HTTP in a Jetty of its own, with no Vaadin servlet, on
- * [com.github.mvysny.shepherd.api.FakeShepherdClient], as `shepherd-cli` calls it.
+ * [Services.newFake], as `shepherd-cli` calls it.
  */
 class ApiServletTest {
     private lateinit var server: Server
     private val http = HttpClient.newHttpClient()
     private val id = ProjectId("vaadin-boot-example-gradle")
-    private val project get() = Services.get().client.getProjectInfo(id)
+    private val project get() = Services.get().descriptors.getProjectInfo(id)
 
     @BeforeEach fun startJetty() {
         Services.newFake()
@@ -64,7 +64,7 @@ class ApiServletTest {
         expect(401) { send(request("/projects", authorization = null)).first }
         expect(401) { send(request("/projects", authorization = "Bearer nope")).first }
         expect(401) { send(request("/projects", authorization = "dev-token")).first }
-        Services.get().apiTokenFile.deleteExisting()
+        Services.get().fs.apiTokenFile.deleteExisting()
         expect(401) { get("/projects").first }
     }
 
@@ -113,7 +113,9 @@ class ApiServletTest {
         expect(202 to "") { post("/projects/${id.id}/build") }
         val builds = Json.decodeFromString<List<ApiBuild>>(get("/projects/${id.id}/builds").second)
         expect(listOf(1)) { builds.map { it.number } }
-        expect(200 to "Dummy build log") { get("/projects/${id.id}/builds/1/log") }
+        val log = get("/projects/${id.id}/builds/1/log")
+        expect(200) { log.first }
+        expect(true, log.second) { log.second.contains("Deployed ${id.id}") }
         expect(400 to "Not a build number: last\n") { get("/projects/${id.id}/builds/last/log") }
         expect(404) { get("/projects/foo/builds").first }
     }

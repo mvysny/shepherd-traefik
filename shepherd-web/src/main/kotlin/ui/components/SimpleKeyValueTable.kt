@@ -8,8 +8,8 @@ import com.github.mvysny.karibudsl.v10.div
 import com.github.mvysny.karibudsl.v10.init
 import com.github.mvysny.karibudsl.v10.strong
 import com.github.mvysny.kaributools.HtmlSpan
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.homePage
 import com.github.mvysny.shepherd.web.ui.publishedURLsAsVerticalLayout
 import com.vaadin.flow.component.Component
@@ -68,15 +68,14 @@ class ShepherdStatsTable : SimpleKeyValueTable() {
     /** Fetches the stats anew and shows them in place of what the table showed. */
     fun refresh() {
         removeAll()
-        val stats = Bootstrap.getClient().getStats()
+        val stats = Services.get().projects.getStats()
         addRow("Project Count", stats.projectCount.toString())
         addRow("Project Runtime Quota", stats.projectMemoryStats.projectRuntimeQuota.toString())
         addRow("Host OS: Memory", stats.hostMemoryStats.memory.toString())
         addRow("Host OS: Swap", stats.hostMemoryStats.swap.toString())
         addRow("Host OS: Disk Space", stats.diskUsage.toString())
-        addRow("Backend System", Bootstrap.getClient().description)
         addRow("Builder: Every build's cap", "${stats.buildResources}; ${stats.buildTimeoutMinutes} minutes")
-        val builder = Bootstrap.getClient().builder
+        val builder = Services.get().builder
         addRow("Builder: Stats", buildString {
             val shuttingDown = builder.isShuttingDown()
             val buildingNow = builder.getCurrentlyBeingBuilt().size

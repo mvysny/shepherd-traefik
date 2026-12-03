@@ -12,10 +12,10 @@ import com.github.mvysny.kaributesting.v10.expectRows
 import com.github.mvysny.kaributesting.v10.pro._fireConfirm
 import com.github.mvysny.kaributesting.v10.pro._getText
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.ProjectView
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ProjectView
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.components.ShepherdStatsTable
 import com.vaadin.flow.component.UI
 import com.vaadin.flow.component.button.Button
@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.expect
 
 class ProjectListRouteTest : AbstractAppTest() {
-    private val fakeProject = Bootstrap.getClient().getProjectInfo(ProjectId("vaadin-boot-example-gradle"))
+    private val fakeProject = Services.get().descriptors.getProjectInfo(ProjectId("vaadin-boot-example-gradle"))
 
     @BeforeEach fun navigate() {
         login()
@@ -45,12 +45,12 @@ class ProjectListRouteTest : AbstractAppTest() {
 
     @Test fun homePageThatIsNoWebAddressIsText() {
         val gitDaemon = ProjectId("zz-git-daemon")
-        Bootstrap.getClient().createProject(fakeProject.copy(id = gitDaemon, gitRepo = fakeProject.gitRepo.copy(url = "git://10.99.1.1/hello")))
+        Services.get().projects.create(fakeProject.copy(id = gitDaemon, gitRepo = fakeProject.gitRepo.copy(url = "git://10.99.1.1/hello")))
         try {
             UI.getCurrent().page.reload()
             _get<Grid<ProjectView>>().expectRow(2, "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='zz-git-daemon']", "Martin Vysny <mavi@vaadin.com>", "Span[text='git://10.99.1.1/hello']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
         } finally {
-            Bootstrap.getClient().deleteProject(gitDaemon)
+            Services.get().projects.delete(gitDaemon)
         }
     }
 
@@ -61,7 +61,7 @@ class ProjectListRouteTest : AbstractAppTest() {
 
     @Test fun delete() {
         val doomed = ProjectId("zz-doomed")
-        Bootstrap.getClient().createProject(fakeProject.copy(id = doomed))
+        Services.get().projects.create(fakeProject.copy(id = doomed))
         try {
             UI.getCurrent().page.reload()
             val grid = _get<Grid<ProjectView>>()
@@ -73,12 +73,12 @@ class ProjectListRouteTest : AbstractAppTest() {
             _get<ConfirmDialog>()._fireConfirm()
 
             expectNotifications("Project zz-doomed deleted successfully")
-            expect(false) { Bootstrap.getClient().existsProject(doomed) }
+            expect(false) { Services.get().descriptors.existsProject(doomed) }
             _get<Grid<ProjectView>>().expectRows(2)
             // the stats as well as the grid: the route is reused, not rebuilt
             expect(true, stats()) { stats().contains("Project Count2") }
         } finally {
-            Bootstrap.getClient().deleteProject(doomed)
+            Services.get().projects.delete(doomed)
         }
     }
 

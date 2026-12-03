@@ -1,10 +1,10 @@
 package com.github.mvysny.shepherd.web.ui
 
 import com.github.mvysny.karibudsl.v10.*
-import com.github.mvysny.shepherd.api.Build
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.backend.Build
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.security.checkProjectId
 import com.github.mvysny.shepherd.web.ui.components.DurationRenderer
 import com.github.mvysny.shepherd.web.ui.components.InstantRenderer
@@ -46,7 +46,7 @@ class ProjectBuildsRoute : KComposite(), HasUrlParameter<String> {
     override fun setParameter(event: BeforeEvent, parameter: String) {
         project = checkProjectId(parameter)
         captionComponent.text = "${project.id.id}: Builds"
-        val builds = Bootstrap.getClient().builder.getLastBuilds(project.id)
+        val builds = Services.get().builds.getLastBuilds(project.id)
         buildsGrid.setItems(builds)
     }
 }
@@ -54,9 +54,9 @@ class ProjectBuildsRoute : KComposite(), HasUrlParameter<String> {
 object Downloads {
     fun buildLog(id: ProjectId, build: Build): DownloadHandler =
         DownloadHandler.fromInputStream {
-            DownloadResponse(Bootstrap.getClient().builder.getBuildLog(id, build.number).byteInputStream(), "${id.id}-buildlog-${build.number}.txt", "text/plain", -1)
+            DownloadResponse(Services.get().builds.getBuildLog(id, build.number).byteInputStream(), "${id.id}-buildlog-${build.number}.txt", "text/plain", -1)
         }
     fun runLog(id: ProjectId): DownloadHandler = DownloadHandler.fromInputStream {
-        DownloadResponse(Bootstrap.getClient().getRunLogs(id).toByteArray().inputStream(), "${id.id}-log.txt", "text/plain", -1)
+        DownloadResponse(Services.get().projects.getRunLogs(id).toByteArray().inputStream(), "${id.id}-log.txt", "text/plain", -1)
     }
 }

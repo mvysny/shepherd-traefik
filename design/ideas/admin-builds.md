@@ -253,8 +253,10 @@ Decided (the owner, 2026-12-03):
   twice.
 - **The CLI is Bash over `curl` and `jq`**, both already on the box, as the other box scripts are;
   **Ruby if the Bash grows hairy**. Not Kotlin, which keeps a JVM start per call.
-- **`shepherd-java-api` stays a module of its own**, `BuildWorker` in it: once the CLI no longer
-  links it, the split costs nothing, and the worker is backend code whichever process runs it.
+- **`shepherd-java-api` merges into `shepherd-web`** (the owner, 2026-12-03, reversing the same
+  day's "stays a module of its own"): with one consumer left, the split cost `explicitApi()` and
+  an interface, `ShepherdClient`, whose fake re-implemented the checks. Built; `D_java_admin` has
+  the why.
 
 Decided (the owner, 2026-12-03, before it was built):
 
@@ -340,6 +342,17 @@ passing through the API.
   `int_build` exists yet to kill; the build then runs on, recreates `cache-<id>` and commits
   `shepherd/<id>` before its deploy fails. A rare window; not fixed.
 
+**The module merge is built**, on the same branch: `shepherd-java-api` is `shepherd-web`'s `backend`
+package, `com.github.mvysny.shepherd.web.backend`. `ShepherdClient`, `BuilderClient`,
+`ClientFeatures`, `FakeShepherdClient` and `LocalFS.createClient()` are gone; `Projects`, the old
+`DockerShepherdClient` without its interface, keeps a project's parts in step, and the UI and the API
+read each part directly. Dev mode and the tests run the real `Projects` over a temp folder and
+`InMemoryRuntimeContainerSystem`, which moved into main; the fake's tests that checked real logic
+(the quota, the maxima, the deploy keys) moved to `ProjectsTest`. The form's hidden services picker
+went with `ClientFeatures`. `D_java_admin`'s module bullets, `architecture.md`'s wiring, `testing.md`'s
+first level and `AGENTS.md`'s module map entry for the admin are updated; the Jenkins parts of each
+wait for this file's graduation. `./gradlew build` passes, 205 tests.
+
 **Next**: commit, then `Q_admin_on_host`, and only then the docs (`D_java_admin`: the CLI as the
 API's client; `docs/operate/shepherd-cli.md`, which still says the CLI sees the container's files;
 `AGENTS.md`'s module map and invariants).
@@ -352,8 +365,8 @@ the builder container, with the same relaxations), `D_deploy_endpoint` (removed,
 the in-process deploy), `D_quota` and `D_build_timeout` (the cap and the backstop on the build
 container), and `D_java_admin`: the CLI as the API's client, and the admin on the host if it moves. Also `AGENTS.md`'s invariants,
 naming contract and module map; `architecture.md`; the headers of `install`, `uninstall`,
-`shepherd-doctor` and `shepherd-clearcache`; `docs/operate/` and `docs/user/rehearse-locally.md`;
-`BuilderClient.getLastBuilds`' doc comment, which says 30. `R_jenkins_image` stays as research.
+`shepherd-doctor` and `shepherd-clearcache`; `docs/operate/` and `docs/user/rehearse-locally.md`.
+`R_jenkins_image` stays as research.
 `build-failure-notifications.md` takes the mail-at-build's-end design;
 `safe-box-upgrade.md` and `features-to-preserve.md` lose their Jenkins parts. If rejected: one
 why-not line in `D_docker_traefik`, with the reason.

@@ -13,8 +13,9 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
 ## The levels
 
 1. **Gradle tests, in the inner loop and in CI.** `./gradlew build` runs them, and GitHub Actions
-   runs the same on every push; Kover measures their coverage. The web UI is tested against
-   `FakeShepherdClient` through Karibu-Testing without a browser, the CLI against the same fake.
+   runs the same on every push; Kover measures their coverage. The web UI is tested through
+   Karibu-Testing without a browser, and the CLI over the control API, both on
+   `Services.newFake()`: the real `Projects` over a temp folder and `InMemoryRuntimeContainerSystem`.
    The real backend runs against real tools on the local Docker daemon: `RealJenkinsTest` takes a
    project through creation, builds, updates and deletion on `shepherd-jenkins`, built from
    `prod-box/jenkins/` and run in a Testcontainers container, signing in with a password where the

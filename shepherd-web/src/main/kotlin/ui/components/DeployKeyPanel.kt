@@ -9,7 +9,7 @@ import com.github.mvysny.karibudsl.v10.onClick
 import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v10.textArea
 import com.github.mvysny.karibudsl.v10.verticalLayout
-import com.github.mvysny.shepherd.api.GitRepo
+import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.UI
 import com.vaadin.flow.component.html.Anchor
@@ -20,7 +20,7 @@ import com.vaadin.flow.component.textfield.TextArea
  *
  * ```
  * deployKeyPanel {
- *     publicKey = client.getDeployKey(project.id)
+ *     publicKey = Services.get().projects.getDeployKey(project.id)
  *     gitRepoUrl = project.gitRepo.url     // links the repo's own deploy-key page
  * }
  * ```

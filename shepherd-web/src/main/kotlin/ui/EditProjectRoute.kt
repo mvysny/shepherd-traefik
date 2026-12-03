@@ -18,13 +18,10 @@ import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v10.textField
 import com.github.mvysny.karibudsl.v10.trimmingConverter
 import com.github.mvysny.karibudsl.v10.verticalLayout
-import com.github.mvysny.karibudsl.v23.multiSelectComboBox
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.DeployKey
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.ServiceType
-import com.github.mvysny.shepherd.api.ShepherdClient
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.backend.DeployKey
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.Projects
 import com.github.mvysny.shepherd.web.GitUrlValidator
 import com.github.mvysny.shepherd.web.ProjectIdValidator
 import com.github.mvysny.shepherd.web.Services
@@ -78,7 +75,8 @@ class EditProjectRoute : KComposite(), HasUrlParameter<String> {
             return
         }
 
-        Bootstrap.getClient().updateProject(project.toProject(Services.get().client))
+        val projects = Services.get().projects
+        projects.update(project.toProject(projects))
         navigateTo<ProjectListRoute>()
     }
 }
@@ -89,11 +87,11 @@ class EditProjectRoute : KComposite(), HasUrlParameter<String> {
 class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject> {
     override val binder: Binder<MutableProject> = beanValidationBinder()
 
-    private val config = Bootstrap.getClient().getConfig()
+    private val config = Services.get().config
     private lateinit var deployKeyPanel: DeployKeyPanel
 
     /**
-     * The deploy key made when *private* was ticked, for [ShepherdClient.createProject]; null while
+     * The deploy key made when *private* was ticked, for [Projects.create]; null while
      * it's unticked. Made once per form, so the key the user already added on the forge survives an
      * untick and a tick again.
      */
@@ -102,7 +100,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
 
     private fun showDeployKey(private: Boolean) {
         if (private && madeKey == null) {
-            madeKey = Services.get().client.generateDeployKey()
+            madeKey = Services.get().projects.generateDeployKey()
             deployKeyPanel.publicKey = madeKey!!.publicKey
         }
         deployKeyPanel.isVisible = private
@@ -110,9 +108,8 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
 
     init {
         val isAdmin = getCurrentUser().isAdmin
-        val features = Services.get().client.features
 
-        textField("The project ID, must be unique. The project will be published and running at '${Services.get().client.getMainDomainDeployURL(ProjectId("project-id"))}'") {
+        textField("The project ID, must be unique. The project will be published and running at '${ProjectId("project-id").mainDomainURL(host)}'") {
             setId("projectid")
             isEnabled = creatingNew // can't change project ID
             bind(binder)
@@ -151,7 +148,6 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         }
         checkBox("Private repo: Shepherd clones it with a deploy key of the project's own, which you add to the repo. WARN: this can not be changed later.") {
             setId("gitRepoPrivate")
-            isVisible = features.supportsPrivateRepos
             isEnabled = creatingNew
             bind(binder).bind(MutableProject::gitRepoPrivate)
             if (creatingNew) {
@@ -218,7 +214,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         h3("Publishing") {
             colspan = 2
         }
-        checkBox("Publish the project on the main domain, at `${Bootstrap.getClient().getMainDomainDeployURL(ProjectId("project-id"))}`.") {
+        checkBox("Publish the project on the main domain, at `${ProjectId("project-id").mainDomainURL(host)}`.") {
             setId("publishOnMainDomain")
             bind(binder).bind(MutableProject::publishOnMainDomain)
         }
@@ -226,7 +222,6 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
             setId("publishAdditionalDomains")
             hint = "Enter your domain and press the PLUS button"
             newValueValidator = StringContainsNoWhitespacesValidator()
-            isVisible = features.supportsCustomDomains
             bind(binder).bind(MutableProject::publishAdditionalDomains)
         }
         checkBox(
@@ -236,26 +231,14 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
                     "useful e.g. when CloudFlare unwraps https for us. Ignored if there are no additional domains."
         ) {
             setId("publishAdditionalDomainsHttps")
-            // make this always visible. This way, the user has a feedback that https is NOT enabled for their domains.
-            // isVisible = features.supportsHttpsOnCustomDomains
             bind(binder).bind(MutableProject::publishAdditionalDomainsHttps)
-        }
-        h3("Additional Services") {
-            colspan = 2
-            isVisible = features.supportedServices.isNotEmpty()
-        }
-        multiSelectComboBox<ServiceType>("Additional services accessible by your project. If you enable PostgreSQL, then use the following values to access the database: JDBC URI: `jdbc:postgresql://postgres-service:5432/postgres`, username: `postgres`, password: `mysecretpassword`.") {
-            setId("additionalServices")
-            setItems(features.supportedServices)
-            isVisible = features.supportedServices.isNotEmpty()
-            bind(binder).bind(MutableProject::additionalServices)
         }
     }
 
     override fun additionalValidation(bean: MutableProject) {
         bean.validate()
         if (creatingNew) {
-            if (Bootstrap.getClient().existsProject(ProjectId(bean.id!!))) {
+            if (Services.get().descriptors.existsProject(ProjectId(bean.id!!))) {
                 throw RuntimeException("${bean.id}: project already exists")
             }
         }

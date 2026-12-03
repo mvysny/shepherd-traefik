@@ -8,8 +8,8 @@ import com.github.mvysny.karibudsl.v10.horizontalLayout
 import com.github.mvysny.karibudsl.v10.onClick
 import com.github.mvysny.karibudsl.v10.verticalLayout
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.security.checkProjectId
 import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.ProjectQuickDetailsTable
@@ -76,19 +76,19 @@ class ProjectOverviewRoute : KComposite(), HasUrlParameter<String> {
     override fun setParameter(event: BeforeEvent, parameter: String) {
         project = checkProjectId(parameter)
         quickDetails.showProject(project)
-        val runMetrics = Bootstrap.getClient().getRunMetrics(project.id)
+        val runMetrics = Services.get().projects.getRunMetrics(project.id)
         quickDetails.addRow("Runtime Usage", runMetrics.toString())
         downloadRuntimeLogs.setHref(Downloads.runLog(project.id))
         deployKey.isVisible = project.gitRepo.private
         if (project.gitRepo.private) {
-            deployKeyPanel.publicKey = Bootstrap.getClient().getDeployKey(project.id)!!
+            deployKeyPanel.publicKey = Services.get().projects.getDeployKey(project.id)!!
             deployKeyPanel.gitRepoUrl = project.gitRepo.url
         }
     }
 
     private fun rotateDeployKey() {
         confirmDialog("Replace the deploy key with a new one? Builds fail to clone until the new key replaces the old one on the forge.") {
-            deployKeyPanel.publicKey = Bootstrap.getClient().rotateDeployKey(project.id)
+            deployKeyPanel.publicKey = Services.get().projects.rotateDeployKey(project.id)
             showInfoNotification("New deploy key made: replace the old one on the forge")
         }
     }

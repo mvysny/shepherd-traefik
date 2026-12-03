@@ -7,7 +7,7 @@ plugins {
 }
 
 dependencies {
-    implementation(project(":shepherd-java-api"))
+    implementation(libs.ztexec)
     implementation(libs.slf4j.simple)
 
     implementation(libs.vaadin.core)
@@ -33,6 +33,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))
     testImplementation(libs.karibu.testing)
+    testImplementation(libs.testcontainers)
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 

@@ -49,9 +49,7 @@ Every fact lives in exactly one of these; the others link to it.
 ## Module map
 
 - `prod-box/` — the box's `/opt/shepherd` file for file, pushed there by `install-box`: Bash scripts and `docker-compose.yaml`; `README.md`, the box's pointer to the guide and this repo; `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-doctor` (the box's read-only health check on root's PATH, run last by `install-box`).
-- `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
-- `shepherd-cli` — the admin's CLI over `ShepherdClient`.
-- `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in; and `JenkinsServlet`, Javalin under `/jenkins/`, which the build step calls.
+- `shepherd-web` — the admin, the one Gradle module: the web UI (Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in); `ApiServlet`, Javalin under `/api/`, which `shepherd-cli` calls; and `backend/`, which imports no Vaadin: the project model, `Projects`, `BuildWorker`, and `RuntimeContainerSystem`, the one seam with Docker.
 - `install-box` — run on the dev box: pushes `prod-box/` to a box and runs it, then builds the admin and ships it there.
 - `gmail-consent` — run once on the dev box: the consent that yields the admin's send-only Gmail token, `~/.config/shepherd/gmail-token.json`.
 - `Dockerfile` — the admin's image, `shepherd-admin`, built on the box from what `install-box` ships.
@@ -65,7 +63,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **`docs/` is public once pushed**, built by GitHub Pages from `main` with no workflow: it describes the target but leaves out what isn't built yet, hard-codes v-herd.app, `@vaadin.com` and `mavi@vaadin.com`, has no screenshots until the admin's facelift, and hides any `{{` from Liquid (`docs/_config.yml`).
 - **`install` is a script whose output is documentation**: its trailing block lists the manual steps; `bash -n` it after every edit.
 - **`install` prompts for nothing, and each step runs only when its result is missing**, so a re-run is safe; it never rewrites `config.json`.
-- **Kotlin on JDK 21**; versions in `gradle/libs.versions.toml` only; `shepherd-java-api` uses `explicitApi()`.
+- **Kotlin on JDK 21**; versions in `gradle/libs.versions.toml` only.
 - **UI tests with Karibu-Testing**, extending `AbstractAppTest`; no browser.
 - **Test boxes live in the testbed VM and nowhere else**, and the agent drives them, one session at a time under `testbed/testbed lease`.
 - **Cite an archived repo's entry by repo, file and question, never by slug**: the tripwire reads every slug here as this repo's own.
@@ -75,10 +73,9 @@ Every fact lives in exactly one of these; the others link to it.
 
 ```bash
 ./gradlew build                     # the admin: build and all tests (JDK 21); CI runs it on push (.github/workflows/gradle.yml)
-./gradlew :shepherd-java-api:test --tests "com.github.mvysny.shepherd.api.ProjectTest"   # one test class
-./gradlew koverHtmlReport koverLog            # test coverage, all modules merged: build/reports/kover/html/index.html
+./gradlew :shepherd-web:test --tests "com.github.mvysny.shepherd.web.backend.ProjectTest"   # one test class
+./gradlew koverHtmlReport koverLog            # test coverage: build/reports/kover/html/index.html
 ./gradlew build -Pvaadin.productionMode       # the web admin in production mode, as install-box builds it
-./gradlew :shepherd-cli:installDist && shepherd-cli/build/install/shepherd-cli/bin/shepherd-cli list   # the CLI
 ./install-box ssh root@v-herd.app            # install or update the box from this working tree, the admin included
 design/verify_design_tripwires.sh             # the doc tripwires, after every doc change; CI runs it too
 testbed/testbed lease && testbed/testbed reset && testbed/testbed install   # install the working tree into the testbed VM, held by this session alone
@@ -86,9 +83,10 @@ testbed/testbed release --shutdown            # give the VM back and stop it aft
 ```
 
 The web admin in dev mode: run `com.github.mvysny.shepherd.web.MainKt` with the program argument `dummy`, which
-wires `FakeShepherdClient` and pre-creates the admin `mavi@vaadin.com` / password `admin`. Some tests start real
-containers, through Testcontainers and the `docker` CLI, and need a working local Docker daemon; `RealJenkinsTest`
-also needs the network, since it builds `prod-box/jenkins/` and its jobs clone from GitHub.
+wires the real backend over a temp folder and `InMemoryRuntimeContainerSystem`, no Docker and no builds
+(`Services.newFake()`, which the UI tests share): one project built once and running, and the admin `mavi@vaadin.com`
+/ password `admin`. Some tests start real containers, through Testcontainers and the `docker` CLI, and need a working
+local Docker daemon.
 
 ## Skills this project follows
 

@@ -4,12 +4,12 @@ import com.github.mvysny.kaributesting.v10.MockVaadin
 import com.github.mvysny.kaributesting.v10.Routes
 import com.github.mvysny.kaributesting.v10._expectOne
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.ProjectOwner
-import com.github.mvysny.shepherd.api.ProjectRuntime
-import com.github.mvysny.shepherd.api.Resources
+import com.github.mvysny.shepherd.web.backend.GitRepo
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ProjectOwner
+import com.github.mvysny.shepherd.web.backend.ProjectRuntime
+import com.github.mvysny.shepherd.web.backend.Resources
 import com.github.mvysny.shepherd.web.security.User
 import com.github.mvysny.shepherd.web.security.UserLoginService
 import com.github.mvysny.shepherd.web.security.UserRegistry
@@ -42,7 +42,7 @@ abstract class AbstractAppTest {
 
         @BeforeAll @JvmStatic fun bootstrap() {
             Services.newFake()
-            Services.get().client.createProject(fakeProject2)
+            Services.get().projects.create(fakeProject2)
             UserRegistry.get().deleteAll()
             Bootstrap().contextInitialized(null)
         }

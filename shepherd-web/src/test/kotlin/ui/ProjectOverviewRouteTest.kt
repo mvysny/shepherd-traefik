@@ -10,11 +10,11 @@ import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributesting.v10.expectNotifications
 import com.github.mvysny.kaributesting.v10.pro._fireConfirm
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
+import com.github.mvysny.shepherd.web.backend.GitRepo
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
 import com.vaadin.flow.component.button.Button
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog
@@ -26,10 +26,10 @@ import org.junit.jupiter.api.assertThrows
 import kotlin.test.expect
 
 class ProjectOverviewRouteTest : AbstractAppTest() {
-    private val adminsProject: Project = Bootstrap.getClient().getAllProjects(null)
+    private val adminsProject: Project = Services.get().projects.list()
         .first { it.project.id.id == "vaadin-boot-example-gradle" }
         .project
-    private val projectSharedWithUser: Project = Bootstrap.getClient().getAllProjects(null)
+    private val projectSharedWithUser: Project = Services.get().projects.list()
         .first { it.project.id.id == "my-fake-project2" }
         .project
 
@@ -88,13 +88,13 @@ class ProjectOverviewRouteTest : AbstractAppTest() {
 
     @Test fun deleteProject() {
         val doomed = adminsProject.copy(id = ProjectId("doomed"))
-        Bootstrap.getClient().createProject(doomed)
+        Services.get().projects.create(doomed)
         navigateTo(ProjectOverviewRoute::class, doomed.id.id)
         _get<Button> { text = "Delete Project" }._click()
         _get<ConfirmDialog>()._fireConfirm()
 
         expectNotifications("Project doomed deleted successfully")
-        expect(false) { Bootstrap.getClient().existsProject(doomed.id) }
+        expect(false) { Services.get().descriptors.existsProject(doomed.id) }
         _expectOne<ProjectListRoute>()
     }
 }

@@ -11,11 +11,11 @@ import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributesting.v10._setValue
 import com.github.mvysny.kaributesting.v10.expectNotifications
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
+import com.github.mvysny.shepherd.web.backend.GitRepo
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.SimpleStringSetField
 import com.vaadin.flow.component.button.Button
@@ -29,7 +29,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.expect
 
 class EditProjectRouteTest : AbstractAppTest() {
-    private val fakeProject: Project = Bootstrap.getClient().getAllProjects(null)[0].project
+    private val fakeProject: Project = Services.get().projects.list()[0].project
 
     @BeforeEach fun navigate() {
         login()
@@ -54,7 +54,7 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<ProjectForm>().binder._expectValid()
         _get<Button> { text = "Save & Apply" } ._click()
         _expectNone<Dialog>()
-        val project = Bootstrap.getClient().getAllProjects(null)[0].project
+        val project = Services.get().projects.list()[0].project
         expect("foobar") { project.gitRepo.branch }
     }
 
@@ -82,7 +82,7 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<Button> { text = "Save" } ._click()
         _expectNone<Dialog>()
 
-        val allProjects = Bootstrap.getClient().getAllProjects(null)
+        val allProjects = Services.get().projects.list()
         expect(true) {
             allProjects.any { it.project.id.id == "my-project" }
         }
@@ -90,7 +90,7 @@ class EditProjectRouteTest : AbstractAppTest() {
         expect("my-project") { myproject.id.id }
         expect("A cool project") { myproject.description }
         expect(GitRepo("https://github.com/mvysny/shepherd-java-client", "main")) { myproject.gitRepo }
-        expect(null) { Bootstrap.getClient().getDeployKey(myproject.id) }
+        expect(null) { Services.get().projects.getDeployKey(myproject.id) }
     }
 
     @Test fun createPrivateProject() {
@@ -115,9 +115,9 @@ class EditProjectRouteTest : AbstractAppTest() {
 
         _get<Button> { text = "Save" } ._click()
         _expectNone<Dialog>()
-        val project = Bootstrap.getClient().getProjectInfo(ProjectId("my-private-project"))
+        val project = Services.get().descriptors.getProjectInfo(ProjectId("my-private-project"))
         expect(GitRepo("git@github.com:mvysny/shepherd-java-client.git", "main", private = true)) { project.gitRepo }
-        expect(shown) { Bootstrap.getClient().getDeployKey(project.id) }
+        expect(shown) { Services.get().projects.getDeployKey(project.id) }
     }
 
     @Test fun anSshUrlTakesAPrivateRepo() {
@@ -129,6 +129,6 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<Button> { text = "Save" } ._click()
         _expectOne<Dialog>()
         expectNotifications("There are errors in the form: 'git@github.com:mvysny/shepherd-java-client.git' is an SSH URL, which takes a private repo: Shepherd clones it with a deploy key of the project's own")
-        expect(false) { Bootstrap.getClient().existsProject(ProjectId("my-unticked-project")) }
+        expect(false) { Services.get().descriptors.existsProject(ProjectId("my-unticked-project")) }
     }
 }

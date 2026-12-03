@@ -1,18 +1,17 @@
 package com.github.mvysny.shepherd.web.ui
 
-import com.github.mvysny.shepherd.api.BuildSpec
-import com.github.mvysny.shepherd.api.Config
-import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.ProjectOwner
-import com.github.mvysny.shepherd.api.ProjectRuntime
-import com.github.mvysny.shepherd.api.Publication
-import com.github.mvysny.shepherd.api.Resources
-import com.github.mvysny.shepherd.api.Service
-import com.github.mvysny.shepherd.api.ServiceType
-import com.github.mvysny.shepherd.api.ShepherdClient
-import com.github.mvysny.shepherd.api.validate
+import com.github.mvysny.shepherd.web.backend.BuildSpec
+import com.github.mvysny.shepherd.web.backend.Config
+import com.github.mvysny.shepherd.web.backend.GitRepo
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ProjectOwner
+import com.github.mvysny.shepherd.web.backend.ProjectRuntime
+import com.github.mvysny.shepherd.web.backend.Publication
+import com.github.mvysny.shepherd.web.backend.Resources
+import com.github.mvysny.shepherd.web.backend.Service
+import com.github.mvysny.shepherd.web.backend.ServiceType
+import com.github.mvysny.shepherd.web.backend.Projects
 import com.github.mvysny.shepherd.web.host
 import com.github.mvysny.shepherd.web.jsr303Validate
 import com.github.mvysny.shepherd.web.security.User
@@ -154,7 +153,7 @@ data class MutableProject(
         }
     }
 
-    fun toProject(client: ShepherdClient): Project {
+    fun toProject(projects: Projects): Project {
         validate()
         val result = Project(
             id = ProjectId(id!!),
@@ -180,7 +179,7 @@ data class MutableProject(
             additionalServices = additionalServices.map { Service(it) } .toSet(),
             additionalAdmins = if (projectAdmins.isEmpty()) null else projectAdmins.toSet(),
         )
-        client.validate(result)
+        projects.validate(result)
         return result
     }
 }

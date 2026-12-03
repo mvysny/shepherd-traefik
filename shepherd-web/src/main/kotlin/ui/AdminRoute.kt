@@ -5,7 +5,7 @@ import com.github.mvysny.karibudsl.v10.button
 import com.github.mvysny.karibudsl.v10.onClick
 import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v10.verticalLayout
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.components.ShepherdStatsTable
 import com.github.mvysny.shepherd.web.ui.components.shepherdStatsTable
 import com.vaadin.flow.component.html.Span
@@ -33,7 +33,7 @@ class AdminRoute : KComposite() {
 
             button("Shut Down") {
                 onClick {
-                    Bootstrap.getClient().builder.initiateShutdown()
+                    Services.get().builder.initiateShutdown()
                     refresh()
                 }
             }
@@ -46,7 +46,7 @@ class AdminRoute : KComposite() {
 
     private fun refresh() {
         stats.refresh()
-        val builder = Bootstrap.getClient().builder
+        val builder = Services.get().builder
         if (builder.isShuttingDown()) {
             val building = builder.getCurrentlyBeingBuilt()
             if (building.isEmpty()) {

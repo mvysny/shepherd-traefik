@@ -1,6 +1,6 @@
 package com.github.mvysny.shepherd.web.security
 
-import com.github.mvysny.shepherd.api.JsonUtils
+import com.github.mvysny.shepherd.web.backend.JsonUtils
 import org.junit.jupiter.api.Test
 import kotlin.test.expect
 

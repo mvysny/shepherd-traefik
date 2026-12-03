@@ -49,7 +49,7 @@ class LoginRoute : VerticalLayout(), ComponentEventListener<AbstractLogin.LoginE
     }
 
     private fun maybeAddGoogleSignInButton() {
-        val config = Services.get().client.getConfig()
+        val config = Services.get().config
         val googleSSOClientId = config.googleSSOClientId
         if (googleSSOClientId != null) {
             val googleSSOButton = GoogleSignInButton(googleSSOClientId)

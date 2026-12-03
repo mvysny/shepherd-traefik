@@ -1,6 +1,6 @@
 package com.github.mvysny.shepherd.web.security
 
-import com.github.mvysny.shepherd.api.JsonUtils
+import com.github.mvysny.shepherd.web.backend.JsonUtils
 import com.github.mvysny.shepherd.web.Services
 import org.slf4j.LoggerFactory
 import java.nio.file.Files
@@ -16,7 +16,7 @@ import kotlin.io.path.writeText
 
 /**
  * Manages list of users. The list of users is persisted as a JSON file, `/var/opt/shepherd/admin/users.json` on the box
- * ([com.github.mvysny.shepherd.api.StateFolder.users]).
+ * ([com.github.mvysny.shepherd.web.backend.StateFolder.users]).
  *
  * An empty registry is never left empty: [seedAdmin] makes its first user, an `ADMIN`, which is saved at
  * once. On the box that is [randomPasswordAdmin]:

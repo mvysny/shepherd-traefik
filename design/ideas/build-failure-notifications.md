@@ -7,7 +7,7 @@ are the ones v2's code already has, and the admin sends the mail, not Jenkins. A
 2026-12-03 proved the Gmail route works for `v-herd`.
 
 **Built, 2026-12-03**: `gmail-consent`; the token's road to the box (`install-box`, `install`,
-`uninstall`, `LocalFS.gmailTokenFile`); `GmailSender` and `Mail` in `shepherd-java-api`;
+`uninstall`, `LocalFS.gmailTokenFile`); `GmailSender` and `Mail` in the admin's `backend` package;
 `shepherd-cli test-mail`; the job's `Mailer` publisher and the `mailer` plugin gone. Nothing sends a
 build's mail yet, and the doctor doesn't check the token.
 

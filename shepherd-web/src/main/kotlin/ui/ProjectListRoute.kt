@@ -15,11 +15,10 @@ import com.github.mvysny.karibudsl.v10.text
 import com.github.mvysny.karibudsl.v10.verticalLayout
 import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.kaributools.tooltip
-import com.github.mvysny.shepherd.api.BuildResult
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.ProjectView
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.backend.BuildResult
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ProjectView
 import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.host
 import com.github.mvysny.shepherd.web.security.getCurrentUser
@@ -93,7 +92,7 @@ class ProjectListRoute : KComposite(), BeforeEnterObserver {
                     setHeader("Deployed At")
                 }
                 iconButtonColumn(VaadinIcon.REFRESH, "Restart main project docker container") {
-                    Bootstrap.getClient().restartContainers(it.project.id)
+                    Services.get().projects.restart(it.project.id)
                     showInfoNotification("Project ${it.project.id.id} restarted successfully")
                 }
                 iconButtonColumn(VaadinIcon.TRASH, "Delete project") {
@@ -111,14 +110,15 @@ class ProjectListRoute : KComposite(), BeforeEnterObserver {
         stats.refresh()
         val user = getCurrentUser()
         val ownerEmail = if (user.isAdmin) null else user.email
-        projectGrid.setItems(Bootstrap.getClient().getAllProjects(ownerEmail))
+        projectGrid.setItems(Services.get().projects.list(ownerEmail))
     }
 
     private fun createNewProject() {
         val project = MutableProject.newEmpty(getCurrentUser())
         val form = ProjectForm(true)
         FormDialog(form, project) {
-            Bootstrap.getClient().createProject(project.toProject(Services.get().client), form.deployKey)
+            val projects = Services.get().projects
+            projects.create(project.toProject(projects), form.deployKey)
             UI.getCurrent().page.reload()
         } .open()
     }
@@ -159,13 +159,13 @@ fun (@VaadinDsl HasComponents).publishedURLsAsVerticalLayout(project: Project) :
     return verticalLayout {
         isPadding = false
         isSpacing = false
-        project.getPublishedURLs(Bootstrap.getClient()).map { it -> Anchor(it, it) } .forEach { add(it) }
+        project.getPublishedURLs(host).map { it -> Anchor(it, it) } .forEach { add(it) }
     }
 }
 
 fun deleteProject(id: ProjectId) {
     confirmDialog("Delete project ${id.id}? This action can not be reverted! Please wait patiently - this action can take up to 1 minute.") {
-        Bootstrap.getClient().deleteProject(id)
+        Services.get().projects.delete(id)
         showInfoNotification("Project ${id.id} deleted successfully")
         navigateTo<ProjectListRoute>()
     }

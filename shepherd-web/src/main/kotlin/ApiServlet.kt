@@ -1,12 +1,12 @@
 package com.github.mvysny.shepherd.web
 
-import com.github.mvysny.shepherd.api.Build
-import com.github.mvysny.shepherd.api.BuildResult
-import com.github.mvysny.shepherd.api.Mail
-import com.github.mvysny.shepherd.api.NoSuchProjectException
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.ShepherdClient
+import com.github.mvysny.shepherd.web.backend.Build
+import com.github.mvysny.shepherd.web.backend.BuildResult
+import com.github.mvysny.shepherd.web.backend.Mail
+import com.github.mvysny.shepherd.web.backend.NoSuchProjectException
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.Stats
 import io.javalin.Javalin
 import io.javalin.http.ContentType
 import io.javalin.http.Context
@@ -25,7 +25,7 @@ import kotlin.io.path.readText
 
 /**
  * The admin's control API, which `prod-box/shepherd-cli` and `shepherd-doctor` call on the box,
- * each request with the token of [Services.apiTokenFile]:
+ * each request with the token of [com.github.mvysny.shepherd.web.backend.LocalFS.apiTokenFile]:
  *
  * ```
  * $ curl -H "Authorization: Bearer $token" http://<int_shepherd on admin.int>:8080/api/projects/my-app
@@ -47,7 +47,7 @@ import kotlin.io.path.readText
  * | `GET /api/projects/<id>/builds/<n>/log`| build n's log, plain text                             |
  * | `GET /api/projects/<id>/deploy-key`    | a private project's [ApiDeployKey]                    |
  * | `POST /api/projects/<id>/deploy-key`   | replaces the key with a new one, then as `GET`        |
- * | `GET /api/stats`                       | the box's [com.github.mvysny.shepherd.api.Stats]      |
+ * | `GET /api/stats`                       | the box's [Stats]                                     |
  * | `POST /api/shutdown`                   | lets no further build start, until a restart: 204     |
  * | `POST /api/test-mail[?to=<address>]`   | mails the admin, or `to`, through the box's mail      |
  *
@@ -62,81 +62,82 @@ import kotlin.io.path.readText
  */
 @WebServlet(name = "ApiServlet", urlPatterns = ["/api/*"])
 class ApiServlet : HttpServlet() {
-    private val client: ShepherdClient get() = Services.get().client
+    private val services: Services get() = Services.get()
 
     private val javalin = Javalin.create { config ->
         config.startup.startupWatcherEnabled = false  // a servlet in Vaadin Boot's Jetty: never started on its own
         config.routes.before(::requireToken)
         config.routes.get("/api/projects") { ctx ->
-            ctx.respondJson(client.getAllProjects().map { ApiProject(it.project, it.project.resolveWebpage(), it.getPublishedURLs(client), it.lastBuild?.let(::ApiBuild)) })
+            val hostDNS = services.config.hostDNS
+            ctx.respondJson(services.projects.list().map { ApiProject(it.project, it.project.resolveWebpage(), it.project.getPublishedURLs(hostDNS), it.lastBuild?.let(::ApiBuild)) })
         }
         config.routes.post("/api/projects") { ctx ->
             val project = Project.fromJson(ctx.body())
             log.info("Creating ${project.id.id}")
-            client.createProject(project)
+            services.projects.create(project)
             ctx.status(HttpStatus.CREATED)
         }
         config.routes.get("/api/projects/{id}") { ctx ->
-            ctx.contentType(ContentType.APPLICATION_JSON).result(client.getProjectInfo(ctx.projectId).toJson())
+            ctx.contentType(ContentType.APPLICATION_JSON).result(services.descriptors.getProjectInfo(ctx.projectId).toJson())
         }
         config.routes.put("/api/projects/{id}") { ctx ->
             val project = Project.fromJson(ctx.body())
             require(project.id == ctx.projectId) { "The descriptor is ${project.id.id}'s, not ${ctx.projectId.id}'s" }
             log.info("Updating ${project.id.id}")
-            client.updateProject(project)
+            services.projects.update(project)
             ctx.status(HttpStatus.NO_CONTENT)
         }
         config.routes.delete("/api/projects/{id}") { ctx ->
             log.info("Deleting ${ctx.projectId.id}")
-            client.deleteProject(ctx.projectId)
+            services.projects.delete(ctx.projectId)
             ctx.status(HttpStatus.NO_CONTENT)
         }
         config.routes.get("/api/projects/{id}/logs") { ctx ->
-            ctx.result(client.getRunLogs(ctx.projectId))
+            ctx.result(services.projects.getRunLogs(ctx.projectId))
         }
         config.routes.get("/api/projects/{id}/metrics") { ctx ->
-            ctx.respondJson(client.getRunMetrics(ctx.projectId))
+            ctx.respondJson(services.projects.getRunMetrics(ctx.projectId))
         }
         config.routes.post("/api/projects/{id}/restart") { ctx ->
             log.info("Restarting ${ctx.projectId.id}")
-            client.restartContainers(ctx.projectId)
+            services.projects.restart(ctx.projectId)
             ctx.status(HttpStatus.NO_CONTENT)
         }
         config.routes.post("/api/projects/{id}/build") { ctx ->
-            client.builder.build(ctx.projectId)
+            services.builder.build(ctx.projectId)
             ctx.status(HttpStatus.ACCEPTED)
         }
         config.routes.get("/api/projects/{id}/builds") { ctx ->
-            ctx.respondJson(client.builder.getLastBuilds(ctx.projectId).map(::ApiBuild))
+            ctx.respondJson(services.builds.getLastBuilds(ctx.projectId).map(::ApiBuild))
         }
         config.routes.get("/api/projects/{id}/builds/{number}/log") { ctx ->
             val number = requireNotNull(ctx.pathParam("number").toIntOrNull()) { "Not a build number: ${ctx.pathParam("number")}" }
             try {
-                ctx.result(client.builder.getBuildLog(ctx.projectId, number))
+                ctx.result(services.builds.getBuildLog(ctx.projectId, number))
             } catch (_: NoSuchFileException) {
                 ctx.status(HttpStatus.NOT_FOUND).result("${ctx.projectId.id} keeps no build #$number\n")
             }
         }
         config.routes.get("/api/projects/{id}/deploy-key") { ctx ->
-            ctx.respondJson(deployKey(ctx.projectId, client.getDeployKey(ctx.projectId)))
+            ctx.respondJson(deployKey(ctx.projectId, services.projects.getDeployKey(ctx.projectId)))
         }
         config.routes.post("/api/projects/{id}/deploy-key") { ctx ->
-            client.getProjectInfo(ctx.projectId)  // 404 before the 400 of a public project
+            services.descriptors.getProjectInfo(ctx.projectId)  // 404 before the 400 of a public project
             log.info("Replacing ${ctx.projectId.id}'s deploy key")
-            ctx.respondJson(deployKey(ctx.projectId, client.rotateDeployKey(ctx.projectId)))
+            ctx.respondJson(deployKey(ctx.projectId, services.projects.rotateDeployKey(ctx.projectId)))
         }
         config.routes.get("/api/stats") { ctx ->
-            ctx.respondJson(client.getStats())
+            ctx.respondJson(services.projects.getStats())
         }
         config.routes.post("/api/shutdown") { ctx ->
             log.info("Shutting the builds down")
-            client.builder.initiateShutdown()
+            services.builder.initiateShutdown()
             ctx.status(HttpStatus.NO_CONTENT)
         }
         config.routes.post("/api/test-mail") { ctx ->
-            val config = client.getConfig()
+            val config = services.config
             val to = ctx.queryParam("to") ?: config.adminEmail
-            val mail = checkNotNull(Services.get().mail) {
+            val mail = checkNotNull(services.mail) {
                 "Mail is off: the box has no Gmail token. gmail-consent makes it on the dev box, and install-box ships it"
             }
             mail.send(Mail(setOf(to), "[${config.hostDNS}] Shepherd: test mail",
@@ -168,7 +169,7 @@ class ApiServlet : HttpServlet() {
      * file refuses everyone.
      */
     private fun requireToken(ctx: Context) {
-        val file = Services.get().apiTokenFile
+        val file = services.fs.apiTokenFile
         val expected = try {
             file.readText().trim()
         } catch (e: NoSuchFileException) {
@@ -184,7 +185,7 @@ class ApiServlet : HttpServlet() {
     /** @throws IllegalArgumentException if [id] is public: [publicKey] is null. */
     private fun deployKey(id: ProjectId, publicKey: String?): ApiDeployKey {
         requireNotNull(publicKey) { "${id.id} is public: it has no deploy key" }
-        return ApiDeployKey(publicKey, client.getProjectInfo(id).gitRepo.deployKeysPage)
+        return ApiDeployKey(publicKey, services.descriptors.getProjectInfo(id).gitRepo.deployKeysPage)
     }
 
     private companion object {

@@ -1,7 +1,7 @@
 package com.github.mvysny.shepherd.web
 
-import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.ProjectId
+import com.github.mvysny.shepherd.web.backend.GitRepo
+import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.vaadin.flow.data.binder.ValidationResult
 import com.vaadin.flow.data.binder.ValueContext
 import jakarta.validation.ConstraintViolationException

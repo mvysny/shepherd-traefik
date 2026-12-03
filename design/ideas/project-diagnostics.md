@@ -8,7 +8,7 @@ the operator reaches, over SSH (`D_single_operator`). The owner, who is the one 
 record or raise a memory limit, never hears of it.
 
 **The idea.** A diagnostics view per project, in the web admin and in `shepherd-cli`, both over
-`ShepherdClient`, showing its owner (and the admin) only what concerns that project.
+the admin's backend, showing its owner (and the admin) only what concerns that project.
 
 **Not the doctor.** `shepherd-doctor` (`D_doctor`) is box-wide, for the operator, run by
 `install-box` and later the upgrade script. This one is per project and for its owner. They may share probes,
@@ -46,7 +46,7 @@ and the doctor might run every project's (`Q_doctor_overlap`).
 ## Open questions
 
 - `Q_diag_where`: a panel on the project's page, its own route, `shepherd-cli diagnose -p <id>`;
-  the CLI comes nearly free once `ShepherdClient` has the call.
+  the CLI comes nearly free once the control API has the call.
 - `Q_traefik_log_format`: `json` and parse, or `common` and a regex. JSON survives Traefik's
   wording changing between versions; a regex keeps the log readable over SSH.
 - `Q_traefik_log_volume`: `int_traefik`'s log is never rotated. The installer's `daemon.json` sets

@@ -1,9 +1,9 @@
 package com.github.mvysny.shepherd.web.security
 
-import com.github.mvysny.shepherd.api.NoSuchProjectException
-import com.github.mvysny.shepherd.api.Project
-import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.backend.NoSuchProjectException
+import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.Services
 import com.vaadin.flow.router.NotFoundException
 
 /**
@@ -17,7 +17,7 @@ fun checkProjectId(id: String): Project {
     val pid = ProjectId(id)
     val currentUser = UserLoginService.get().currentUser ?: throw NotFoundException()
     val project = try {
-        Bootstrap.getClient().getProjectInfo(pid)
+        Services.get().descriptors.getProjectInfo(pid)
     } catch (_: NoSuchProjectException) {
         throw NotFoundException()
     }

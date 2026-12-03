@@ -6,7 +6,7 @@ import com.github.mvysny.kaributesting.v10._expectOne
 import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.components.ShepherdStatsTable
 import com.vaadin.flow.component.button.Button
 import com.vaadin.flow.component.html.Span
@@ -43,7 +43,7 @@ class AdminRouteTest : AbstractAppTest() {
         expect(true, stats()) { stats().contains("Builder: StatsOK; ") }
         _get<Button> { text = "Shut Down" }._click()
         _expectOne<Span> { text = "Shepherd is shut down, you can now update the host machine. Restarting the admin resumes the builds" }
-        expect(true) { Bootstrap.getClient().builder.isShuttingDown() }
+        expect(true) { Services.get().builder.isShuttingDown() }
         expect(true, stats()) { stats().contains("Builder: StatsSHUT DOWN; ") }
     }
 }

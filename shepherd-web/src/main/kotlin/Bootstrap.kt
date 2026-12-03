@@ -1,8 +1,7 @@
 package com.github.mvysny.shepherd.web
 
 import com.github.mvysny.kaributools.BrowserTimeZone
-import com.github.mvysny.shepherd.api.LocalFS
-import com.github.mvysny.shepherd.api.ShepherdClient
+import com.github.mvysny.shepherd.web.backend.LocalFS
 import com.github.mvysny.shepherd.web.security.UserLoginService
 import com.github.mvysny.shepherd.web.ui.LoginRoute
 import com.github.mvysny.vaadinsimplesecurity.SimpleNavigationAccessControl
@@ -32,14 +31,11 @@ val shepherdVersion: String = Bootstrap::class.java.`package`.implementationVers
 
 @WebListener
 class Bootstrap : ServletContextListener {
-    companion object {
-        fun getClient(): ShepherdClient = Services.get().client
-    }
     override fun contextInitialized(sce: ServletContextEvent?) {
         if (!Services.initialized) {
             Services.newReal(LocalFS())
         }
-        host = getClient().getConfig().hostDNS
+        host = Services.get().config.hostDNS
     }
 
     override fun contextDestroyed(sce: ServletContextEvent?) {

@@ -3,10 +3,10 @@ package com.github.mvysny.shepherd.web.ui
 import com.github.mvysny.kaributesting.v10._expectValid
 import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributesting.v10._setValue
-import com.github.mvysny.shepherd.api.GitRepo
-import com.github.mvysny.shepherd.api.Project
+import com.github.mvysny.shepherd.web.backend.GitRepo
+import com.github.mvysny.shepherd.web.backend.Project
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.github.mvysny.shepherd.web.Bootstrap
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.security.getCurrentUser
 import com.github.mvysny.shepherd.web.ui.components.SimpleStringSetField
 import com.vaadin.flow.component.UI
@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test
 import kotlin.test.expect
 
 class ProjectFormTest : AbstractAppTest() {
-    private val fakeProject: Project = Bootstrap.getClient().getAllProjects(null)[0].project
+    private val fakeProject: Project = Services.get().projects.list()[0].project
 
     @Test fun smoke() {
         login()
@@ -44,7 +44,7 @@ class ProjectFormTest : AbstractAppTest() {
         form.binder._expectValid()
         expect(true) { form.writeIfValid(project) }
 
-        val myproject = project.toProject(Bootstrap.getClient())
+        val myproject = project.toProject(Services.get().projects)
         expect("my-project-2") { myproject.id.id }
         expect("A cool project") { myproject.description }
         expect(GitRepo("git@github.com:mvysny/shepherd-java-client.git", "main", private = true)) { myproject.gitRepo }

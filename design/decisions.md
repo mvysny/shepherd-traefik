@@ -363,7 +363,7 @@ account.
   admin, and a Jenkins admin reads any credential, through the script console or a job that uses
   it, so a hole in the admin reaches every key already. Uninstall removes it with the rest of the
   admin's state (`D_admin_state`); after a reinstall each private project's owner adds a new key.
-- **`ShepherdClient` makes the pair, with `ssh-keygen` from Ubuntu's `openssh-client` in
+- **`Projects` makes the pair, with `ssh-keygen` from Ubuntu's `openssh-client` in
   `shepherd-admin`**, so the web admin and the CLI share one keygen; rather than hand-encoding
   OpenSSH's private-key format, or a library for it.
 - **The web form makes the key when *private* is ticked, not at *Save***, and hands it to
@@ -709,16 +709,25 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
 `UserRegistry` with `USER` and `ADMIN`, and `Project.canEdit()` over the owner and
 `additionalAdmins`.
 
-- **Three Gradle modules at this repo's root**: `shepherd-java-api`, the library whose
-  `ShepherdClient` drives Jenkins and Docker; `shepherd-web`, the Vaadin web admin, which also
-  answers the build step's calls (`D_deploy_endpoint`); and `shepherd-cli`, the same library from
-  a shell, through which the operator, a script or the agent drives a box over SSH, the testbed's
-  or v-herd.app's. The CLI gains a verb when a script or the testbed needs one; it does not mirror
-  the web admin. They were copied from shepherd-java-client at its `b92c65a`
-  on 2026-12-01, without its history, and lost the Kubernetes backend in the same pass.
+- **One Gradle module, `shepherd-web`** (the owner, 2026-12-03): the Vaadin web admin, its
+  control API, and the backend in its `backend` package, which imports no Vaadin. It was three
+  modules, the library `shepherd-java-api` under a web admin and a Kotlin CLI; once the CLI was
+  rewritten as Bash over the control API, the library had one consumer, and the split bought only
+  the compiler's word that the backend stays free of Vaadin, while it cost `explicitApi()`'s
+  modifiers on every declaration and `internal` out of the web tests' reach. `shepherd-cli`, through
+  which the operator, a script or the agent drives a box over SSH, the testbed's or v-herd.app's,
+  gains a verb when a script or the testbed needs one; it does not mirror the web admin. The code
+  was copied from shepherd-java-client at its `b92c65a` on 2026-12-01, without its history, and
+  lost the Kubernetes backend in the same pass.
+- **No interface over the backend, one seam under it** (the owner, 2026-12-03): the UI and the
+  API call `Projects` and the parts directly, and the one interface is `RuntimeContainerSystem`,
+  at Docker, which dev mode and the tests fill with an in-memory twin under the real `Projects`.
+  Not a `ShepherdClient` interface with a fake beside its one implementation, as the library
+  had from its several backends: the fake re-implemented the checks and drifted from them (its
+  delete kept the builds, its every project was always building), so the UI tests tested the fake.
 - **The descriptor is the source of truth**: `/var/opt/shepherd/admin/projects/<id>.json`, written
   by the admin, with Docker and Jenkins converged onto it (`D_admin_state`).
-- **`shepherd-java-api` is no longer published to Maven Central**; the published versions stay.
+- **The library is no longer published to Maven Central**, as `shepherd-java-api`; the published versions stay.
   The old repo is frozen as v1's admin until v-herd.eu retires.
 - **It assumes its one deployment** (the owner, 2026-12-01): deployed on v-herd.app,
   `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com` addresses. These are values the
@@ -961,7 +970,7 @@ enforces each: `docker run -m` on the app's container, and `docker update` on `i
 holds the build and Jenkins with it (`D_rootless_build`). A limit is a ceiling, not a reservation, so the box's memory is shared
 on promise, and nothing in Docker sums the promises or refuses the one that doesn't fit.
 
-- **`ShepherdClient.validate()` refuses any create or update that would take the box over
+- **`Projects.validate()` refuses any create or update that would take the box over
   `memoryQuotaMb`**: every project's runtime memory plus the build cap once, since Jenkins runs one
   build at a time, `numExecutors: 1` in `prod-box/jenkins/casc.yaml`. It also holds each project
   under `maxProjectRuntimeResources`.
