@@ -10,8 +10,8 @@ record or raise a memory limit, never hears of it.
 **The idea.** A diagnostics view per project, in the web admin and in `shepherd-cli`, both over
 `ShepherdClient`, showing its owner (and the admin) only what concerns that project.
 
-**Not the doctor.** `safe-box-upgrade.md`'s doctor is box-wide, for the operator, run by the
-upgrade script and `install`. This one is per project and for its owner. They may share probes,
+**Not the doctor.** `shepherd-doctor` (`D_doctor`) is box-wide, for the operator, run by
+`install-box` and later the upgrade script. This one is per project and for its owner. They may share probes,
 and the doctor might run every project's (`Q_doctor_overlap`).
 
 ## What it could show

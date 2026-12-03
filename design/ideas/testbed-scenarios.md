@@ -10,9 +10,8 @@ note is deleted when the list is empty.
   a job's `config.xml`; the web admin's delete leaving no `workspace/<id>`; the stats above the
   list counting one project fewer after it; a rebuild leaving one `shepherd/<id>` image, its
   running one, and a delete none, with `docker system df` showing the space back.
-- **Postgres** (`postgres-support.md`), **build-failure mail** (`build-failure-notifications.md`), **the upgrade script and the doctor**
-  (`safe-box-upgrade.md`), the doctor also after a reboot (`testing.md` → *reboot*): each note ends
-  with its own check.
+- **Postgres** (`postgres-support.md`), **build-failure mail** (`build-failure-notifications.md`), **the upgrade script**
+  (`safe-box-upgrade.md`): each note ends with its own check.
 
 ## Open, for the owner
 

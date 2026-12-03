@@ -30,6 +30,7 @@ prerequisites and warnings live there, not here.
 | `./install-box ssh root@BOX` | on your own machine: to install a fresh box, push a change to `prod-box/`, or redeploy the admin ([Install](install.md)); safe to run again |
 | `./install` | run by `install-box`; alone, it converges the box without touching the admin, and only does what is missing |
 | `./shepherd-clearcache` | not normally by hand: `install` wires it as a weekly cron. Run it if the disk fills, or to drop a removed custom domain's certificate now ([Certificates](certificates.md)) |
+| `shepherd-doctor` | any time, on the box or as `ssh root@BOX shepherd-doctor`: checks Traefik, Jenkins, the admin, the wildcard certificate and every app, and changes nothing. `install-box` runs it last. A `FAIL` line names what is wrong |
 | `./uninstall` | to tear the box down. **It kills *all* Docker containers, not just Shepherd's** |
 
 `jenkins/shepherd-build` is **internal**: Jenkins' image carries it, every job runs it as

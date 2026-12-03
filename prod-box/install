@@ -66,7 +66,8 @@
 #   admin-password, the password of Jenkins' one account, and deploy-token, which Jenkins' build step
 #   shows the admin's /jenkins/ endpoints (D_deploy_endpoint): both random, both read by Jenkins and
 #   the admin;
-# - the links /etc/cron.weekly/shepherd-clearcache and /usr/local/bin/shepherd-cli.
+# - the links /etc/cron.weekly/shepherd-clearcache, /usr/local/bin/shepherd-cli and
+#   /usr/local/bin/shepherd-doctor.
 set -euo pipefail
 
 readonly OPT_DIR=/opt/shepherd
@@ -149,6 +150,7 @@ link_once() {  # TARGET LINK
 }
 link_once "$OPT_DIR/shepherd-clearcache" /etc/cron.weekly/shepherd-clearcache
 link_once "$OPT_DIR/shepherd-cli" /usr/local/bin/shepherd-cli
+link_once "$OPT_DIR/shepherd-doctor" /usr/local/bin/shepherd-doctor
 
 # --- AppArmor: the profile int_jenkins runs under, so that rootless podman builds inside it. Copied
 # rather than linked, as AppArmor loads /etc/apparmor.d at boot before Docker restarts int_jenkins;
@@ -304,4 +306,4 @@ request gets its fallback certificate. Save the token on the dev box as ~/.confi
 EOT
 fi
 echo
-echo "Then try: shepherd-cli stats"
+echo "Then try: shepherd-doctor, which checks the box, and shepherd-cli stats"

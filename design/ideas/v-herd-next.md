@@ -36,7 +36,7 @@ once its projects have moved; nothing migrates from its install.
   v-herd.app alone (`D_admin_login`); then TLS, the testbed's certificate or v-herd.app's
   Cloudflare token, which `install-box` carries from the dev box, and `.env` with the ACME email,
   `adminEmail` (`D_wildcard_cert`); last, `docker compose up -d` of Traefik and Jenkins, the admin
-  being `install-box`'s (`testing.md` → *install-up*). Still to come: the doctor.
+  being `install-box`'s (`testing.md` → *install-up*), which then runs the doctor (*doctor*).
 
 ## The first cut
 

@@ -789,3 +789,28 @@ network with both entrypoints and the `https` entrypoint's TLS, and a stand-in f
 - **It does not prove**: the web admin's form and the project page on the box (Karibu's tests cover
   them), gitlab.vaadin.com past the sign-in (`RealJenkinsTest` gets that far with a key it holds
   on no repo), a Jenkins whose `jenkins_home` was wiped, and the cutover's six repos.
+
+### doctor — `shepherd-doctor` on a healthy box, on one broken at a time, and after a reboot
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at `2af74bc-dirty`: `testbed/testbed install`,
+whose `install-box` ran the doctor last. Then three projects through `shepherd-cli create -f -`:
+`hello`, `testbed/hello-maven` from `git daemon` on the main domain; `hello-plain`, the same repo on
+the custom domain `hello.plain.test` over http alone; and `never`, whose repo is not there.
+
+- **A fresh box passed as `install-box`'s last step**: the three `int_*` running, Jenkins and the
+  admin answering, the testbed's wildcard with 3649 of its 3650 days left, "no project
+  registered". With the apps built: both answering 200, `hello` at `https://hello.shepherd2.test/`
+  and `hello-plain` at `http://hello.plain.test/`, `never` listed as never built and no problem.
+- **Each breakage failed it, named, with exit 1, and each restore passed it again**: an app
+  stopped (`exited`, with its exit code 143) and another paused, in one run; `int_shepherd`
+  stopped; the testbed's `dynamic/testbed.yaml` moved away, after which Traefik served its default
+  certificate for `admin.shepherd2.test`; a descriptor naming a domain no router has, answered by
+  Traefik's own 404; `shepherd_hello` disconnected from its network, which Traefik answered not
+  with a 504 but by holding the request past the doctor's 15 s.
+- **A quiet-down failed it, and a reboot cleared the quiet-down**: after `shepherd-cli shutdown`
+  the doctor named Jenkins quieting down; after `systemctl reboot` it passed 13 s after the boot,
+  Jenkins out of quiet-down and both apps answering, and again 54 s later (`R_jenkins_image`).
+- **It does not prove**: v-herd.app's real wildcard, its Traefik default certificate before the
+  DNS-01 order and its days left near a renewal; an app answering 502, which this run found no
+  way to cause; a slow Vaadin app after a reboot; a Go app's own `404 page not found`, which the
+  doctor would read as a missing route.

@@ -810,6 +810,42 @@ move, and nobody else upgrades them. **A fix v1 also needs is made twice** until
 in the frozen repo and here. **Another deployment edits the installer**, since the values are
 written there and never asked for.
 
+## D_doctor — Why is the box's health check a script on the host that fails `install-box`, rather than a verb of the admin's CLI?
+
+**`shepherd-doctor` checks what nothing else watches** (the owner, 2026-12-01; built 2026-12-03).
+Every part of the box restarts itself: Docker's restart policy, the compose file's
+`restart: always`, Traefik's renewal ticker. So a part that stays down goes unnoticed until a user
+reports it: a Jenkins left quieting down after an upgrade, an app whose container is gone, a
+wildcard whose renewals fail. It checks the three `int_*` containers, the admin and Jenkins
+answering, Jenkins out of quiet-down, the certificate Traefik serves for `admin.<hostDNS>`, and
+every built project's container and its app through Traefik; its header has each check and its
+threshold. It only reads, so it is safe at any hour, and it exits 1 naming what is wrong.
+
+**On the host, in Bash, because the admin is one of the things it checks**: `shepherd-cli` runs
+inside `int_shepherd` and stops with it. The doctor reads what the admin reads anyway, the
+descriptors with `jq`, Docker with `docker inspect`, Jenkins' JSON API with the password `install`
+wrote, and probes each app the way users reach it: through Traefik on the box's own :443, by name.
+
+**`install-box` runs it last and fails when it finds a problem**, though the box is installed by
+then: after an install, a problem is for the operator to see, not to scroll past. Not `install`,
+which on a fresh box ends before the admin exists. **A project that never built is no problem**:
+it has no image `shepherd/<id>`, and nothing runs to check; one whose later build failed keeps its
+app running on the previous image, which the doctor sees answer.
+
+Why not also check each project's network `<id>.shepherd`, as first planned: a running container
+holds its network, since Docker removes no network a container is attached to, and a stopped one
+is reported anyway. Why not read Traefik's routers from its API: the API is off (the compose
+file's Traefik flags), so a missing route shows as Traefik's own 404, the body `404 page not
+found`, which a Go app answering the same text would hide. Why not wait for the apps: each gets
+15 s, and Jenkins, the slowest to start, a minute and a half. On the testbed every app answered
+within 34 s of the reboot command (`testing.md` → *reboot*), and the doctor passed 13 s after the
+boot (*doctor*); an app slower to boot than that reads as a problem until a second run.
+
+The cost. **An app's own failure fails `install-box`**: a demo its owner broke reads as a problem
+of the box until it is fixed or deleted. **A first install on v-herd.app fails the doctor for a
+minute or two**: the wildcard's order over DNS-01 takes that long, and until then Traefik serves
+its default certificate.
+
 ## D_single_operator — Why is there exactly one SSH keyholder, with every other user in the admin?
 
 Shepherd has always had users, each seeing, creating, editing and deleting only their own projects,

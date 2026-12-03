@@ -29,6 +29,8 @@
 # 5. `docker compose build --pull shepherd` and `docker compose up -d shepherd`: int_shepherd is
 #    recreated only if its image or its compose service changed.
 # 6. A wait, two minutes at most, until the admin answers on admin.int.
+# 7. shepherd-doctor checks the box. A problem it finds fails install-box, though the box is installed:
+#    an app down or a wildcard not issued yet is for the operator to see, not to scroll past.
 #
 # ENVIRONMENT
 # -----------
@@ -129,7 +131,8 @@ until curl -fs -o /dev/null "http://$ip:8080/"; do
   fi
   sleep 1
 done
-echo "==> the admin answers"'
+echo "==> the admin answers; the doctor:"
+"$dir/shepherd-doctor" || { echo "install-box: installed, but the doctor found the problems above" >&2; exit 1; }'
 
 # The push, one tar: prod-box/ as it is in the working tree, the admin's build context laid out as
 # the root Dockerfile expects it, under admin-image/, and on v-herd.app the token. It lands in a 0700

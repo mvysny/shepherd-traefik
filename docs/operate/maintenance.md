@@ -14,6 +14,8 @@ though, so shut Jenkins down gracefully first:
 1. Sign in to the admin, go to *Admin* and click *Shutdown*. Refresh the page until "Shutting down"
    changes to "Shepherd is shut down".
 2. Run `sudo reboot`.
+3. Once the box is back and its apps have had half a minute to start, run `shepherd-doctor`: it
+   names anything that did not come back.
 
 ## Jenkins
 

@@ -1,4 +1,4 @@
-# One script that upgrades the box, and a doctor that checks it
+# One script that upgrades the box
 
 Ported 2026-12-01 from shepherd2-dokku's `design/ideas/safe-box-upgrade.md`; its shape was agreed
 with the owner the same day. Not built: today it is a procedure in `README.md` → *Maintenance*:
@@ -26,7 +26,7 @@ more to upgrade than apt reaches.
      fix under an app waits for its build like a JDK fix does.
   4. A reboot if `/var/run/reboot-required` exists (`Q_reboot`); without one, the quiet-down is
      cancelled.
-  5. The doctor.
+  5. `shepherd-doctor` (`D_doctor`), once the apps have had time to start after a reboot.
 - **Docker handles every restart, and the script does nothing special about it** (the owner): no
   `live-restore`, no stopping the apps first and starting them after. An upgraded daemon stops every
   container gracefully and starts the `restart: always` ones again, and so does a reboot. Live
@@ -38,14 +38,10 @@ more to upgrade than apt reaches.
   image and the build reads failed until the next commit or a *Build* click. The same holds for
   `needrestart` restarting the daemon. The script's quiet-down spares a build, it doesn't protect
   an app.
-- **The doctor, `shepherd-doctor`** (the name is not settled): read-only and safe at any hour; the
-  last step of `install` and of the upgrade; exits non-zero naming what is wrong. It checks:
-  `int_traefik`, `int_jenkins` and `int_shepherd` running; every descriptor with its network and a
-  running `shepherd_<id>`, unless it has never built; every running app answering through Traefik
-  on its vhost, neither 502 nor a timeout; Jenkins out of quiet-down; on an https box, the wildcard
-  certificate's days left.
-- **Recovery is running `install` again**, which converges a live box rather than overwriting it
-  (`v-herd-next.md` → *The design still to build*), and ends with the doctor.
+- **The doctor is built**: `prod-box/shepherd-doctor`, read-only, run last by `install-box`
+  (`D_doctor`).
+- **Recovery is running `install-box` again**, which converges a live box rather than overwriting
+  it (`v-herd-next.md` → *The design still to build*), and ends with the doctor.
 
 ## What is already known
 
@@ -54,8 +50,8 @@ more to upgrade than apt reaches.
   is queued stays queued, since quiet-down starts nothing from the queue, and starts once Jenkins'
   `cancelQuietDown` is called (`testing.md` → *shutdown*).
 - **Leaving quiet-down**: `SimpleJenkinsClient.cancelQuietDown` exists, no CLI verb calls it. After a
-  reboot Jenkins starts without it **[unverified]**; after an upgrade with no reboot, the script has
-  to cancel it.
+  reboot Jenkins starts without it (`R_jenkins_image`); after an upgrade with no reboot, the script
+  has to cancel it, since the doctor fails a Jenkins quieting down.
 - **A reboot brings everything back**: the apps by `--restart always`, Traefik, Jenkins and the
   admin by `restart: always` in `docker-compose.yaml`; run on the testbed, every app answering
   within 34 s and Jenkins polling again (`testing.md` → *reboot*).
@@ -79,5 +75,4 @@ A box with two apps and a build running: the script waits for the build, upgrade
 Traefik and Jenkins, reboots if asked; every app answers again and the doctor passes. Jenkins comes
 back with the plugins `plugins.txt` names and their dependencies, and none other: a plugin dropped
 from the list is gone. A plugin whose newest version needs a newer core than the image's shows
-whether `jenkins-plugin-cli` fails the build or picks an older version (`R_jenkins_image`). The doctor
-fails, naming the app, when one app's container is stopped by hand.
+whether `jenkins-plugin-cli` fails the build or picks an older version (`R_jenkins_image`).

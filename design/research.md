@@ -1290,6 +1290,9 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
 - Such a credential lands in `jenkins_home/credentials.xml`, and survived
   `docker compose up -d --force-recreate jenkins` with a `casc.yaml` that declares no credentials:
   the next poll cloned with it. **[verified 2026-12-03, `lts-jdk21`]**
+- A quiet-down does not outlive a restart: quieted down by the admin's `quietDown` call
+  (`shepherd-cli shutdown`), then the box rebooted, Jenkins answered `quietingDown: false` at
+  `/api/json` once it was up, with no `cancelQuietDown`. **[verified 2026-12-03, `lts-jdk21`]**
 
 ## R_deploy_keys — GitHub's and GitLab's deploy keys, and their SSH host keys
 

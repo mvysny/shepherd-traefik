@@ -27,7 +27,7 @@
 # build that install-box shipped, Jenkins' home, its podman store with every project's build cache,
 # and the TLS certificates, which a reinstall issues or, on the testbed, makes again. Also /etc/docker/daemon.json (so the
 # enlarged address pools revert), every image (shepherd-runtime, shepherd-jenkins and shepherd-admin
-# included), the AppArmor profile shepherd-jenkins, and the cron and shepherd-cli links. A later `install` starts from no state; the projects are registered again (D_admin_state in
+# included), the AppArmor profile shepherd-jenkins, and the cron, shepherd-cli and shepherd-doctor links. A later `install` starts from no state; the projects are registered again (D_admin_state in
 # design/decisions.md). The packages docker.io, docker-buildx and docker-compose-v2 stay.
 set -euo pipefail
 
@@ -70,6 +70,7 @@ rm -rf /etc/cron.weekly/shepherd-clearcache
 
 # Remove the shepherd-cli wrapper's PATH symlink installed by `install`.
 rm -rf /usr/local/bin/shepherd-cli
+rm -f /usr/local/bin/shepherd-doctor
 
 # done
 echo "Shepherd-Traefik is now uninstalled"

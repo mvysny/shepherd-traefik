@@ -1,0 +1,200 @@
+#!/bin/bash
+# shepherd-doctor
+# ===============
+# Checks the box's health and changes nothing: the admin plane, the wildcard certificate Traefik serves,
+# and every project's app. Prints one line per check, `ok`, `FAIL` or `--` (nothing to check), and exits
+# 1 when any check fails, each FAIL line naming what is wrong. Safe at any hour: an app sees one GET of
+# its front page, Jenkins and the admin one request each.
+#
+# USAGE
+# -----
+#   shepherd-doctor                         # as root on the box
+#   ssh root@v-herd.app shepherd-doctor     # from the dev box
+#
+# Takes no arguments and reads no env variables. `install` links it as /usr/local/bin/shepherd-doctor,
+# and ../install-box runs it last, once the admin answers. Exits 0 when all is well, 1 with a problem,
+# 2 when it cannot check at all: not root, or no /etc/shepherd/config.json.
+#
+# WHAT IT CHECKS
+# --------------
+# - int_traefik, int_jenkins and int_shepherd running. The admin answering on admin.int. Jenkins
+#   answering, given a minute and a half to start, and not quieting down: a quiet-down, from the
+#   admin's Shutdown or `shepherd-cli shutdown`, starts no build until it is cancelled.
+# - The certificate Traefik serves for admin.<hostDNS>: not Traefik's own default certificate, which it
+#   falls back to when it holds no wildcard; naming *.<hostDNS>; and with more than a sixth of its
+#   lifetime left. Traefik renews a 90-day certificate with 30 days left (R_traefik_acme in
+#   design/research.md), so 15 days left means two weeks of failed renewals.
+# - Every project in /var/opt/shepherd/admin/projects. One with no image shepherd/<id> has never built,
+#   and has nothing to check. Otherwise its container shepherd_<id> is running, and its app answers
+#   through Traefik on the box's own :443, at https://<id>.<hostDNS>/, or at its first custom domain
+#   when it is not on the main domain, over http when its publication says so: any status within 15 s
+#   but 502, 503 and 504, which Traefik gives for an app it can't reach, and but Traefik's own 404 for a
+#   name it has no route for, the body `404 page not found`. Any certificate is accepted there; the
+#   wildcard's is checked above. Not followed: a redirect is an answer.
+#
+# PREREQUISITES
+# -------------
+# - Root on the box, which `install` has set up: docker, jq, curl and openssl.
+#
+# WHY THIS IS NEEDED
+# ------------------
+# Every part of the box restarts itself, so nothing else notices a part that stays down: a Jenkins
+# left quieting down after an upgrade, an app whose container is gone, a wildcard that stopped
+# renewing. It is a script on the host rather than a verb of the admin's CLI, which runs inside
+# int_shepherd, because the admin is one of the things it checks (D_doctor in design/decisions.md).
+set -euo pipefail
+
+readonly CONFIG=/etc/shepherd/config.json
+readonly PROJECTS=/var/opt/shepherd/admin/projects
+readonly JENKINS_PASSWORD=/etc/shepherd/jenkins/admin-password
+
+problems=0
+ok()   { printf 'ok    %s\n' "$*"; }
+fail() { printf 'FAIL  %s\n' "$*"; problems=$((problems + 1)); }
+skip() { printf -- '--    %s\n' "$*"; }
+die()  { printf 'shepherd-doctor: %s\n' "$*" >&2; exit 2; }
+
+finish() {
+  if (( problems == 0 )); then
+    echo "shepherd-doctor: all well"
+    exit 0
+  fi
+  echo "shepherd-doctor: $problems problem(s)"
+  exit 1
+}
+
+[[ $EUID -eq 0 ]] || die "run as root"
+[[ -r $CONFIG ]] || die "no $CONFIG: the box is not installed"
+host_dns=$(jq -r .hostDNS "$CONFIG")
+readonly host_dns
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+if ! docker version --format '{{.Server.Version}}' >/dev/null 2>"$tmp/err"; then
+  fail "the Docker daemon does not answer: $(<"$tmp/err")"
+  finish
+fi
+
+# A container's state, one word: running, restarting, exited, created, paused, dead, or missing.
+state() { docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null || echo missing; }
+# What a container that isn't running did last, for its FAIL line.
+last_run() { docker inspect -f '{{.RestartCount}} restart(s), last exit code {{.State.ExitCode}}' "$1"; }
+# A container's address on admin.int, empty if it has none.
+admin_ip() {
+  docker inspect -f '{{with index .NetworkSettings.Networks "admin.int"}}{{.IPAddress}}{{end}}' "$1"
+}
+
+# --- The admin plane --------------------------------------------------------------------------------------
+s=$(state int_traefik)
+if [[ $s == running ]]; then ok "int_traefik running"; else fail "int_traefik is $s"; fi
+
+s=$(state int_jenkins)
+if [[ $s != running ]]; then
+  fail "int_jenkins is $s"
+else
+  ip=$(admin_ip int_jenkins)
+  # The password goes in on stdin, as curl's config, never on the command line, which ps shows. curl
+  # retries 503, which Jenkins answers while it starts, and a refused connection.
+  if quieting=$(printf 'user = "admin:%s"\n' "$(<"$JENKINS_PASSWORD")" |
+      curl -fsS -K - --max-time 10 --retry 30 --retry-delay 3 --retry-connrefused --retry-max-time 90 \
+        "http://$ip:8080/api/json?tree=quietingDown" 2>"$tmp/err" | jq -r .quietingDown); then
+    case $quieting in
+      false) ok "int_jenkins running, Jenkins answering and starting builds" ;;
+      true) fail "Jenkins is quieting down, so it starts no build: the admin's Shutdown or" \
+        "shepherd-cli shutdown did that, and it lasts until Jenkins' cancelQuietDown" ;;
+      *) fail "Jenkins answered without quietingDown at http://$ip:8080/api/json" ;;
+    esac
+  else
+    fail "Jenkins does not answer at http://$ip:8080/: $(<"$tmp/err")"
+  fi
+fi
+
+s=$(state int_shepherd)
+if [[ $s != running ]]; then
+  fail "int_shepherd is $s: the admin is down"
+else
+  ip=$(admin_ip int_shepherd)
+  if curl -fsS -o /dev/null --max-time 15 "http://$ip:8080/" 2>"$tmp/err"; then
+    ok "int_shepherd running, the admin answering"
+  else
+    fail "the admin does not answer at http://$ip:8080/: $(<"$tmp/err")"
+  fi
+fi
+
+# --- The wildcard certificate ------------------------------------------------------------------------------
+if ! cert=$(timeout 15 openssl s_client -connect 127.0.0.1:443 -servername "admin.$host_dns" </dev/null 2>/dev/null |
+    openssl x509 2>/dev/null); then
+  fail "Traefik serves no certificate on :443 for admin.$host_dns"
+elif openssl x509 -noout -subject <<<"$cert" | grep -q 'TRAEFIK DEFAULT CERT'; then
+  fail "Traefik serves its default certificate for admin.$host_dns: it holds no wildcard, not yet" \
+    "or not at all (docker logs int_traefik)"
+elif ! openssl x509 -noout -ext subjectAltName <<<"$cert" | tr ',' '\n' | sed 's/^ *//' |
+    grep -q -x -F "DNS:*.$host_dns"; then
+  fail "the certificate Traefik serves for admin.$host_dns does not name *.$host_dns"
+else
+  start=$(date -d "$(openssl x509 -noout -startdate <<<"$cert" | cut -d= -f2)" +%s)
+  end=$(date -d "$(openssl x509 -noout -enddate <<<"$cert" | cut -d= -f2)" +%s)
+  now=$(date +%s)
+  left_days=$(( (end - now) / 86400 ))
+  life_days=$(( (end - start) / 86400 ))
+  if (( (end - now) * 6 < end - start )); then
+    fail "the wildcard *.$host_dns expires in $left_days day(s), of its $life_days: Traefik has not" \
+      "renewed it (docker logs int_traefik)"
+  else
+    ok "the wildcard *.$host_dns, $left_days of its $life_days days left"
+  fi
+fi
+
+# --- Every project's app -----------------------------------------------------------------------------------
+shopt -s nullglob
+descriptors=("$PROJECTS"/*.json)
+if (( ${#descriptors[@]} == 0 )); then
+  skip "no project registered"
+fi
+for descriptor in "${descriptors[@]}"; do
+  id=$(basename "$descriptor" .json)
+  if ! docker image inspect "shepherd/$id" >/dev/null 2>&1; then
+    skip "$id: never built"
+    continue
+  fi
+  s=$(state "shepherd_$id")
+  if [[ $s == missing ]]; then
+    fail "$id: built, but there is no container shepherd_$id"
+    continue
+  elif [[ $s != running ]]; then
+    fail "$id: shepherd_$id is $s, $(last_run "shepherd_$id")"
+    continue
+  fi
+  # A descriptor leaves out what is at its default (D_admin_state): no publication means the main
+  # domain, over https. jq's // would take a false for missing, hence the null tests.
+  if ! IFS=$'\t' read -r main https domain < <(jq -r '(.publication // {}) as $p | [
+      ($p.publishOnMainDomain | if . == null then true else . end),
+      ($p.https | if . == null then true else . end),
+      (($p.additionalDomains // [])[0] // "")
+    ] | @tsv' "$descriptor" 2>"$tmp/err"); then
+    fail "$id: $descriptor does not read: $(<"$tmp/err")"
+    continue
+  fi
+  if [[ $main == true ]]; then
+    name="$id.$host_dns" scheme=https port=443
+  elif [[ $https == true ]]; then
+    name=$domain scheme=https port=443
+  else
+    name=$domain scheme=http port=80
+  fi
+  url="$scheme://$name/"
+  : >"$tmp/body"  # curl writes no file for an empty body, which would leave the last app's here
+  if ! code=$(curl -sSk -o "$tmp/body" -w '%{http_code}' --max-time 15 --resolve "$name:$port:127.0.0.1" \
+      "$url" 2>"$tmp/err"); then
+    fail "$id: no answer at $url: $(<"$tmp/err")"
+  elif [[ $code == 502 || $code == 503 || $code == 504 ]]; then
+    fail "$id: $code at $url: Traefik can't reach the app, which listens on no \$PORT or not yet"
+  elif [[ $code == 404 && $(<"$tmp/body") == '404 page not found' ]]; then
+    fail "$id: Traefik has no route for $name"
+  else
+    ok "$id: answers $code at $url"
+  fi
+done
+
+finish

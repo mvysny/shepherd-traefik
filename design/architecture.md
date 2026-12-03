@@ -87,6 +87,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   lists, with Traefik stopped around the edit, and only when there is one (`D_custom_https`).
 - **`/usr/local/bin/shepherd-cli`**, a link to the installer's wrapper, which runs the admin's CLI
   inside `int_shepherd` with `docker exec`; a descriptor goes in on stdin, as `-f -`.
+- **`/usr/local/bin/shepherd-doctor`**, a link to the box's health check: read-only, it checks the
+  admin plane, the certificate Traefik serves and every built project's container and app through
+  Traefik, and exits 1 naming what is wrong; `install-box` runs it last (`D_doctor`).
 
 ## Wiring
 
