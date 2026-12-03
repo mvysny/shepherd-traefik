@@ -169,6 +169,9 @@ account.
   - gitlab.vaadin.com's from `ssh-keyscan gitlab.vaadin.com` on the dev box, 2026-12-03, the same
     key the owner's own `~/.ssh/known_hosts` took on earlier connections:
     `SHA256:rTcVivhQFIUoK6C/Na5e/Bv0eEoThwF6Pw4LV7wH2AQ`.
+  - **v-herd.app reaches gitlab.vaadin.com over SSH**, on port 22 at the host the https URL names:
+    the same `ssh-keyscan` run on the box, 2026-12-03, answered the same three keys as the dev box,
+    so the same ed25519 key. Jenkins' container goes out through the box's own connection.
   - The ed25519 key alone, as the plugin's sample pins: OpenSSH then negotiates that type
     **[unverified]**.
   - Unpinned, the plugin's default is *Known hosts file*: `~/.ssh/known_hosts` in `int_jenkins`,
@@ -187,8 +190,8 @@ account.
   everything its owner reaches; a fine-grained one belongs to a person, expires, acts as them,
   dies when they leave, and the org may require an owner to approve it. And the user carries a
   secret into the admin. **GitLab's deploy token is as good as a deploy key** (one repo,
-  `read_repository`, no person behind it, https so no host keys): the fallback for GitLab alone,
-  should the box not reach gitlab.vaadin.com over SSH (`Q_gitlab_ssh`).
+  `read_repository`, no person behind it, https so no host keys), and was the fallback for GitLab
+  alone, had the box not reached gitlab.vaadin.com over SSH; it does (*What changes*).
 - **C: a GitHub App** (what Vercel, Netlify and Render do): installed on a repo with a click, it lets
   Shepherd mint a token per clone that lasts one hour; Jenkins' `github-branch-source` plugin has
   a credential type that mints them **[unverified]**. Rejected for **the ownership gap**: users sign
@@ -201,9 +204,6 @@ account.
 
 ## Open
 
-- `Q_gitlab_ssh`: does the new box reach gitlab.vaadin.com over SSH? The dev box does, 2026-12-03:
-  `ssh-keyscan gitlab.vaadin.com` answers on port 22, at the host the https URL names. The new box
-  is still to check, with the same `ssh-keyscan` run on it.
 - `Q_check_access`: a *test access* button running `git ls-remote` with the key, so the user learns
   at once that the key isn't on the forge yet rather than from a failed build. Where it runs: the
   admin has no `git` **[unverified]**; Jenkins does. Or the first build's failure is enough, with
