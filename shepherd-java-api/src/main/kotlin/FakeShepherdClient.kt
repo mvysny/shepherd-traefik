@@ -1,10 +1,8 @@
 package com.github.mvysny.shepherd.api
 
-import java.io.InputStream
 import java.time.Duration
 import java.time.Instant
 import java.util.EnumSet
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.*
 import kotlin.random.Random
 
@@ -17,7 +15,7 @@ private val fakeProject = Project(
 )
 
 /**
- * A fake implementation of [ShepherdClient], doesn't require Jenkins or Docker running. Initially
+ * A fake implementation of [ShepherdClient], doesn't require Docker running. Initially
  * populated with one fake project.
  */
 public class FakeShepherdClient @JvmOverloads constructor(
@@ -149,21 +147,6 @@ public class FakeShepherdClient @JvmOverloads constructor(
 
     override fun getConfig(): Config = cfg
     override fun restartContainers(id: ProjectId) {}
-
-    /**
-     * Each project's last slug that [deploy] took, read whole.
-     */
-    public val deployedSlugs: MutableMap<ProjectId, ByteArray> = ConcurrentHashMap()
-
-    override fun deploy(id: ProjectId, slug: InputStream) {
-        descriptors.requireProjectExists(id)
-        deployedSlugs[id] = slug.readBytes()
-    }
-
-    override fun startBuild(id: ProjectId): BuildSettings {
-        descriptors.requireProjectExists(id)
-        return BuildSettings(cfg.buildResources, cfg.buildTimeoutMinutes, "docker.io/gliderlabs/herokuish:fake")
-    }
     override fun getMainDomainDeployURL(id: ProjectId): String = "https://${id.id}.${cfg.hostDNS}"
 
     override fun close() {}

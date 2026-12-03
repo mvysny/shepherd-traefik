@@ -3,8 +3,7 @@
 # =======
 # Prepares an Ubuntu box for Shepherd: Docker and its address pools, the admin's network, the image
 # every app runs on, the box's folders and links, /etc/shepherd/config.json and TLS; then starts
-# Traefik and Jenkins. It installs only what is decided and built, then prints the steps it does not
-# automate yet.
+# Traefik. It installs only what is decided and built, then prints the steps it does not automate yet.
 #
 # USAGE
 # -----
@@ -16,10 +15,9 @@
 # Prompts for nothing, and is safe to run again: each step first checks whether its result is already
 # on the box, and does nothing if it is. A re-run finishes what an interrupted run left out and leaves
 # the rest alone; in particular it never rewrites an existing config.json, which holds whatever the
-# operator changed, keeps Jenkins' password, rebuilds no image that is there, and restarts Docker
-# only when it rewrites /etc/docker/daemon.json. It recreates int_traefik or int_jenkins only when the
-# push changed its service in docker-compose.yaml; every app is offline for Traefik's restart, and a
-# build running in Jenkins dies with it.
+# operator changed, rebuilds no image that is there, and restarts Docker only when it rewrites
+# /etc/docker/daemon.json. It recreates int_traefik only when the push changed its service in
+# docker-compose.yaml; every app is offline for Traefik's restart.
 #
 # ENVIRONMENT
 # -----------
@@ -51,13 +49,10 @@
 # - the packages docker.io, docker-buildx and docker-compose-v2, and jq, which shepherd-clearcache
 #   edits Traefik's acme.json with;
 # - /etc/docker/daemon.json, and the Docker network admin.int;
-# - the images shepherd-runtime, on the herokuish image it is pinned to (D_buildpack), and
-#   shepherd-jenkins, built from jenkins/ (D_docker_traefik);
-# - the AppArmor profile shepherd-jenkins, in /etc/apparmor.d, which int_jenkins runs under so that
-#   rootless podman builds inside it (R_nested_podman);
-# - /var/opt/shepherd: jenkins_home, podman, Jenkins' podman store with every project's build cache,
-#   tls-certificates, admin, the admin's state (D_admin_state), and admin-image, empty, the build
-#   context of the admin's image, which ../install-box fills from the dev box (D_java_admin);
+# - the image shepherd-runtime, on the herokuish image it is pinned to (D_buildpack);
+# - /var/opt/shepherd: tls-certificates, admin, the admin's state (D_admin_state) with the builds, and
+#   admin-image, empty, the build context of the admin's image, which ../install-box fills from the dev
+#   box (D_java_admin);
 # - .env beside this script, the values docker-compose.yaml reads: the domain and the ACME email,
 #   from config.json, the wildcard's resolver, none on the testbed, and the ACME directory
 #   (D_wildcard_cert);
@@ -66,10 +61,7 @@
 #   /var/opt/shepherd/tls-certificates, and dynamic/testbed.yaml there, which makes it Traefik's
 #   default certificate (D_wildcard_cert);
 # - on v-herd.app, when ../install-box hands one over, the Gmail token, /etc/shepherd/gmail-token.json;
-# - /etc/shepherd/config.json, the box-wide settings (D_admin_state); in /etc/shepherd/jenkins,
-#   admin-password, the password of Jenkins' one account, and deploy-token, which Jenkins' build step
-#   shows the admin's /jenkins/ endpoints (D_deploy_endpoint): both random, both read by Jenkins and
-#   the admin;
+# - /etc/shepherd/config.json, the box-wide settings (D_admin_state);
 # - the links /etc/cron.weekly/shepherd-clearcache, /usr/local/bin/shepherd-cli and
 #   /usr/local/bin/shepherd-doctor.
 set -euo pipefail
@@ -113,14 +105,14 @@ if [[ "$(cat /etc/docker/daemon.json 2>/dev/null || true)" != "$DAEMON_JSON" ]];
   systemctl restart docker.service
 fi
 
-# --- admin.int: Jenkins and the admin, and no app ------------------------------------------------------
+# --- admin.int: the admin, and no app ------------------------------------------------------------------
 if ! docker network inspect admin.int >/dev/null 2>&1; then
   log "creating the network admin.int"
   docker network create admin.int
 fi
 
-# --- shepherd-runtime, built on the herokuish pin in runtime/Dockerfile. Jenkins' podman pulls the
-# pinned herokuish image itself at the first build (D_buildpack) ------------------------------------------
+# --- shepherd-runtime, built on the herokuish pin in runtime/Dockerfile. Docker pulls the pinned
+# herokuish image itself at the first build (D_buildpack) -------------------------------------------------
 pin=$(sed -n 's/^ARG HEROKUISH=//p' "$OPT_DIR/runtime/Dockerfile")
 [[ -n "$pin" ]] || die "no 'ARG HEROKUISH=' line in $OPT_DIR/runtime/Dockerfile"
 built_on=$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' shepherd-runtime 2>/dev/null || true)
@@ -138,8 +130,6 @@ mkdir_once() {  # PATH MODE [OWNER]
   install "${opts[@]}" "$1"
 }
 mkdir_once /var/opt/shepherd 0755
-mkdir_once /var/opt/shepherd/jenkins_home 0700 1000  # Jenkins runs as uid 1000; jobs hold build-time secrets
-mkdir_once /var/opt/shepherd/podman 0700 1000        # Jenkins' rootless podman store
 mkdir_once /var/opt/shepherd/tls-certificates 0700   # Traefik's acme.json holds the certificate's key
 mkdir_once /var/opt/shepherd/admin 0700              # descriptors with env vars, password hashes
 mkdir_once /var/opt/shepherd/admin-image 0755        # the admin's build, shipped by install-box
@@ -155,36 +145,6 @@ link_once() {  # TARGET LINK
 link_once "$OPT_DIR/shepherd-clearcache" /etc/cron.weekly/shepherd-clearcache
 link_once "$OPT_DIR/shepherd-cli" /usr/local/bin/shepherd-cli
 link_once "$OPT_DIR/shepherd-doctor" /usr/local/bin/shepherd-doctor
-
-# --- AppArmor: the profile int_jenkins runs under, so that rootless podman builds inside it. Copied
-# rather than linked, as AppArmor loads /etc/apparmor.d at boot before Docker restarts int_jenkins;
-# reloaded when the repo's copy changes ----------------------------------------------------------------------
-readonly PROFILE=/etc/apparmor.d/shepherd-jenkins
-if ! cmp -s "$OPT_DIR/jenkins/shepherd-jenkins.apparmor" "$PROFILE" \
-   || ! grep -qx 'shepherd-jenkins (unconfined)' /sys/kernel/security/apparmor/profiles; then
-  log "loading the AppArmor profile $PROFILE"
-  install -m 0644 "$OPT_DIR/jenkins/shepherd-jenkins.apparmor" "$PROFILE"
-  apparmor_parser -r "$PROFILE"
-fi
-
-# --- Jenkins: the password of its one account and the token its build step shows the admin; its image
-# comes after .env, below. The folder is mounted into Jenkins at /run/secrets, where casc.yaml reads the
-# password at every start and shepherd-build the token at every build. A deleted file and a re-run make
-# a new secret: a password counts once both containers restart, a token at the next build. Owned by
-# uid 1000, Jenkins', and read by the admin as root ------------------------------------------------------------
-secret_once() {  # NAME
-  local file="/etc/shepherd/jenkins/$1" tmp
-  [[ -s "$file" ]] && return
-  log "writing a random $file"
-  tmp=$(mktemp "/etc/shepherd/jenkins/.$1.XXXXXX")  # renamed into place, never half-written
-  head -c 30 /dev/urandom | base64 -w0 | tr '+/' '-_' > "$tmp"
-  chown 1000 "$tmp"
-  chmod 0400 "$tmp"
-  mv "$tmp" "$file"
-}
-mkdir_once /etc/shepherd/jenkins 0700 1000
-secret_once admin-password
-secret_once deploy-token
 
 # --- config.json, the box-wide settings: written once, root-only, and never rewritten.
 # buildResources and buildTimeoutMinutes are every build's caps,
@@ -212,10 +172,6 @@ if [[ ! -e /etc/shepherd/config.json ]]; then
     "cpu": 4
   },
   "buildTimeoutMinutes": 15,
-  "jenkins": {
-    "url": "http://jenkins:8080",
-    "username": "admin"
-  },
   "hostDNS": "$DOMAIN",
   "adminEmail": "mavi@vaadin.com",
   $google
@@ -267,7 +223,7 @@ fi
 
 # --- The Gmail token the admin mails with, v-herd.app's alone, so a test box mails nobody: the one
 # install-box hands over, kept once it is here, as the Cloudflare token is. Root-only, in /etc/shepherd,
-# which the admin mounts whole and Jenkins never does -------------------------------------------------------
+# which the admin mounts whole -----------------------------------------------------------------------------
 readonly GMAIL_TOKEN=/etc/shepherd/gmail-token.json
 if [[ "$host_dns" == v-herd.app && ! -s "$GMAIL_TOKEN" && -s "${SHEPHERD_GMAIL_TOKEN_FILE:-}" ]]; then
   log "writing $GMAIL_TOKEN"
@@ -290,17 +246,10 @@ if [[ "$(cat "$OPT_DIR/.env" 2>/dev/null || true)" != "$dotenv" ]]; then
   printf '%s\n' "$dotenv" > "$OPT_DIR/.env"
 fi
 
-# --- Jenkins' image, built from jenkins/ when missing, through compose, which reads .env for every
-# service. Refreshing it is `docker compose build --pull jenkins`, never a re-run ----------------------------
-if ! docker image inspect shepherd-jenkins >/dev/null 2>&1; then
-  log "building shepherd-jenkins"
-  docker compose -f "$OPT_DIR/docker-compose.yaml" build --pull jenkins
-fi
-
-# --- Traefik and Jenkins, started, or recreated where their service in docker-compose.yaml changed;
-# compose leaves a container that matches its service alone. Not the admin: on a fresh box its build
-# context is still empty here, and ../install-box builds and starts it next ----------------------------------
-docker compose -f "$OPT_DIR/docker-compose.yaml" up -d traefik jenkins
+# --- Traefik, started, or recreated where its service in docker-compose.yaml changed; compose leaves a
+# container that matches its service alone. Not the admin: on a fresh box its build context is still
+# empty here, and ../install-box builds and starts it next ---------------------------------------------------
+docker compose -f "$OPT_DIR/docker-compose.yaml" up -d traefik
 
 # --- What is left to the operator ----------------------------------------------------------------------------
 cat <<EOT

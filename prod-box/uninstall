@@ -21,13 +21,12 @@
 #
 # NOTHING SURVIVES
 # ----------------
-# All of /etc/shepherd: config.json, Jenkins' password, the Cloudflare token and the Gmail token,
+# All of /etc/shepherd: config.json, the Cloudflare token and the Gmail token,
 # the tokens being what the next install-box hands over again. All of /var/opt/shepherd: the admin's
-# state (every project's descriptor, the user registry and the admin's password), the admin's
-# build that install-box shipped, Jenkins' home, its podman store with every project's build cache,
-# and the TLS certificates, which a reinstall issues or, on the testbed, makes again. Also /etc/docker/daemon.json (so the
-# enlarged address pools revert), every image (shepherd-runtime, shepherd-jenkins and shepherd-admin
-# included), the AppArmor profile shepherd-jenkins, and the cron, shepherd-cli and shepherd-doctor links. A later `install` starts from no state; the projects are registered again (D_admin_state in
+# state (every project's descriptor, its builds, the user registry and the admin's password), the
+# admin's build that install-box shipped, and the TLS certificates, which a reinstall issues or, on the testbed, makes again. Also /etc/docker/daemon.json (so the
+# enlarged address pools revert), every image and volume (shepherd-runtime, shepherd-admin and every
+# project's build cache included), and the cron, shepherd-cli and shepherd-doctor links. A later `install` starts from no state; the projects are registered again (D_admin_state in
 # design/decisions.md). The packages docker.io, docker-buildx and docker-compose-v2 stay.
 set -euo pipefail
 
@@ -39,8 +38,9 @@ if [[ -n "$(docker ps -a -q)" ]]; then
   docker ps -a -q | xargs docker rm
 fi
 
-# nuke everything docker-related
+# nuke everything docker-related; the prune leaves named volumes, every project's cache-<id>
 docker system prune -a -f
+docker volume prune --all --force
 docker system df
 
 # Remove the custom Docker configuration
@@ -50,16 +50,10 @@ read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 # Restart the docker daemon, in order for the settings to take effect:
 systemctl restart docker.service
 
-# Jenkins' home and podman store, the admin's state and the TLS certificates; then the box-wide
-# settings, Jenkins' password, the Cloudflare token and the Gmail token.
+# The admin's state and the TLS certificates; then the box-wide settings, the Cloudflare token and the
+# Gmail token.
 rm -rf /var/opt/shepherd
 rm -rf /etc/shepherd
-
-# The AppArmor profile int_jenkins ran under: out of the kernel, then off the disk.
-if [[ -f /etc/apparmor.d/shepherd-jenkins ]] && grep -q '^shepherd-jenkins ' /sys/kernel/security/apparmor/profiles; then
-  apparmor_parser -R /etc/apparmor.d/shepherd-jenkins
-fi
-rm -f /etc/apparmor.d/shepherd-jenkins
 
 # The values docker-compose.yaml read, which `install` wrote beside it. The folder itself stays, with
 # this script in it; install-box replaces it at the next push.

@@ -24,7 +24,7 @@
 # 2. /opt/shepherd is replaced by this working tree's prod-box/: its tracked files and the untracked
 #    ones git does not ignore.
 # 3. /opt/shepherd/install runs, which does only what is missing: on a live box, little or nothing. It
-#    ends by starting Traefik and Jenkins, recreating either only if the push changed its service.
+#    ends by starting Traefik, recreating it only if the push changed its service.
 # 4. The admin's build replaces /var/opt/shepherd/admin-image, the image's build context.
 # 5. `docker compose build --pull shepherd` and `docker compose up -d shepherd`: int_shepherd is
 #    recreated only if its image or its compose service changed.

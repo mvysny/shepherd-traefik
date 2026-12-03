@@ -2,20 +2,18 @@ package com.github.mvysny.shepherd.api
 
 import com.github.mvysny.shepherd.api.containers.RuntimeContainerSystem
 import org.slf4j.LoggerFactory
-import java.io.FileNotFoundException
-import java.io.InputStream
-import kotlin.io.path.readText
 
 /**
- * An implementation of [ShepherdClient] which uses Jenkins to build projects,
- * and uses [containerSystem] to control running project containers.
+ * The [ShepherdClient] of the box: [containerSystem] runs the apps, and the builds are files in
+ * [StateFolder.builds], which the web admin's [BuildWorker] builds.
  */
-public class JenkinsBasedShepherdClient(
+public class DockerShepherdClient(
     private val fs: LocalFS,
     private val containerSystem: RuntimeContainerSystem
 ) : ShepherdClient {
     private val descriptors get() = fs.stateFolder.projects
     private val deployKeys get() = fs.stateFolder.deployKeys
+    private val builds get() = fs.stateFolder.builds
 
     private fun checkProjectExists(id: ProjectId) {
         descriptors.requireProjectExists(id)
@@ -29,12 +27,7 @@ public class JenkinsBasedShepherdClient(
         if (ownerEmail != null) {
             projects = projects.filter { it.canEdit(ownerEmail) }
         }
-        val jobs: Map<ProjectId, JenkinsJob> = jenkins.getJobsOverview().associateBy { ProjectId(it.name) }
-        return projects.map { project ->
-            val job = jobs[project.id]
-            val lastBuild = job?.lastBuild?.toBuild()
-            ProjectView(project, lastBuild)
-        }
+        return projects.map { project -> ProjectView(project, builds.records(project.id).lastOrNull()?.toBuild()) }
     }
 
     override fun getProjectInfo(id: ProjectId): Project = descriptors.getProjectInfo(id)
@@ -45,57 +38,9 @@ public class JenkinsBasedShepherdClient(
         containerSystem.restartProject(descriptors.getProjectInfo(id))
     }
 
-    override fun deploy(id: ProjectId, slug: InputStream) {
-        val project = descriptors.getProjectInfo(id)
-        containerSystem.importSlug(id, slug)
-        containerSystem.restartProject(project)
-    }
-
-    override fun startBuild(id: ProjectId): BuildSettings {
-        checkProjectExists(id)
-        val config = getConfig()
-        val image = containerSystem.getBuildImage()
-        return BuildSettings(containerSystem.capBuilder(config.buildResources), config.buildTimeoutMinutes, image)
-    }
-
     override fun getMainDomainDeployURL(id: ProjectId): String = containerSystem.getMainDomainDeployURL(id)
 
-    private val jenkins: SimpleJenkinsClient = getConfig().let { config ->
-        SimpleJenkinsClient(
-            jenkinsUrl = config.jenkins.url,
-            jenkinsUsername = config.jenkins.username,
-            // Trimmed as Jenkins trims it: an operator's editor may end the file with a newline.
-            jenkinsPassword = fs.jenkinsPasswordFile.readText().trim(),
-        )
-    }
-
-    override val builder: BuilderClient = object : BuilderClient {
-        override fun build(id: ProjectId) {
-            jenkins.build(id)
-        }
-
-        override fun getBuildLog(
-            id: ProjectId,
-            buildNumber: Int
-        ): String = jenkins.getBuildConsoleText(id, buildNumber)
-
-        override fun getLastBuilds(id: ProjectId): List<Build> {
-            descriptors.requireProjectExists(id)
-            val lastBuilds = try {
-                jenkins.getLastBuilds(id)
-            } catch (e: FileNotFoundException) {
-                throw NoSuchProjectException(id, e)
-            }
-            return lastBuilds.map { it.toBuild() }
-        }
-
-        override fun getCurrentlyBeingBuilt(): Set<ProjectId> = jenkins.getBuildExecutorStatus()
-        override fun getQueue(): Set<ProjectId> = jenkins.getQueue()
-        override fun isShuttingDown(): Boolean = jenkins.isQuietingDown()
-        override fun initiateShutdown() {
-            jenkins.quietDown()
-        }
-    }
+    override val builder: BuilderClient get() = builds
 
     override fun createProject(project: Project, deployKey: DeployKey?) {
         // check prerequisites
@@ -113,22 +58,8 @@ public class JenkinsBasedShepherdClient(
         // 2. Create the project's runtime setup in Docker
         containerSystem.createProject(project)
 
-        // 3. Create Jenkins job, and the credential it clones with
-        pushDeployKey(project)
-        jenkins.createJob(project)
-
-        // 4. Run the build immediately
-        jenkins.build(project.id)
-    }
-
-    /**
-     * Hands Jenkins a copy of private [project]'s deploy key, as the credential its job clones with.
-     * At each create and update, so a Jenkins that lost it gets it back.
-     */
-    private fun pushDeployKey(project: Project) {
-        if (project.gitRepo.private) {
-            jenkins.putCredential(project.id, deployKeys.readPrivateKey(project.id))
-        }
+        // 3. Build it
+        builds.build(project.id)
     }
 
     override fun getDeployKey(id: ProjectId): String? {
@@ -140,17 +71,19 @@ public class JenkinsBasedShepherdClient(
         val project = descriptors.getProjectInfo(id)
         require(project.gitRepo.private) { "${id.id} is public: it has no deploy key" }
         deployKeys.write(id, generateDeployKey())
-        pushDeployKey(project)
         return deployKeys.publicKey(id)
     }
 
     override fun deleteProject(id: ProjectId) {
-        jenkins.deleteJobIfExists(id)
-        jenkins.deleteCredentialIfExists(id)
+        // First, so a build under way finds its project gone and records nothing.
+        descriptors.deleteIfExists(id)
+        if (id in builds.getCurrentlyBeingBuilt()) {
+            exec("docker", "rm", "-f", BuildWorker.CONTAINER)
+        }
+        builds.deleteAll(id)
         containerSystem.deleteBuildCache(id)
         containerSystem.deleteProject(id)
         deployKeys.deleteIfExists(id)
-        descriptors.deleteIfExists(id)
     }
 
     override fun getRunLogs(id: ProjectId): String {
@@ -176,9 +109,6 @@ public class JenkinsBasedShepherdClient(
         require(oldProject.gitRepo.url == project.gitRepo.url) { "gitRepo is not allowed to be changed: new ${project.gitRepo.url} old ${project.gitRepo.url}" }
 
         validate(project)
-        // First, so a private project that lost its key fails before anything changes; the same key
-        // pushed again changes nothing else.
-        pushDeployKey(project)
 
         // 1. Overwrite the project JSON file
         descriptors.writeProjectJson(project)
@@ -186,39 +116,43 @@ public class JenkinsBasedShepherdClient(
         // 2. Update the project's runtime setup
         val needsRestart = containerSystem.updateProjectConfig(project, oldProject)
 
-        // 3. Update Jenkins job
-        jenkins.updateJob(project)
-
-        // 4. Detect what kind of update is needed.
+        // 3. Detect what kind of update is needed.
         val isMainContainerRunning = containerSystem.isProjectRunning(project.id)
         if (!isMainContainerRunning) {
-            log.info("${project.id.id}: isn't running yet, there is probably no Jenkins job which completed successfully yet")
-            jenkins.build(project.id)
-        } else if (SimpleJenkinsClient.needsProjectRebuild(project, oldProject)) {
-            log.info("${project.id.id}: needs full rebuild on Jenkins")
-            jenkins.build(project.id)
+            log.info("${project.id.id}: isn't running yet, there is probably no build which completed successfully yet")
+            builds.build(project.id)
+        } else if (needsProjectRebuild(project, oldProject)) {
+            log.info("${project.id.id}: needs full rebuild")
+            builds.build(project.id)
         } else if (needsRestart) {
             log.info("${project.id.id}: restarting the container with the new runtime settings")
             containerSystem.restartProject(project)
         } else {
             // probably just a project description or project owner changed, do nothing
-            log.info("${project.id.id}: no runtime-level/jenkins-level changes detected, not reloading the project")
+            log.info("${project.id.id}: no runtime-level/build-level changes detected, not reloading the project")
         }
     }
 
     override fun close() {
     }
 
-    // Jenkins clones, so a private repo is its feature, whatever runs the containers.
+    // The builder clones with the project's deploy key, so a private repo is its feature, whatever runs the containers.
     override val features: ClientFeatures
         get() = containerSystem.features.copy(supportsPrivateRepos = true)
 
     override val description: String
-        get() = containerSystem.name + " + Jenkins"
+        get() = containerSystem.name + " + Docker builds"
 
-    private companion object {
+    internal companion object {
         @JvmStatic
-        private val log = LoggerFactory.getLogger(JenkinsBasedShepherdClient::class.java)
+        private val log = LoggerFactory.getLogger(DockerShepherdClient::class.java)
+
+        /** Whether a change of the project's descriptor needs a build, not only a restart. */
+        fun needsProjectRebuild(newProject: Project, oldProject: Project): Boolean =
+            newProject.build.buildEnv != oldProject.build.buildEnv ||
+                    newProject.gitRepo != oldProject.gitRepo ||
+                    // if the project fails to build, new owner needs to know.
+                    newProject.owner != oldProject.owner
     }
 }
 

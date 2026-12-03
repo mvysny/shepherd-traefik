@@ -170,7 +170,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
             isEnabled = isAdmin
             bind(binder).trimmingConverter().bind(MutableProject::projectOwnerName)
         }
-        emailField("How to reach the project owner in case the project needs to be modified/misbehaves. Jenkins will send notification emails about the failed builds here.") {
+        emailField("How to reach the project owner in case the project needs to be modified/misbehaves. Shepherd mails the failed builds here.") {
             setId("projectOwnerEmail")
             isEnabled = isAdmin
             bind(binder).trimmingConverter().bind(MutableProject::projectOwnerEmail)

@@ -15,14 +15,6 @@ dependencies {
         implementation(libs.vaadin.dev)
     }
     implementation(libs.vaadin.boot)
-    // Jenkins' endpoints. Javalin brings its own Jetty: stripped, so Vaadin Boot's is the only one.
-    implementation(libs.javalin) {
-        exclude(group = "org.eclipse.jetty")
-        exclude(group = "org.eclipse.jetty.ee10")
-        exclude(group = "org.eclipse.jetty.ee10.websocket")
-        exclude(group = "org.eclipse.jetty.websocket")
-        exclude(group = "com.fasterxml.jackson.core")
-    }
     implementation(libs.karibu.dsl)
     implementation(libs.vaadin.simplesecurity)
     implementation(libs.google.api.client)

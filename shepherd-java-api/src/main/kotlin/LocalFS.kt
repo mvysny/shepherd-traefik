@@ -86,8 +86,8 @@ public class ProjectFolder(public val folder: Path) {
 
 /**
  * Each private project's deploy key ([GitRepo.private]), the private half alone, as `<id>` in
- * [folder], 0600 in a 0700 folder. Jenkins clones with a copy, pushed with the job; the public half
- * is derived by [publicKey], so the two can't disagree.
+ * [folder], 0600 in a 0700 folder. The [BuildWorker] clones with it; the public half is derived by
+ * [publicKey], so the two can't disagree.
  */
 public class DeployKeyFolder(public val folder: Path) {
     init {
@@ -114,15 +114,19 @@ public class DeployKeyFolder(public val folder: Path) {
     /**
      * @throws IllegalStateException if [id] has no key.
      */
-    public fun readPrivateKey(id: ProjectId): String = requireKeyFile(id).readText()
+    public fun readPrivateKey(id: ProjectId): String = keyFile(id).readText()
 
     /**
      * The line [id]'s repo owner adds on the forge.
      * @throws IllegalStateException if [id] has no key.
      */
-    public fun publicKey(id: ProjectId): String = DeployKey.publicKeyOf(requireKeyFile(id))
+    public fun publicKey(id: ProjectId): String = DeployKey.publicKeyOf(keyFile(id))
 
-    private fun requireKeyFile(id: ProjectId): Path {
+    /**
+     * The file holding [id]'s private key, which ssh takes with `-i`.
+     * @throws IllegalStateException if [id] has no key.
+     */
+    public fun keyFile(id: ProjectId): Path {
         val file = file(id)
         check(file.exists()) { "${id.id} is private but has no deploy key at $file: `shepherd-cli deploy-key -p ${id.id} --new` makes one" }
         return file
@@ -145,14 +149,15 @@ public class DeployKeyFolder(public val folder: Path) {
  *
  * ```
  * /var/opt/shepherd/admin/
- *     projects/<id>.json    the descriptors, the source of truth Jenkins and Docker are converged onto
+ *     projects/<id>.json    the descriptors, the source of truth Docker is converged onto
  *     deploy-keys/<id>      a private project's deploy key, its private half; 0600
+ *     builds/               the builds and the build queue (BuildFolder)
  *     users.json            the web admin's user registry
  *     admin-password        the admin's random password, written once with users.json; 0600
  * ```
  *
- * Creates `projects/` and `deploy-keys/` if missing. The operator changes a descriptor through
- * `shepherd-cli update -f -`, never by editing the file in place.
+ * Creates `projects/`, `deploy-keys/` and `builds/` if missing. The operator changes a descriptor
+ * through `shepherd-cli update -f -`, never by editing the file in place.
  */
 public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
     public val projects: ProjectFolder = ProjectFolder(rootFolder / "projects")
@@ -162,13 +167,14 @@ public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
         Files.createDirectories(projects.folder)
     }
     public val deployKeys: DeployKeyFolder = DeployKeyFolder(rootFolder / "deploy-keys")
+    public val builds: BuildFolder = BuildFolder(rootFolder / "builds", projects)
     public companion object {
         private val VAR_OPT_SHEPHERD_ADMIN: Path = Path("/var/opt/shepherd/admin")
     }
 }
 
 /**
- * Where the admin's files are on the box. [JenkinsBasedShepherdClient] takes one; production
+ * Where the admin's files are on the box. [DockerShepherdClient] takes one; production
  * passes the defaults:
  *
  * ```
@@ -177,19 +183,13 @@ public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
  *
  * @property configFile the box-wide settings, written by the installer and edited by the operator;
  * the admin only reads it.
- * @property jenkinsPasswordFile the password of Jenkins' one account, random, written by the installer.
- * Jenkins reads the same file (`prod-box/jenkins/casc.yaml`), so it is the password's only copy.
- * @property deployTokenFile the token Jenkins' build step shows the admin's `/jenkins/` endpoints,
- * random, written by the installer beside [jenkinsPasswordFile]; Jenkins reads the same file.
  * @property gmailTokenFile the Gmail token [GmailSender] mails with, which `gmail-consent` makes on the
- * dev box and the installer copies here, root-only. Jenkins never mounts it. Mail is on exactly when
- * the file exists: a test box gets none.
+ * dev box and the installer copies here, root-only. Mail is on exactly when the file exists: a test
+ * box gets none.
  */
 public class LocalFS(
     public val configFile: Path = Path("/etc/shepherd/config.json"),
     public val stateFolder: StateFolder = StateFolder(),
-    public val jenkinsPasswordFile: Path = Path("/etc/shepherd/jenkins/admin-password"),
-    public val deployTokenFile: Path = Path("/etc/shepherd/jenkins/deploy-token"),
     public val gmailTokenFile: Path = Path("/etc/shepherd/gmail-token.json"),
 ) {
     public fun loadConfig(): Config = Config.load(configFile)
@@ -200,5 +200,9 @@ public class LocalFS(
 
 public fun LocalFS.createClient(): ShepherdClient {
     val config = loadConfig()
-    return JenkinsBasedShepherdClient(this, TraefikDockerRuntimeContainerSystem(config.hostDNS))
+    return DockerShepherdClient(this, TraefikDockerRuntimeContainerSystem(config.hostDNS))
 }
+
+/** The web admin's one [BuildWorker], not yet started. */
+public fun LocalFS.createBuildWorker(): BuildWorker =
+    BuildWorker(this, TraefikDockerRuntimeContainerSystem(loadConfig().hostDNS), createMailSender())

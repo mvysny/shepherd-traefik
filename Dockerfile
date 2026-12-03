@@ -12,9 +12,10 @@
 # The same build on the newest JRE, as root on the box, which is how the admin's JRE gets patched:
 #   cd /opt/shepherd && docker compose build --pull shepherd && docker compose up -d shepherd
 FROM eclipse-temurin:21-jre
-# ssh-keygen makes a private project's deploy key, and gives its public half back (DeployKey).
+# ssh-keygen makes a private project's deploy key, and gives its public half back (DeployKey); git and
+# tar are the builds' (BuildWorker).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends openssh-client \
+ && apt-get install -y --no-install-recommends openssh-client git tar \
  && rm -rf /var/lib/apt/lists/*
 COPY shepherd-web /opt/shepherd-web/
 COPY shepherd-cli /opt/shepherd-cli/

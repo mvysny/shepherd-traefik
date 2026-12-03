@@ -2,7 +2,6 @@ package com.github.mvysny.shepherd.api
 
 import java.io.Closeable
 import java.io.File
-import java.io.InputStream
 import java.time.Duration
 import java.time.Instant
 import java.util.EnumSet
@@ -35,9 +34,9 @@ public interface ShepherdClient : Closeable {
      *
      * * writes its descriptor, `/var/opt/shepherd/admin/projects/<id>.json` ([StateFolder]);
      * * a private one's ([GitRepo.private]): stores its deploy key, [deployKey] or a new one, in
-     *   [StateFolder.deployKeys], and hands Jenkins a copy to clone with;
+     *   [StateFolder.deployKeys], which the build clones with;
      * * creates the project's runtime setup, e.g. its Docker network
-     * * registers the project to Jenkins and starts first Jenkins build. The build is configured to call the `shepherd-build` script.
+     * * queues its first build.
      *
      * Fails if the project json config file already exists. Blocks until the project is created.
      * @param deployKey the pair [generateDeployKey] made when the web form's *private* box was
@@ -62,7 +61,7 @@ public interface ShepherdClient : Closeable {
     public fun getDeployKey(id: ProjectId): String?
 
     /**
-     * Replaces private project [id]'s deploy key with a new one, Jenkins' copy included, and returns
+     * Replaces private project [id]'s deploy key with a new one, and returns
      * its public half. The repo clones again once its owner swaps the new key in on the forge.
      * @throws NoSuchProjectException if the project doesn't exist.
      * @throws IllegalArgumentException if the project is public.
@@ -73,11 +72,10 @@ public interface ShepherdClient : Closeable {
      * Updates the project:
      * * rewrites its descriptor;
      * * updates the project's runtime setup.
-     * * updates the project registration in Jenkins.
      * Fails if the project json config file doesn't exist yet.
      *
      * Restarts the project automatically:
-     * * either starts a new build in Jenkins if there were any changes in [BuildSpec.buildEnv].
+     * * either queues a new build if there were any changes in [BuildSpec.buildEnv].
      * * otherwise only restarts the project's container (if its runtime settings changed).
      *
      * Note that some properties can not be changed (an exception is thrown by this function if such a change is detected):
@@ -93,11 +91,11 @@ public interface ShepherdClient : Closeable {
     public fun updateProject(project: Project)
 
     /**
-     * Deletes given project: stops and removes all builds, stops and removes its containers and network,
-     * and removes its descriptor, and a private one's deploy key with Jenkins' copy.
+     * Deletes given project: kills its build under way and removes its builds and build cache, stops
+     * and removes its containers and network, and removes its descriptor, and a private one's deploy key.
      * Kills all running project containers.
      *
-     * This function will still try to unregister the project from Jenkins and Docker
+     * This function will still try to clean up the project's builds and Docker objects
      * even if the project json config is already nonexistent.
      *
      * Blocks until the project is fully deleted.
@@ -151,24 +149,6 @@ public interface ShepherdClient : Closeable {
     public fun restartContainers(id: ProjectId)
 
     /**
-     * Deploys a finished build: [slug], a tar of the built `app/` folder, becomes the image
-     * `shepherd/<id>` on `shepherd-runtime`, then the project restarts on it. Blocks until the new
-     * container is started.
-     * @throws NoSuchProjectException if the project doesn't exist.
-     * @throws ExecException if the slug isn't a tar holding `app/`, or Docker fails.
-     */
-    public fun deploy(id: ProjectId, slug: InputStream)
-
-    /**
-     * Readies the box for a build of [id], which Jenkins' build step asks for before it builds: caps
-     * the builder's container, Jenkins and its one build together, at [Config.buildResources], since
-     * the build's podman can't cap the build alone (`D_quota`).
-     * @throws NoSuchProjectException if the project doesn't exist.
-     * @throws ExecException if Docker fails, or the runtime image names no herokuish image.
-     */
-    public fun startBuild(id: ProjectId): BuildSettings
-
-    /**
      * Returns the URL on the main domain where the project is deployed, e.g. `https://pid.v-herd.app`.
      */
     public fun getMainDomainDeployURL(id: ProjectId): String
@@ -179,31 +159,17 @@ public interface ShepherdClient : Closeable {
     public val features: ClientFeatures
 
     /**
-     * The description of the backend, e.g. "Traefik + Jenkins".
+     * The description of the backend, e.g. "Traefik + Docker builds".
      */
     public val description: String
 }
 
 /**
- * What a build runs with, as [ShepherdClient.startBuild] gives it to the build step.
- * @property resources the cap on Jenkins and its build together: [Config.buildResources], its CPUs
- * held to the host's, as Docker refuses more.
- * @property timeoutMinutes [Config.buildTimeoutMinutes].
- * @property image the herokuish image the build runs on, the one whose `/start` the runtime image
- * carries, e.g. `docker.io/gliderlabs/herokuish:latest-24@sha256:…`.
- */
-public data class BuildSettings(
-    val resources: Resources,
-    val timeoutMinutes: Int,
-    val image: String,
-)
-
-/**
- * A project builder, builds projects in the background (via the `shepherd-build` script).
+ * A project builder, builds projects in the background, one at a time.
  */
 public interface BuilderClient {
     /**
-     * Starts a build manually.
+     * Queues a build.
      */
     public fun build(id: ProjectId)
 
@@ -215,7 +181,7 @@ public interface BuilderClient {
     public fun getBuildLog(id: ProjectId, buildNumber: Int): String
 
     /**
-     * Retrieve the last 30 builds for given project [id].
+     * Retrieve the kept builds of given project [id].
      * @return the list of builds, sorted by [Build.number] ascending.
      * @throws NoSuchProjectException if the project doesn't exist.
      */
@@ -262,7 +228,7 @@ public data class ProjectView(
 }
 
 /**
- * A build status, coming from Jenkins.
+ * A build status.
  */
 public enum class BuildResult {
     FAILURE,
@@ -395,8 +361,8 @@ public data class Stats(
  * on the host machine.
  * @property projectRuntimeQuota project runtime memory: sum of project runtime [Resources.memoryMb] vs how much memory is available for the project runtime.
  * @property totalQuota memory available both for project runtime and for project builds: the sum of
- * every project's runtime memory, plus [Config.buildResources] once, since Jenkins runs one build at
- * a time (`numExecutors` in `prod-box/jenkins/casc.yaml`), and none while there is no project.
+ * every project's runtime memory, plus [Config.buildResources] once, since [BuildWorker] runs one build at
+ * a time, and none while there is no project.
  * [MemoryUsageStats.limitMb] equals to [Config.memoryQuotaMb]
  */
 public data class ProjectMemoryStats(

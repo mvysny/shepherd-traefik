@@ -3,7 +3,6 @@ package com.github.mvysny.shepherd.api.containers
 import com.github.mvysny.shepherd.api.ClientFeatures
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
-import com.github.mvysny.shepherd.api.Resources
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
 import java.io.InputStream
@@ -11,7 +10,7 @@ import java.util.EnumSet
 
 /**
  * A [RuntimeContainerSystem] that runs nothing: it remembers which projects exist and which run, so
- * a test drives [com.github.mvysny.shepherd.api.JenkinsBasedShepherdClient] without Docker.
+ * a test drives [com.github.mvysny.shepherd.api.DockerShepherdClient] without Docker.
  * Supports what [TraefikDockerRuntimeContainerSystem] supports.
  */
 class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
@@ -54,12 +53,10 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
         slugs[id] = slug.readBytes()
     }
 
-    /** The builder's cap [capBuilder] last set. */
-    var builderCap: Resources? = null
+    /** What [getBuildImage] answers: a real image for a test that builds. */
+    var herokuishImage: String = "docker.io/gliderlabs/herokuish:test"
 
-    override fun capBuilder(resources: Resources): Resources = resources.also { builderCap = it }
-
-    override fun getBuildImage(): String = "docker.io/gliderlabs/herokuish:test"
+    override fun getBuildImage(): String = herokuishImage
 
     override fun getRunLogs(id: ProjectId): String = "Started ${id.id}"
 

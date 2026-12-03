@@ -5,29 +5,27 @@
 # Prerequisites (all done for you by `./install`; listed here so this file stands
 # alone if you ever bring the stack up on a hand-prepared box):
 # 1. Installed docker
-# 2. The folders under `/var/opt/shepherd`, `/etc/shepherd/config.json`, and Jenkins' password in
-#    `/etc/shepherd/jenkins/admin-password`, owned by uid 1000
+# 2. The folders under `/var/opt/shepherd`, and `/etc/shepherd/config.json`
 # 3. Created private network: `docker network create admin.int`
-# 4. The AppArmor profile shepherd-jenkins loaded, from `jenkins/shepherd-jenkins.apparmor`
-# 5. `.env` beside this file: `SHEPHERD_DOMAIN`, config.json's hostDNS; `SHEPHERD_ACME_EMAIL`, its
+# 4. `.env` beside this file: `SHEPHERD_DOMAIN`, config.json's hostDNS; `SHEPHERD_ACME_EMAIL`, its
 #    adminEmail; `SHEPHERD_CERT_RESOLVER`, `default_shepherd` on v-herd.app and empty on the testbed;
 #    `SHEPHERD_ACME_CASERVER`, Let's Encrypt's production directory, or staging's on a test box.
 #    On v-herd.app the Cloudflare token in `/etc/shepherd/traefik/cloudflare-token`; on the testbed
 #    the self-signed wildcard in `/var/opt/shepherd/tls-certificates` and `dynamic/testbed.yaml` there
-# 6. The admin's build in `/var/opt/shepherd/admin-image`, which `../install-box` ships from the
+# 5. The admin's build in `/var/opt/shepherd/admin-image`, which `../install-box` ships from the
 #    dev box (not `./install`)
 #
-# `./install` brings up Traefik and Jenkins, and `../install-box` the admin; `docker compose up -d`
-# brings up all three. Any service, Traefik included, may be recreated: Traefik runs on the host's
+# `./install` brings up Traefik, and `../install-box` the admin; `docker compose up -d` brings up
+# both. Any service, Traefik included, may be recreated: Traefik runs on the host's
 # network and joins no app's (D_network_per_project).
 
 # The project's name, pinned: unset, Compose takes the folder's, and a renamed folder would make a new
-# project that finds int_traefik, int_jenkins and int_shepherd taken by the old one.
+# project that finds int_traefik and int_shepherd taken by the old one.
 name: shepherd
 
 networks:
   admin.int:
-    # A network private to the Shepherd administrative tools: Jenkins and Shepherd-java.
+    # A network private to the Shepherd administrative tools: the admin.
     # No hosted app has access to this network.
     # Don't forget to create this network via `docker network create admin.int`
     external: true
@@ -100,51 +98,6 @@ services:
       - /var/opt/shepherd/tls-certificates:/tls-certificates
       # The Cloudflare token, which install-box hands over and `install` keeps here.
       - /etc/shepherd/traefik:/run/secrets:ro
-  jenkins:
-    # Built on the box from ./jenkins: upstream's LTS, the plugins in plugins.txt, configured by
-    # casc.yaml at every start. `install` builds it; `docker compose build --pull jenkins` rebuilds
-    # it on the newest LTS and plugins. Never pulled: no registry has it.
-    build: ./jenkins
-    image: shepherd-jenkins
-    pull_policy: never
-    container_name: int_jenkins
-    volumes:
-      # All Jenkins data - projects, config, plugins - is stored here
-      - /var/opt/shepherd/jenkins_home:/var/jenkins_home
-      # The admin account's password, which casc.yaml reads as ${admin-password}, and the token
-      # shepherd-build shows the admin, deploy-token; `install` writes both.
-      - /etc/shepherd/jenkins:/run/secrets:ro
-      # Rootless podman's store, where each build runs: the herokuish image and every project's
-      # build cache (jenkins/storage.conf).
-      - /var/opt/shepherd/podman:/var/opt/shepherd/podman
-    # No Docker socket: each build runs on rootless podman in here, and these four are what that
-    # needs, with no added capability and not --privileged (R_nested_podman). seccomp: Docker's
-    # profile refuses the user namespace. AppArmor: a profile `install` loads, unconfined but for
-    # user namespaces, as Ubuntu's own podman profile; docker-default refuses podman's overlay
-    # mount. systempaths: crun mounts the build's own /proc, which Docker's masks forbid. The
-    # tun device: pasta, the build's network.
-    security_opt:
-      - seccomp=unconfined
-      - apparmor=shepherd-jenkins
-      - systempaths=unconfined
-    devices:
-      - /dev/net/tun
-    # podman's run state, on a tmpfs: empty at every start of the container, as a login's /run/user is
-    # at every boot. On the container's own disk it would outlive a reboot of the box, which restarts
-    # int_jenkins rather than recreating it, and podman would then refuse every build: "an unhandled
-    # reboot has occurred".
-    environment:
-      - XDG_RUNTIME_DIR=/run/user/1000
-    tmpfs:
-      - /run/user/1000:uid=1000,gid=1000,mode=0700
-    # Hidden: no router and no published port. The admin reaches it at http://jenkins:8080 on
-    # admin.int; the operator through an SSH tunnel (docs/operate/configuration.md).
-    networks:
-      - admin.int
-    labels:
-      # Traefik routes every container it sees unless told not to, Jenkins included.
-      - "traefik.enable=false"
-    restart: always
   shepherd:
     # The admin, built on the box from what ../install-box ships from the dev box into
     # /var/opt/shepherd/admin-image (the Dockerfile at this repo's root). `docker compose build --pull
@@ -170,9 +123,8 @@ services:
     labels:
       # No TLS label: the https entrypoint's defaults serve the wildcard (D_wildcard_cert).
       - "traefik.http.routers.admin_shepherd.entrypoints=https"
-      # /jenkins/ is Jenkins' alone, on admin.int: Traefik answers it with a 404 (D_deploy_endpoint).
       # The domain is .env's, which `install` writes from config.json.
-      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN}`) && !PathPrefix(`/jenkins`)"
+      - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN}`)"
       # The bare domain hosts nothing: over https and plain http alike, it redirects to the guide that
       # GitHub Pages publishes from docs/. The routers sit on the admin's container only because a
       # router needs one; no request reaches the admin. The admin refuses the bare domain as a

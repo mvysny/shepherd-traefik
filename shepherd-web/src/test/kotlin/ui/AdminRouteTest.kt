@@ -42,7 +42,7 @@ class AdminRouteTest : AbstractAppTest() {
         val stats = { _get<ShepherdStatsTable>().element.textRecursively }
         expect(true, stats()) { stats().contains("Builder: StatsOK; ") }
         _get<Button> { text = "Shut Down" }._click()
-        _expectOne<Span> { text = "Shepherd is shut down, you can now update the host machine. Note that updating Jenkins can abort the shutdown mode and resume Shepherd" }
+        _expectOne<Span> { text = "Shepherd is shut down, you can now update the host machine. Restarting the admin resumes the builds" }
         expect(true) { Bootstrap.getClient().builder.isShuttingDown() }
         expect(true, stats()) { stats().contains("Builder: StatsSHUT DOWN; ") }
     }

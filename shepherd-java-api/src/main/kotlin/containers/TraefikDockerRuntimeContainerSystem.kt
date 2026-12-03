@@ -5,7 +5,6 @@ import com.github.mvysny.shepherd.api.ExecException
 import com.github.mvysny.shepherd.api.Project
 import com.github.mvysny.shepherd.api.ProjectId
 import com.github.mvysny.shepherd.api.ProjectRuntime
-import com.github.mvysny.shepherd.api.Resources
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.ServiceType
 import com.github.mvysny.shepherd.api.exec
@@ -18,12 +17,10 @@ import java.util.EnumSet
  * Interacts with the [Shepherd-Traefik](https://github.com/mvysny/shepherd-traefik) system running via Docker+Traefik.
  * @property hostDNS the main/default DNS domain where Shepherd is running, e.g. `v-herd.app`.
  * @property runtimeImage the image every app runs on, with herokuish's `/start` (`prod-box/runtime`).
- * @property builderContainer Jenkins' container, inside which every build runs on podman.
  */
 public class TraefikDockerRuntimeContainerSystem(
     public val hostDNS: String,
     public val runtimeImage: String = "shepherd-runtime",
-    public val builderContainer: String = "int_jenkins",
 ) : RuntimeContainerSystem {
     private val ProjectId.dockerNetworkName: String get() = "${id}.shepherd"
     private val ProjectId.dockerContainerName: String get() = "shepherd_${id}"
@@ -59,14 +56,8 @@ public class TraefikDockerRuntimeContainerSystem(
     }
 
     override fun deleteBuildCache(id: ProjectId) {
-        val volume = "cache-${id.id}"
-        // As Jenkins' own user, whose rootless store holds the volume (D_rootless_build). Listed
-        // first: `podman volume rm` fails on a missing volume.
-        val volumes = exec("docker", "exec", "--user", "jenkins", builderContainer, "podman", "volume", "ls", "--quiet")
-        if (volume in volumes.lines()) {
-            // --force: a build still running on the volume goes with it.
-            exec("docker", "exec", "--user", "jenkins", builderContainer, "podman", "volume", "rm", "--force", volume)
-        }
+        // --force: a missing volume is no error.
+        exec("docker", "volume", "rm", "--force", "cache-${id.id}")
     }
 
     override fun updateProjectConfig(newProject: Project, oldProject: Project): Boolean {
@@ -126,7 +117,7 @@ public class TraefikDockerRuntimeContainerSystem(
                 }
             }
         }
-        // which image to run. Jenkins is configured to build to `dockerImageName`.
+        // which image to run: importSlug commits each build as `dockerImageName`.
         cmdline.add("${project.id.dockerImageName}:latest")
         return cmdline
     }
@@ -177,15 +168,6 @@ public class TraefikDockerRuntimeContainerSystem(
         } finally {
             DockerClient.rmForce(container)
         }
-    }
-
-    override fun capBuilder(resources: Resources): Resources {
-        val hostCpus = exec("docker", "info", "--format", "{{.NCPU}}").trim().toInt()
-        val cap = resources.copy(cpu = minOf(resources.cpu, hostCpus.toFloat()))
-        // --memory-swap as --memory: no swap, so an overrun is killed rather than thrashing.
-        exec("docker", "update", "--memory", "${cap.memoryMb}m", "--memory-swap", "${cap.memoryMb}m",
-            "--cpus", cap.cpu.toString(), builderContainer)
-        return cap
     }
 
     override fun getBuildImage(): String {

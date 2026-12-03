@@ -7,7 +7,7 @@ import kotlin.io.path.readText
 
 /**
  * An ed25519 key pair that clones one private project's repo ([GitRepo.private]): the repo's owner
- * adds [publicKey] on the forge as a read-only deploy key, and Jenkins clones with [privateKey].
+ * adds [publicKey] on the forge as a read-only deploy key, and the build clones with [privateKey].
  *
  * ```
  * val key = DeployKey.generate("shepherd@v-herd.app")

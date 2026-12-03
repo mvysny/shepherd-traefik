@@ -156,7 +156,7 @@ enum class Command(val argName: String) {
             println("Host Memory: Mem: ${stats.hostMemoryStats.memory}; Swap: ${stats.hostMemoryStats.swap}")
             println("Disk Usage: ${stats.diskUsage}")
             println("Backend system: ${client.description}")
-            println("Jenkins:")
+            println("Builds:")
             println("   Building: ${client.builder.getCurrentlyBeingBuilt()}; Queue: ${client.builder.getQueue()}")
             println("   Every build's cap: ${stats.buildResources}; ${stats.buildTimeoutMinutes} minutes")
             println("   Is shutting down: ${client.builder.isShuttingDown()}")
@@ -176,7 +176,7 @@ enum class Command(val argName: String) {
     },
 
     /**
-     * `shutdown`: puts Jenkins in quiet-down and returns once no build runs, so the box can be rebooted.
+     * `shutdown`: lets no further build start, and returns once no build runs, so the box can be rebooted.
      * It waits on the running build, never on the queue: quiet-down starts nothing queued, so the
      * queue may never empty, and the running build isn't in it.
      */

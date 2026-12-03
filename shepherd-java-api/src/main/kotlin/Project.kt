@@ -92,12 +92,12 @@ public data class Resources(
 }
 
 /**
- * How the project builds: `prod-box/jenkins/shepherd-build` runs a buildpack over its checkout
+ * How the project builds: [BuildWorker] runs a buildpack over its checkout
  * (`D_buildpack` in `design/decisions.md`), capped at [Config.buildResources], the same for every
  * project.
  * @property buildEnv build-time config vars for what a repo must not commit, such as
  * `VAADIN_OFFLINE_KEY`; what it can commit goes in its own `.env`. Each reaches the buildpack as
- * `BUILD_ENV_<name>` in the Jenkins job, then a file in herokuish's env dir, and lands in no image.
+ * a file in herokuish's env dir, and lands in no image nor the build log.
  * @throws IllegalArgumentException if a [buildEnv] name isn't a shell variable name.
  */
 @Serializable
@@ -123,7 +123,7 @@ private val envVarName = "[A-Za-z_][A-Za-z0-9_]*".toRegex()
  *
  * @property url where the project's sources come from
  * @property branch usually `master` or `main`
- * @property private Jenkins clones it with the project's own deploy key ([DeployKey]), which the
+ * @property private the build clones it with the project's own deploy key ([DeployKey]), which the
  * repo's owner adds on the forge. Neither half of the key is in the descriptor: [StateFolder.deployKeys]
  * holds it.
  * @throws IllegalArgumentException if [private] and [url] disagree: a private repo takes its SSH

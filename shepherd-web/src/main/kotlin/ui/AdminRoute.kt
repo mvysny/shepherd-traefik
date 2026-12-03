@@ -51,7 +51,7 @@ class AdminRoute : KComposite() {
             val building = builder.getCurrentlyBeingBuilt()
             if (building.isEmpty()) {
                 status.text =
-                    "Shepherd is shut down, you can now update the host machine. Note that updating Jenkins can abort the shutdown mode and resume Shepherd"
+                    "Shepherd is shut down, you can now update the host machine. Restarting the admin resumes the builds"
             } else {
                 status.text =
                     "Shepherd shutting down; waiting for the running build: ${building.joinToString { it.id }}"

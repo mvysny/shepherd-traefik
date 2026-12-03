@@ -1,7 +1,6 @@
 package com.github.mvysny.shepherd.api.containers
 
 import com.github.mvysny.shepherd.api.ExecException
-import com.github.mvysny.shepherd.api.Resources
 import com.github.mvysny.shepherd.api.ResourcesUsage
 import com.github.mvysny.shepherd.api.exec
 import com.github.mvysny.shepherd.api.fakeProject
@@ -23,8 +22,7 @@ import kotlin.test.expect
  * Runs a project through [TraefikDockerRuntimeContainerSystem] on the local Docker daemon, as on the
  * box. The app is the installer's Traefik image re-tagged `shepherd/<id>:latest`, since any image
  * that keeps running will do. A slug deploys onto a stand-in for `shepherd-runtime`: Traefik's Alpine
- * image with a `/start` that runs `/app/run`, and a herokuish label. A plain Traefik container stands
- * in for Jenkins' when the builder is capped.
+ * image with a `/start` that runs `/app/run`, and a herokuish label.
  */
 class RealDockerTest {
     companion object {
@@ -34,8 +32,7 @@ class RealDockerTest {
         private val id = project.id
         private val slugProject = fakeProject.copy(id = ProjectId("shepherd-test-$suffix-slug"))
         private val runtimeImage = "shepherd-test-runtime-$suffix"
-        private val builder = "shepherd-test-$suffix-jenkins"
-        private val system = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage, builder)
+        private val system = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage)
 
         @BeforeAll @JvmStatic fun buildImages() {
             exec("docker", "pull", "-q", TRAEFIK_IMAGE)
@@ -157,22 +154,12 @@ class RealDockerTest {
         expect(false) { DockerClient.containerExists("slug-${id.id}") }
     }
 
-    @Test fun capBuilder() {
-        exec("docker", "run", "-d", "--name", builder, TRAEFIK_IMAGE)
-        try {
-            val hostCpus = exec("docker", "info", "--format", "{{.NCPU}}").trim().toFloat()
-            val hostConfig = { exec("docker", "inspect", "-f", "{{.HostConfig.Memory}} {{.HostConfig.MemorySwap}} {{.HostConfig.NanoCpus}}", builder).trim() }
-            expect(Resources(512, hostCpus)) { system.capBuilder(Resources(512, 1024f)) }
-            expect("536870912 536870912 ${hostCpus.toLong() * 1_000_000_000}") { hostConfig() }
-            // a running builder takes a new cap
-            expect(Resources(1024, 1f)) { system.capBuilder(Resources(1024, 1f)) }
-            expect("1073741824 1073741824 1000000000") { hostConfig() }
-        } finally {
-            DockerClient.rmForce(builder)
-        }
-        assertThrows<ExecException> { system.capBuilder(Resources(512, 1f)) }
-        // with no builder, the cache can't be deleted, and that is no silent success
-        assertThrows<ExecException> { system.deleteBuildCache(id) }
+    @Test fun deleteBuildCache() {
+        val volume = "cache-${id.id}"
+        exec("docker", "volume", "create", volume)
+        system.deleteBuildCache(id)
+        expect("") { exec("docker", "volume", "ls", "--quiet", "--filter", "name=^$volume$").trim() }
+        system.deleteBuildCache(id) // no volume: nothing to delete
     }
 
     @Test fun getBuildImage() {
