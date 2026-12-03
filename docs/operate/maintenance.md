@@ -34,6 +34,15 @@ plugins stay as they are. One exception: a plugin dropped from `plugins.txt` sta
 `/var/opt/shepherd/jenkins_home/plugins` until that folder is emptied while Jenkins is stopped; the
 next start then copies in the image's plugins alone.
 
+### A forge's SSH host key
+
+Jenkins clones a private repo over SSH from github.com or gitlab.vaadin.com only, and checks the
+forge against the host key `installer/jenkins/casc.yaml` pins for it; any other host is refused. When
+a forge changes its key, every private project there fails to build with `Host key verification
+failed`. Take the new key from the forge's own published list (GitHub's is `gh api meta --jq
+.ssh_keys`), replace its line in `casc.yaml`, push it with `./install-box`, and rebuild Jenkins as
+above. Another forge is one more line there.
+
 ## The admin
 
 From the checkout on your own machine, at the commit you want on the box:

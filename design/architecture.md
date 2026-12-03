@@ -35,7 +35,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   too (`R_traefik`). It runs `shepherd-jenkins`, built on the box from `installer/jenkins/`:
   upstream's `lts-jdk21`, the plugins `plugins.txt` names, and `casc.yaml`, applied at every start,
   so nothing set in its UI survives a restart; and the build step, `shepherd-build`, on its `PATH`,
-  so Jenkins mounts nothing of the repo. Its one account's password is
+  so Jenkins mounts nothing of the repo. `casc.yaml` pins github.com's and gitlab.vaadin.com's SSH
+  host keys, so a private repo clones from those two alone (`D_private_repos`). Its one account's password is
   `/etc/shepherd/jenkins/admin-password`, mounted at `/run/secrets` (`D_single_operator`), beside
   `deploy-token`, which its build step shows the admin (`D_deploy_endpoint`). It holds no Docker
   socket: every build runs on rootless podman inside it, as Jenkins' uid 1000, its store mounted
@@ -56,7 +57,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   image, and the admin hands the build step the image the label names, so the pin lives in the
   `Dockerfile` alone and a new pin rebuilds it; an app moves onto a new one at its next build.
 - Per project `<id>`: the descriptor `/var/opt/shepherd/admin/projects/<id>.json`, the source of
-  truth; the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`, in
+  truth; a private one's deploy key, its private half, in `/var/opt/shepherd/admin/deploy-keys/<id>`,
+  and its copy in Jenkins, credential `deploy-<id>` (`D_private_repos`); the network `<id>.shepherd`, joined by the app alone; the cache volume `cache-<id>`, in
   Jenkins' podman store (`D_buildpack`); the image `shepherd/<id>`, on `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's
   restart policy.
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, root-only,
@@ -72,8 +74,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   every `cache-<id>`, its files owned by Jenkins' subordinate uids; Traefik's certificates; and
   `admin`, the admin's state,
   root-only and mounted read-write into `int_shepherd` at the same path: the descriptors in
-  `projects/`, the user registry `users.json`, the admin's random password `admin-password`
-  (`D_admin_state`, `D_admin_login`). The admin writes each file
+  `projects/`, the deploy keys in `deploy-keys/`, 0700 with each key 0600 (`D_private_repos`), the
+  user registry `users.json`, the admin's random password `admin-password` (`D_admin_state`,
+  `D_admin_login`). The admin writes each file
   atomically, and nothing else writes them: the operator changes a descriptor through
   `shepherd-cli update -f -`.
 - **`/etc/apparmor.d/shepherd-jenkins`**, the profile `int_jenkins` runs under, which `install`
@@ -96,6 +99,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   the project id, its build step calls `shepherd-build <id>`) with
   `TraefikDockerRuntimeContainerSystem` (the `docker` CLI: networks, `docker run` with Traefik
   labels, logs and stats, and `docker update` of `int_jenkins`).
+- A private project's deploy key is made by `ShepherdClient.generateDeployKey()`, `ssh-keygen` in
+  `int_shepherd`, and stored by `DeployKeyFolder`; `SimpleJenkinsClient` pushes it to Jenkins'
+  credentials REST API as `deploy-<id>`, which the job's SCM names (`D_private_repos`).
 - In `shepherd-web`, global services live in the `Services` singleton, set once at boot; the tests
   swap in fakes through `Services.newFake()`.
 - The build step is a script Jenkins runs, not admin code: it reaches the admin only over HTTP, at
@@ -109,7 +115,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 **A commit lands** (every five minutes, per project):
 
 1. Jenkins' git trigger sees the branch moved and runs the job, which exports the project's build
-   env vars and calls `shepherd-build <id>` in the checkout.
+   env vars and calls `shepherd-build <id>` in the checkout. A private repo's poll and clone go over
+   SSH with credential `deploy-<id>`, against the host keys `casc.yaml` pins.
 2. `shepherd-build` calls the admin's `/jenkins/projects/<id>/build`, which caps `int_jenkins` at
    `buildResources` and answers it, with `buildTimeoutMinutes` and the herokuish image
    `shepherd-runtime` was built on (`D_quota`). Then it streams the checkout and the env vars into a
@@ -138,20 +145,25 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 
 1. `ShepherdClient.validate()` checks the reserved ids (`D_admin_namespace`), the per-project
    maxima, the box's memory quota with this project added, and what the backend supports.
-2. The descriptor is written to `/var/opt/shepherd/admin/projects/<id>.json`.
+2. The descriptor is written to `/var/opt/shepherd/admin/projects/<id>.json`, and a private
+   project's deploy key to `deploy-keys/<id>`: the one the web form made when *private* was ticked,
+   or a new one, which `shepherd-cli create` prints.
 3. The network `<id>.shepherd` is created.
-4. The Jenkins job is created and its first build started.
+4. A private project's credential `deploy-<id>` is pushed to Jenkins, the Jenkins job is created and
+   its first build started.
 
-**A project is saved** (`updateProject`): the descriptor is rewritten first; then a change to what
+**A project is saved** (`updateProject`): a private project's credential is pushed to Jenkins
+again first, so a Jenkins that lost it gets it back, and a project that lost its key file fails
+before anything changes; then the descriptor is rewritten; then a change to what
 the build sees starts a Jenkins build, a change only to the runtime restarts the container, and
 anything else (a description, an owner) does neither.
 
 **A project is deleted** (web admin or `shepherd-cli delete`): its Jenkins job goes first, so no
 poll starts another build, its workspace wiped just before it, since Jenkins' delete keeps that
-last checkout (`R_jenkins_image`); then `cache-<id>`, removed from Jenkins' podman store by a `docker exec`
+last checkout (`R_jenkins_image`), and its credential `deploy-<id>` after it; then `cache-<id>`, removed from Jenkins' podman store by a `docker exec`
 into `int_jenkins` as `jenkins`, since the admin's Docker sees none of podman's volumes; then the
 container `shepherd_<id>`, the image `shepherd/<id>` with any untagged one of the project's, and
-the network `<id>.shepherd`; the descriptor last. A project registered later under the same id starts with nothing of this one's.
+the network `<id>.shepherd`; a private project's key file; the descriptor last. A project registered later under the same id starts with nothing of this one's.
 
 ## Where to start reading
 

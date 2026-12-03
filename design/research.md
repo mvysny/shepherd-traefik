@@ -1,4 +1,4 @@
-# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout; and the PaaS products surveyed before building on it
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys; and the PaaS products surveyed before building on it
 
 What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
 is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
@@ -1257,6 +1257,63 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
 - A job's SCM poll resumed after a reboot of the box restarted Jenkins' container: a commit after
   it started a build "by an SCM change" within the poll's 5 minutes. **[verified 2026-12-02,
   `lts-jdk21`]**
+- The git client plugin verifies an SSH host key by one of four strategies, *Accept first
+  connection*, *Known hosts file*, *Manually provided keys* and *No verification*, and defaults to
+  *Known hosts file*. Configuration as code sets the third as
+  `security.gitHostKeyVerificationConfiguration.sshHostKeyVerificationStrategy.manuallyProvidedKeyVerificationStrategy.approvedHostKeys`,
+  `known_hosts` lines in a block scalar. **[docs — jenkinsci/git-client-plugin README, 2026-12-03]**
+- Under the default, with no `known_hosts` in Jenkins' home, a clone of `git@github.com:` logged
+  "Verifying host key using known hosts file" and failed with "No ED25519 host key is known for
+  github.com and you have requested strict checking. Host key verification failed.": it neither asks
+  nor accepts. **[verified 2026-12-03, git-client 6.7.1]**
+- With the manual strategy, the log reads "Verifying host key using manually-configured host key
+  entries"; github.com and gitlab.vaadin.com, each pinned by its ed25519 line alone, got through to
+  the sign-in, and bitbucket.org, not listed, failed "Host key verification failed". Jenkins keeps
+  the setting in `org.jenkinsci.plugins.gitclient.GitHostKeyVerificationConfiguration.xml`.
+  **[verified 2026-12-03, git-client 6.7.1]**
+- A job's SCM names an SSH credential by `credentialsId`; the clone logs "using GIT_SSH to set
+  credentials" and passes the key in a temp file under `workspace/<job>@tmp`, and after the clone no
+  file under `workspace*` held it. `doWipeOutWorkspace` leaves that `@tmp` folder, empty.
+  **[verified 2026-12-03, `lts-jdk21`]**
+- A job whose credential is gone logs `Warning: CredentialId "<id>" could not be found.` and clones
+  without one, and then without the pinned host keys too: plain `ssh` failed "Host key verification
+  failed". **[verified 2026-12-03, `lts-jdk21`]**
+- The credentials plugin's REST API, on Jenkins' own store and its global domain: a POST of a
+  credential's XML to `credentials/store/system/domain/_/createCredentials` creates it, to
+  `…/credential/<id>/config.xml` replaces it, and a POST to `…/credential/<id>/doDelete` deletes it;
+  a GET of `…/credential/<id>/api/json` answers 404 for none. An SSH key is a
+  `BasicSSHUserPrivateKey` of scope `GLOBAL` with a `DirectEntryPrivateKeySource`.
+  **[verified 2026-12-03, `lts-jdk21`]**
+- Such a credential lands in `jenkins_home/credentials.xml`, and survived
+  `docker compose up -d --force-recreate jenkins` with a `casc.yaml` that declares no credentials:
+  the next poll cloned with it. **[verified 2026-12-03, `lts-jdk21`]**
+
+## R_deploy_keys — GitHub's and GitLab's deploy keys, and their SSH host keys
+
+- GitHub: the repo → *Settings* → the sidebar's *Deploy keys* → *Add deploy key*, with a *Title*, a
+  *Key* and *Allow write access*. "Deploy keys are read-only by default". **[docs — GitHub,
+  "Managing deploy keys", 2026-12-03]**
+- GitHub takes a deploy key on one repo only: "You can't reuse a deploy key for multiple
+  repositories"; adding one in use is the error *Key already in use*. **[docs — GitHub, "Managing
+  deploy keys" and "Error: Key already in use", 2026-12-03]**
+- Adding one takes the repo's admin, since only an admin sees its *Settings* tab. **[unverified]**
+- GitHub's sudo mode re-authenticates before "adding a new SSH key"; whether before a deploy key
+  too, the page doesn't say. **[docs — GitHub, "Sudo mode", 2026-12-03]**
+- An organisation can forbid deploy keys; `gh api orgs/vaadin` answers
+  `deploy_keys_enabled_for_repositories: true`. **[verified 2026-12-02]**
+- GitHub answers a clone with a key it holds on no repo with `git@github.com: Permission denied
+  (publickey).`, and so a repo's deploy key once it is deleted. **[verified 2026-12-03]**
+- GitHub publishes its SSH host keys in `GET /meta`, `ssh_keys`, with their fingerprints in
+  `ssh_key_fingerprints`. **[verified 2026-12-03]**
+- GitLab: the project → *Settings* → *Repository* → *Deploy keys* → *Add new key*, for the
+  Maintainer or Owner role; *Grant write permissions to this key* is an opt-in checkbox. A deploy
+  key is "Shareable between multiple projects, even those in different groups". **[docs — GitLab,
+  "Deploy keys", 2026-12-03]**
+- gitlab.vaadin.com runs GitLab 19.4.10 Community Edition; deploy keys and deploy tokens are in
+  every tier. **[verified 2026-12-02, `glab api version`]**
+- gitlab.vaadin.com answers SSH on port 22 with RSA, ECDSA and ED25519 host keys, the same three
+  from the dev box and from v-herd.app, and refuses a key it doesn't hold with `Permission denied
+  (publickey)`. **[verified 2026-12-03]**
 
 ## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
 

@@ -35,7 +35,7 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Invariants
 
-- **The naming contract is load-bearing**: container `shepherd_<id>`, image `shepherd/<id>`, network `<id>.shepherd`, cache volume `cache-<id>`, admin containers `int_*` on `admin.int`. With no scheduler or registry, a rename strands every running project. See `D_docker_traefik`.
+- **The naming contract is load-bearing**: container `shepherd_<id>`, image `shepherd/<id>`, network `<id>.shepherd`, cache volume `cache-<id>`, a private project's Jenkins credential `deploy-<id>`, admin containers `int_*` on `admin.int`. With no scheduler or registry, a rename strands every running project. See `D_docker_traefik`.
 - **The platform names a project's build cache; the repo never does.** Isolation is a property of the build command. See `D_buildpack`.
 - **No firewall on the box.** ufw stays off and nothing but Docker writes iptables or nftables rules; the hosting provider's firewall filters the box. See `D_hosting_firewall`.
 - **Traefik runs on the host's network and joins no app network**, so a project's network is the admin's to create before each `docker run`. See `D_network_per_project`.

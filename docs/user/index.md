@@ -31,7 +31,8 @@ colleagues. Anyone with a `@vaadin.com` Google account can host apps there. Your
   so yours may wait for another project's.
 - **Your own domain**, with a certificate of its own, if you want one: see
   [Custom domains](project-settings.md#custom-domains).
-- **Public repos only.** v-herd.app clones your repo over `https://` without credentials.
+- **Public repos, and private ones on GitHub and gitlab.vaadin.com**, which v-herd.app clones with
+  a read-only key you add to the repo: see [Private repos](private-repos.md).
 - **No database**, and **no backups**. Your app's disk is a fresh copy of the build at every deploy, and
   the box itself is not backed up. Keep your code in git, and keep nothing on v-herd.app you can't
   rebuild.
@@ -44,4 +45,5 @@ colleagues. Anyone with a `@vaadin.com` Google account can host apps there. Your
 - [Rehearse the build locally](rehearse-locally.md): the same build, on your own machine.
 - [Project settings](project-settings.md): memory, environment variables, the Vaadin licence key,
   custom domains.
+- [Private repos](private-repos.md): the deploy key v-herd.app clones a private repo with.
 - [Builds and logs](builds-and-logs.md): when builds run, where to look, and what usually goes wrong.

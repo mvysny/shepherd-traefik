@@ -80,6 +80,33 @@ A fuller one, with runtime and build-time environment variables and a custom dom
 }
 ```
 
+## A private project
+
+A private repo takes its SSH clone URL and `"private": true`, and nothing else; the descriptor never
+holds a key:
+
+```json
+  "gitRepo": {
+    "url": "git@github.com:vaadin/my-demo.git",
+    "branch": "main",
+    "private": true
+  },
+```
+
+`create` makes the project's deploy key and prints it last, with the repo's page where its owner adds
+it, read-only ([Private repos](../user/private-repos.md)):
+
+```
+my-demo clones with this deploy key: its repo's owner adds it, read-only, at https://github.com/vaadin/my-demo/settings/keys
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI… shepherd@v-herd.app
+```
+
+Until the key is on the repo, the project's builds fail with `Permission denied (publickey)`.
+`shepherd-cli deploy-key -p PROJECT_ID` prints the key again, and with `--new` replaces it first; the
+repo's owner then swaps the new one in. Its private half lives in
+`/var/opt/shepherd/admin/deploy-keys/<id>`, and Jenkins holds a copy, credential `deploy-<id>`, which
+every `update` of the project pushes again.
+
 ## Updating a project
 
 Don't edit the project's descriptor in place: export it, edit the copy, and hand it back:

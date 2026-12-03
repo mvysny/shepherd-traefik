@@ -63,8 +63,7 @@ Rehearsed on the testbed first; the https half first runs on the real box, which
 until the first colleague's project lands. Everything in the next paragraph waits until before
 v-herd.eu's projects move.
 
-What it must add to v2: private repos (v2's `ClientFeatures` says unsupported, although Jenkins
-clones; `private-repo-credentials.md`); Postgres as a container on the project's network
+What it must add to v2: private repos (written and run on the testbed, `D_private_repos`); Postgres as a container on the project's network
 (`postgres-support.md`); https on custom domains (`D_custom_https`, written and run against Pebble);
 build-failure mail (`build-failure-notifications.md`).
 

@@ -20,7 +20,7 @@ one of the Vaadin Boot examples, which already have them:
      digits and `-`, at most 54 characters. Ids that start with `admin` or end in `-admin` are
      reserved. You can't change the id later.
    - **The git repository URL**: the `https://` URL you would `git clone`. You can't change it later
-     either.
+     either. A private repo takes its SSH URL instead: see [Private repos](private-repos.md).
    - **The branch** to follow, usually `main` or `master`.
    - **The memory**: 256 MB is a good start for a Vaadin app. See [Memory](project-settings.md#memory).
 

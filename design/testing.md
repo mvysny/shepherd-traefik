@@ -91,6 +91,9 @@ trimmed.
 - **Repos come from `git daemon` on the VM**: copies of `testbed/hello-maven` under `/srv/git`,
   committed to in place, served by a systemd unit so that they survive a reboot, and cloned by
   Jenkins at `git://<admin.int's gateway>/<name>`.
+- **A private repo is the owner's `mvysny/shepherd-private-test` on GitHub**, a private copy of
+  `testbed/hello-maven`, pushed to from the dev box with `gh`'s credentials; a test box's deploy key
+  is added to it by hand, and removed after the run.
 - **The web admin is driven from the dev box's headless browser**, through an SSH tunnel to
   `int_shepherd`'s address on `admin.int`, port 8080: Traefik's router wants
   `Host: admin.shepherd2.test`, which the browser does not send without an `/etc/hosts` line. That
@@ -744,3 +747,34 @@ network with both entrypoints and the `https` entrypoint's TLS, and a stand-in f
   `/jenkins/x` and a host no router names got Traefik's 404.
 - **It does not prove**: Traefik on the host's network, the wildcard from a resolver on the bare
   domain (the wildcard pair names it as its main domain, `D_wildcard_cert`), or a run on the testbed.
+
+### private-repo — a private GitHub repo cloned with its deploy key, through Jenkins recreated
+
+**Run 2026-12-03**, on `f694250`'s install, with `mvysny/shepherd-private-test`; the project
+`private-test` registered through the CLI. What Jenkins did is research: new bullets in
+`R_jenkins_image`, and `R_deploy_keys`.
+
+- **Create**: `create -f -` printed the repo's `settings/keys` page and the key, wrote
+  `deploy-keys/private-test` 0600 in a 0700 folder, a descriptor holding `"private": true` and no
+  key, and credential `deploy-private-test` in Jenkins.
+- **Before the key was on the repo**, build #1 logged "using credential deploy-private-test",
+  "Verifying host key using manually-configured host key entries", and failed with `git@github.com:
+  Permission denied (publickey).`
+- **With the key added**, read-only, through GitHub's UI by the click path of
+  `docs/user/private-repos.md`, build #2 cloned and built, and the app answered at
+  `private-test.shepherd2.test`. Its image held no `.git` and no private key; nor did any file under
+  Jenkins' `workspace*` once the clone was done.
+- **Jenkins recreated**, `docker compose up -d --force-recreate jenkins`: `credentials.xml` still
+  held the credential, and a commit pushed after it was cloned by a build "Started by an SCM
+  change", the poll reaching the repo with the key.
+- **Its credential deleted by hand**, through the REST API: a build failed with `CredentialId
+  "deploy-private-test" could not be found`; an `update` with no change created it again, and the
+  next build cloned.
+- **`deploy-key --new`**: the next build failed with `Permission denied (publickey)`; with the
+  new key swapped in on the repo, through `gh api`, the one after cloned.
+- **Delete** took the job, the credential, the key file, the descriptor and the container. **Left
+  behind**: `workspace/private-test@tmp`, empty, where the clone kept its temporary key; the delete
+  wipes `workspace/<id>` alone.
+- **It does not prove**: the web admin's form and the project page on the box (Karibu's tests cover
+  them), gitlab.vaadin.com past the sign-in (`RealJenkinsTest` gets that far with a key it holds
+  on no repo), a Jenkins whose `jenkins_home` was wiped, and the cutover's six repos.

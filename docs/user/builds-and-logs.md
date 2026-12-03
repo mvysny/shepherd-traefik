@@ -1,7 +1,7 @@
 ---
 title: Builds and logs
 parent: Host your app
-nav_order: 5
+nav_order: 6
 ---
 
 # Builds and logs
@@ -31,6 +31,7 @@ The previous version keeps running. Read the build's log from the bottom up. The
 | `no pom.xml, build.gradle or build.gradle.kts, and no buildpack named` | The build file isn't at the root of the repo, or the buildpack isn't named: [Which buildpack](prepare-your-repo.md#which-buildpack) |
 | `Task 'stage' not found` | A Gradle build needs a `stage` task: [Vaadin Boot, Gradle](prepare-your-repo.md#vaadin-boot-gradle) |
 | a Vaadin licence error | `VAADIN_OFFLINE_KEY` is missing or isn't the server key: [Vaadin Pro and Prime components](project-settings.md#vaadin-pro-and-prime-components) |
+| `Permission denied (publickey)` | A private repo's deploy key isn't on the repo: [Private repos](private-repos.md#later) |
 | it stops after 15 minutes | Something hangs, or downloads far too much; [rehearse it locally](rehearse-locally.md) and time it |
 
 ## When the app doesn't come up

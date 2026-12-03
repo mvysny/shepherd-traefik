@@ -9,9 +9,10 @@ nav_order: 3
 ## config.json
 
 The admin reads `/etc/shepherd/config.json`, which `install` writes once and never again: from then on
-it is yours to edit, and the admin only reads it. The admin's own state, every project's descriptor
-and the user registry, lives in `/var/opt/shepherd/admin`; that is the admin's, not for editing by
-hand (see [shepherd-cli](shepherd-cli.md#updating-a-project)). As `install` writes it for v-herd.app:
+it is yours to edit, and the admin only reads it. The admin's own state, every project's descriptor,
+each private project's deploy key and the user registry, lives in `/var/opt/shepherd/admin`; that is
+the admin's, not for editing by hand (see [shepherd-cli](shepherd-cli.md#updating-a-project)). As
+`install` writes it for v-herd.app:
 
 ```json
 {

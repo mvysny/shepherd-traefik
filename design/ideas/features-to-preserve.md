@@ -39,7 +39,7 @@ things v2 claims and does not do: runtime env vars (`F_runtime_env`), build caps
 | `F_build_history` ⁿᵉʷ | Past builds and each one's log | Jenkins' job history, console log with the git SHA; `shepherd-cli builds` / `buildlog`; the web admin's builds page; kept 3 days (`LogRotator`) | unchanged | ✅ |
 | `F_build_timeout` ⁿᵉʷ | A hung build is killed | 15 minutes, absolute (build-timeout plugin, in the job XML) | `config.json`'s `buildTimeoutMinutes`, 15 by default, cut by `timeout` inside the build container; Jenkins' own timeout a 60-minute backstop (`D_build_timeout`, `testing.md` → *build-timeout*) | 🧪 |
 | `F_build_notify` ⁿᵉʷ | Mail a project's admins when its build fails | a `Mailer` publisher in the job XML, to the owner and `additionalAdmins`; **the installer configures no SMTP**, so nothing leaves the box | `build-failure-notifications.md` | 🕳️ |
-| `F_private_repos` ⁿᵉʷ | Build a private repo with a credential per project | the job XML carries `gitRepo.credentialsID`, but `ClientFeatures` says unsupported, so `validate()` refuses it | `private-repo-credentials.md` | 🔧 |
+| `F_private_repos` ⁿᵉʷ | Build a private repo with a credential per project | the job XML carries `gitRepo.credentialsID`, but `ClientFeatures` says unsupported, so `validate()` refuses it | a deploy key per project, made by the admin; GitHub and gitlab.vaadin.com, their host keys pinned (`D_private_repos`, `testing.md` → *private-repo*) | 🧪 |
 
 **`F_build_mem_limit` and `F_build_cache` were never what v2's code says.** Both rest on flags
 `docker build` accepts and BuildKit drops or leaves unused (`R_buildkit_flags`). v2 builds have run

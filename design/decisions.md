@@ -306,6 +306,109 @@ shepherd2-dokku, where every tick left a build record behind and needed a filter
 The cost. **Deploy latency is the poll interval**, five minutes, and that is accepted. **Jenkins is
 the heaviest component on the box**, and exists for this requirement and for one build at a time.
 
+## D_private_repos — Why does a private repo clone with a deploy key per project, made by the admin?
+
+A private repo, on GitHub or gitlab.vaadin.com and nowhere else (the owner, 2026-12-02), clones
+over SSH with an ed25519 key pair the admin makes for that one project. The admin keeps the private
+half; the user only ever handles the public half, which the repo's owner adds to the repo as a
+read-only deploy key. Jenkins clones with a copy of the private half, credential `deploy-<id>`,
+and the build never sees it: `shepherd-build` streams the checkout without `.git` into the build
+container (`D_rootless_build`). This is the one place a hosted repo's owner must do something for
+Shepherd (`D_poll_scm`), once.
+
+**What it buys.**
+
+- **One repo per key, read-only.** GitHub refuses a deploy key already on another repo
+  (`R_deploy_keys`), so a key per project is what GitHub wants anyway; GitLab would share one, a key
+  per project still holds it to one repo. Both make a deploy key read-only unless write access is
+  ticked.
+- **No secret crosses the browser**: the public key goes out, nothing comes in.
+- **No ownership check to write.** The credential's id derives from the project's, never typed, so
+  a project can't name another's. A project registered from someone else's private repo gets a key
+  that repo's owner will never add, so it never clones.
+- **No box admin per repo, no expiry, no rotation chores.** Revoking is the repo's owner deleting the
+  deploy key on the forge.
+- **The same on both forges**, checked 2026-12-02: the Vaadin GitHub org allows deploy keys (`gh api
+  orgs/vaadin` answers `deploy_keys_enabled_for_repositories: true`), and gitlab.vaadin.com runs
+  GitLab 19.4.10 Community Edition (`glab api version`), whose every tier has them. Adding one takes
+  a repo's admin on GitHub and a Maintainer on GitLab: a demo's owner usually is; a vaadin org repo
+  whose user isn't asks its admin, once.
+
+**Who holds the risk**: a hole in Jenkins takes every key with it, read access to each private
+repo, as under any of the options below; Jenkins is patched only as fast as upstream publishes
+(`D_docker_traefik`). A key per repo bounds it to read access on those repos, never to a person's
+account.
+
+**Where the pieces live** (the owner, 2026-12-03):
+
+- **The descriptor holds the flag alone, `gitRepo.private`, neither half of the key.** A private
+  half there would ride `D_admin_state`'s edit path, `show -p <id>` → an editor → `update -f -`,
+  through the operator's terminal and temp file, and every `update` would have to bring it back
+  intact, with no good meaning for a file that dropped it; and every listing and `validate()` loads
+  every descriptor, so the key would travel wherever a project is printed or logged. The public half
+  is derived, `ssh-keygen -y`: a stored copy is one that can disagree.
+- **The private half lives in the admin's state, `deploy-keys/<id>`, and Jenkins holds a copy**,
+  pushed with the job at each create and update. The project's page shows the public key for as long
+  as the project lives, and Jenkins' API hands no secret back, so the public half would need a home
+  outside Jenkins anyway; and the descriptor is the source of truth Jenkins is converged onto, the
+  credential one more thing pushed with the job. Not the reason: a rebuilt or recreated
+  `int_jenkins` loses nothing either way, `jenkins_home` being a bind mount, and a credential made
+  through the API survives a recreated container (`R_jenkins_image`). The admin's copy guards
+  against a wiped `jenkins_home`, and would keep the keys with the descriptors should an uninstall
+  ever keep the projects. **The second copy opens nothing new**: the admin drives Jenkins as its
+  admin, and a Jenkins admin reads any credential, through the script console or a job that uses
+  it, so a hole in the admin reaches every key already. Uninstall removes it with the rest of the
+  admin's state (`D_admin_state`); after a reinstall each private project's owner adds a new key.
+- **`ShepherdClient` makes the pair, with `ssh-keygen` from Ubuntu's `openssh-client` in
+  `shepherd-admin`**, so the web admin and the CLI share one keygen; rather than hand-encoding
+  OpenSSH's private-key format, or a library for it.
+- **The web form makes the key when *private* is ticked, not at *Save***, and hands it to
+  `createProject`, so the key is on the forge before the first poll and the first build clones. The
+  CLI has no such moment: `create` makes one and prints it, and the first poll fails until the owner
+  adds it.
+
+**A private repo takes its SSH URL, and an SSH URL a private repo**: no forge serves SSH without a
+key. Since a project's URL can't change after it is created, neither can `private`: switching
+between the two is deleting the project and registering it again.
+
+**SSH checks the forge against host keys this repo pins**, in `installer/jenkins/casc.yaml`, through
+the git client plugin's *Manually provided keys* strategy; any other host is refused, never asked
+about and never trusted at first sight (`R_jenkins_image`). The keys are public, fine in a public
+repo; a forge that changes its key is updated there by hand (the owner, 2026-12-03), and another
+forge is one more line. The ed25519 key alone, as the plugin's own sample pins, which OpenSSH then
+negotiates. Each came from where it can't be forged:
+
+- github.com's from `gh api meta` (`ssh_keys`), GitHub's own API over TLS, 2026-12-03:
+  `SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU`.
+- gitlab.vaadin.com's from `ssh-keyscan` on the dev box, 2026-12-03, the key the owner's own
+  `known_hosts` took on earlier connections, and the one `ssh-keyscan` on v-herd.app saw the same
+  day: `SHA256:rTcVivhQFIUoK6C/Na5e/Bv0eEoThwF6Pw4LV7wH2AQ`. v-herd.app reaches it over SSH, on
+  port 22 at the host the https URL names.
+
+Why not **a token the user pastes**: GitHub's are the weak half. A classic token's `repo` scope
+opens everything its owner reaches; a fine-grained one belongs to a person, expires, acts as them,
+dies when they leave, and the org may require an owner to approve it. And the user carries a secret
+into the admin. GitLab's deploy token is as good as a deploy key (one repo, `read_repository`, no
+person behind it, https so no host keys), and would have been the fallback for GitLab alone, had
+the box not reached gitlab.vaadin.com over SSH.
+
+Why not **a GitHub App**, what Vercel, Netlify and Render do: installed on a repo with a click, it
+lets the platform mint a token per clone that lasts an hour. **The ownership gap**: users sign in to
+the admin through Google (`D_admin_login`), so Shepherd can't tell who installed the app on GitHub,
+and once it sits on a vaadin org repo any Vaadiner could register a project from it; closing that
+needs a GitHub sign-in on top. And a vaadin org owner approves each installation, and GitLab gets
+nothing from it.
+
+Why not **a machine user**, v1's way: one SSH key, invited read-only to each repo, the box's admin
+clicking it into Jenkins and typing its UUID into each project. One key opens every repo it was
+invited to, a project can point at any of them, so no ownership check is possible, and the box's
+admin is in the loop once per repo.
+
+The cost. **A forgotten key is a failed build**, `Permission denied (publickey)` in its log, and
+nothing tells the user sooner. **Each private project's owner adds a key once**, again after a
+reinstall, and every v-herd.eu private project's owner at the cutover. **Another forge is a code
+change**, a pinned host key.
+
 ## D_network_per_project — Why one Docker network per app, with Traefik on the host's network?
 
 Each app runs on a private bridge network of its own, `<id>.shepherd`, with nothing else on it, its

@@ -1,7 +1,7 @@
 # A *test access* button for a private project's deploy key
 
 **Postponed past the first version of private repos (the owner, 2026-12-03).** Builds on
-`private-repo-credentials.md`, and waits for it to land.
+`D_private_repos`.
 
 ## The idea
 
@@ -14,9 +14,9 @@ build's failure tells, with `build-failure-notifications.md`.
 ## What it takes
 
 - **The key**: the admin holds the private half already, `/var/opt/shepherd/admin/deploy-keys/<id>`
-  (`private-repo-credentials.md`), so nothing new goes into `int_shepherd` for it.
-- **`git`**: `shepherd-admin` gets `openssh-client` for `ssh-keygen`, but no `git`
-  **[unverified]**: one more distro package, `apt-get install git`.
+  (`D_private_repos`), so nothing new goes into `int_shepherd` for it.
+- **`git`**: `shepherd-admin` has `openssh-client` for `ssh-keygen`, but no `git` **[unverified]**:
+  one more distro package, `apt-get install git`.
 - **The host keys**: the check must verify the forge as strictly as Jenkins' clone does, so the
   admin needs the keys `casc.yaml` pins, as a `known_hosts` file passed with
   `GIT_SSH_COMMAND="ssh -i <key> -o IdentitiesOnly=yes -o UserKnownHostsFile=<file> -o
