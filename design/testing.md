@@ -1004,3 +1004,26 @@ between cases.
   `shepherd-upgrade`. **`uninstall`** left no cron link and no apt file of ours.
 - **It does not prove**: cron itself firing on a Sunday, which runs without a terminal stand in for;
   Traefik's tag moving; the shutdown's wait timing out; an upgrade of `containerd` or `runc`.
+
+### build-mail — the admin's build-failure mail, with the real Gmail token
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at `ffcc85b` from a clean worktree:
+`testbed/testbed install`, the doctor passing. The owner's token from `gmail-consent` copied in by
+hand to `/etc/shepherd/gmail-token.json`, root's, group `shepherd`, 0440, as `install` leaves it,
+since `install-box` sends no secret to `shepherd2.test`; then `systemctl restart shepherd-admin`.
+`mail`, `testbed/hello-maven` from `git daemon`, owned by `mavi@vaadin.com`.
+
+- **The unit reads the token**: its journal said "The Gmail token refreshed: mail is on" at its
+  start, from the `gmail-refresh` thread.
+- **`shepherd-cli test-mail`** answered "Sent a test mail to mavi@vaadin.com".
+- **Build #1**, queued by the create, passed in 57 s and mailed nobody. A commit adding a source
+  that doesn't compile, then `build -p mail`: #2 failed in 20 s, and "[shepherd2.test] mail: build #2
+  failed" arrived a second after its end. A commit removing it: #3 passed in 37 s, and "… build #3
+  is fixed" arrived a second after. All three mails, the test one included, landed in the inbox, not
+  spam, each body a line and the link to `https://admin.shepherd2.test/project/builds/mail`. No
+  mail warning in the admin's journal.
+- **After**: the token deleted from the VM, no copy left on its disk.
+- **It does not prove**: the token's road through `install-box` and `install`, which hand it over
+  to v-herd.app alone; another colleague's spam filters, every mail here going to the owner's own
+  address; `additionalAdmins` as recipients; the weekly refresh a week on; a refused or lapsed token
+  on a box, which `GmailSenderTest`'s fakes cover.

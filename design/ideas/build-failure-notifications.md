@@ -10,8 +10,9 @@ Gmail route works for `v-herd`.
 `uninstall`, `LocalFS.gmailTokenFile`); `GmailSender` and `Mail` in the admin's `backend` package,
 the sender refreshing its token as the admin starts and weekly after; `shepherd-cli test-mail`; and
 the mail itself, sent by the admin's own builder as each build ends
-(`D_own_builder`), *How the admin learns of a build* below. Not yet run on a box: the testbed gets
-no token, and the dev box has none to give it. The doctor doesn't check the token.
+(`D_own_builder`), *How the admin learns of a build* below. Run with the real token on the testbed,
+a failed build's mail and a fixed one's landing (`design/testing.md`, *build-mail*). The doctor
+doesn't check the token.
 
 ## What v2 had
 
@@ -148,6 +149,12 @@ token. One
 afterwards worked. A mail to oneself doesn't test other colleagues' spam filters, but it leaves
 through Gmail like any mail the owner writes.
 
+**The built pieces send, with the real token** (2026-12-03, from the dev box). `gmail-consent` made
+`~/.config/shepherd/gmail-token.json`; `GmailSender`, run from the admin's build output in
+`jshell`, refreshed it and sent one mail shaped like a failure mail to `mavi@vaadin.com`. It landed
+in the inbox, not spam, its subject's em dash intact. The same hour, on the testbed, the admin's
+unit sent the real thing (`design/testing.md`, *build-mail*).
+
 Settled (the owner, in the console, 2026-12-02): the sign-in clients sit in the owner's Google
 Cloud project `v-herd`, in Vaadin's organisation, and its consent screen is *Internal*. So the
 7-day refresh-token expiry, which Google's OAuth docs set for an *External* consent screen in
@@ -156,10 +163,9 @@ project declares no scopes yet, because sign-in needs none.
 
 ## Still to build
 
-- **A run with a real token**, once the owner has run `gmail-consent`: on the testbed, with the
-  token copied in by hand to `/etc/shepherd/gmail-token.json` and `shepherd-admin` restarted, since
-  the admin looks for the file only as it starts; or on v-herd.app. A project owned by
-  `mavi@vaadin.com`, `shepherd-cli test-mail`, then a failed build's mail and a fixed one's, landing.
+- **The token's road through `install-box` and `install`**, which hand it to v-herd.app alone:
+  on the https rehearsal (`TESTBED_DOMAIN=v-herd.app`), or at go-live, `shepherd-cli test-mail`
+  then proving it.
 - **The doctor** checks that the token refreshes, not merely that the file is there: a password
   change kills the token and leaves the file. The doctor is Bash and reads, so the admin has to
   tell it, through the control API say; the shape is open.
