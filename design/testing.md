@@ -95,7 +95,7 @@ trimmed.
   `int_shepherd`'s address on `admin.int`, port 8080: Traefik's router wants
   `Host: admin.shepherd2.test`, which the browser does not send without an `/etc/hosts` line. That
   address can change at a reboot (*reboot*).
-- **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `README.md` asks of a Shepherd box, and a
+- **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `docs/operate/install.md` asks of a box, and a
   test VM gets no less (the owner, 2026-12-01): one 4 GB build beside Jenkins, Traefik, the admin
   and a handful of apps. `TESTBED_*` sizes the VM at `create`; `reset` keeps the size the snapshot
   was taken with, so another size is `destroy` and `create`.
@@ -446,7 +446,7 @@ build-time canary against the app's image and the web admin's delete, ran later 
 What Jenkins did is research: new bullets in `R_jenkins_image`.
 
 - **Through the CLI**: `create -f -` wrote `life.json` 0600 root; `/etc/shepherd` held
-  `config.json` and `jenkins/` only. README's recipe, `show` to a file, `GREETING` edited and
+  `config.json` and `jenkins/` only. The recipe of `docs/operate/shepherd-cli.md`, `show` to a file, `GREETING` edited and
   `update -f -`, replaced the container with no build, and the page read `greeting=v2`; a new
   description changed nothing. A build-time `MAVEN_CUSTOM_OPTS` started build #2, and the page read
   `marker=buildenv`: the build-time variable won over the repo's `.env`. Delete took 4.7 s and left
@@ -730,3 +730,17 @@ did is research: bullets in `R_tls_wildcard`, `R_traefik_tls`, `R_traefik_acme` 
   renewal, which `R_traefik_acme` has from the source alone; a failed order, as with a revoked or
   under-scoped token; a custom domain on v-herd.app, whose HTTP-01 Let's Encrypt can't reach behind
   the VM's NAT.
+
+### bare-domain — the bare domain redirected to the guide
+
+**Run 2026-12-03**, on the dev box's rootless Docker, not the testbed: `traefik:v3.8` on a bridge
+network with both entrypoints and the `https` entrypoint's TLS, and a stand-in for `int_shepherd`
+(a `traefik:v3.6` answering `/ping` on the one port its image exposes) carrying the labels
+`docker compose config` rendered for the `shepherd` service with `SHEPHERD_DOMAIN=shepherd2.test`.
+
+- **Both redirects work**: `https://shepherd2.test/some/path?q=1` and `http://shepherd2.test/`
+  answered 302 to `https://mvysny.github.io/shepherd-traefik/`, the path and query dropped.
+- **The admin's router is untouched**: `admin.shepherd2.test/ping` reached the stand-in, 200;
+  `/jenkins/x` and a host no router names got Traefik's 404.
+- **It does not prove**: Traefik on the host's network, the wildcard from a resolver on the bare
+  domain (the wildcard pair names it as its main domain, `D_wildcard_cert`), or a run on the testbed.

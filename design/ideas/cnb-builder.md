@@ -54,6 +54,6 @@ were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the o
 
 ## Where this graduates to
 
-Adopted: `D_buildpack` rewritten for CNB, the build step's comment header, `README.md`'s migration
-guide, `R_cnb_lifecycle` as it stands. Rejected: `D_buildpack`'s why-not-CNB paragraph rewritten
+Adopted: `D_buildpack` rewritten for CNB, the build step's comment header,
+`docs/user/prepare-your-repo.md` and `rehearse-locally.md`, `R_cnb_lifecycle` as it stands. Rejected: `D_buildpack`'s why-not-CNB paragraph rewritten
 with what the spike found, the cap no longer among the reasons.

@@ -26,6 +26,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   A project's custom domains get a certificate each from a second resolver, `custom_domains`, over
   HTTP-01, which their routers name (`D_custom_https`); `acme.json` holds both resolvers'.
   It gives a request ten minutes to arrive, upload body included (`D_upload_timeout`).
+  The bare `v-herd.app`, over https and http, redirects to the guide at
+  `mvysny.github.io/shepherd-traefik`, by two routers on `int_shepherd`'s labels, which no request
+  passes; the admin refuses the bare domain as a project's custom domain.
 - **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`), aborted after an hour
   as a backstop (`D_build_timeout`); one executor, so one build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
   no Traefik route, which takes `traefik.enable=false`, since Traefik routes an unlabelled container

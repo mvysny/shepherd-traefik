@@ -20,7 +20,8 @@ admin where anyone with a vaadin.com Google account registers and runs their own
 
 | File | Owns | Loaded |
 |---|---|---|
-| `README.md` | the pitch, and the operator's how-to: install, troubleshoot, configure the admin, onboard a project | — |
+| `README.md` | the pitch, and where each reader goes | — |
+| `docs/` | the guide at mvysny.github.io/shepherd-traefik: `user/` for whoever hosts a project (the repo contract, recipes, the admin's settings, builds), `operate/` for the operator (install, certificates, `config.json`, upkeep, `shepherd-cli`) | — |
 | `AGENTS.md` (this) | promises, invariants, the module map, conventions, commands | every turn |
 | `design/architecture.md` | the box's inventory, the wiring, the flows; normative | lazy |
 | `design/decisions.md` | why this and not that — `D_` entries, FAQ-shaped | lazy |
@@ -61,6 +62,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **Pre-release, rebuilt from the ground up: break anything.** Nothing stays compatible with v2's box; the docs describe the target and the code catches up.
 - **It assumes its one deployment**: v-herd.app, `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com`. The installer writes them into `config.json`, never Kotlin literals; the testbed's `shepherd2.test`, under a self-signed certificate, is the one exception.
 - **Bash with `set -euo pipefail`, shellcheck-clean**; a script's comment header stands alone: usage, env knobs, prerequisites, and a `WHY THIS IS NEEDED` block where the what isn't self-evident.
+- **`docs/` is public once pushed**, built by GitHub Pages from `main` with no workflow: it describes the target but leaves out what isn't built yet, hard-codes v-herd.app, `@vaadin.com` and `mavi@vaadin.com`, has no screenshots until the admin's facelift, and hides any `{{` from Liquid (`docs/_config.yml`).
 - **`install` is a script whose output is documentation**: its trailing block lists the manual steps; `bash -n` it after every edit.
 - **`install` prompts for nothing, and each step runs only when its result is missing**, so a re-run is safe; it never rewrites `config.json`.
 - **Kotlin on JDK 21**; versions in `gradle/libs.versions.toml` only; `shepherd-java-api` uses `explicitApi()`.

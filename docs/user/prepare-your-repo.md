@@ -1,0 +1,182 @@
+---
+title: Prepare your repo
+parent: Host your app
+nav_order: 2
+---
+
+# Prepare your repo
+
+v-herd.app builds your app with a [Heroku buildpack](https://devcenter.heroku.com/articles/buildpacks)
+and runs it the way Heroku would. A few small files at the root of your repo tell the buildpack what
+to build and how to start it.
+
+**A `Dockerfile` is never read.** If your repo has one, from v-herd.eu for example, it can stay;
+v-herd.app ignores it. What replaces each of its lines is in
+[Coming from a Dockerfile](#coming-from-a-dockerfile).
+
+## What the repo needs
+
+| File | What it says | When |
+|---|---|---|
+| `pom.xml`, or `build.gradle` / `build.gradle.kts` | how to build; v-herd.app picks the buildpack by it | always |
+| `Procfile` | how to start the app: one `web:` line | always |
+| `system.properties` | which JDK: `java.runtime.version=21` | any Java app |
+| `.env` | settings for the buildpack, such as `MAVEN_CUSTOM_GOALS` | when the defaults don't do |
+| `gradlew` and `gradle/wrapper/` | Gradle itself; the buildpack has none of its own | Gradle |
+
+All of them committed: v-herd.app builds your commit, not your working tree.
+
+### The Procfile
+
+One line, naming the command that starts your app:
+
+```
+web: env SERVER_PORT=$PORT java -Xmx200m -jar target/my-app.jar
+```
+
+- **The process type must be `web`.** That is the one v-herd.app starts.
+- **Listen on `$PORT`.** v-herd.app sets it, today to 8080; read the variable rather than counting on
+  the number. Vaadin Boot and Spring Boot take the port from `SERVER_PORT`, hence the `env` above.
+- **The line isn't run by a shell.** `$PORT` and other variables are expanded, and then the command
+  runs as it is: no pipes, no `&&`, no `*.jar`. A leading `VAR=value` makes the app fail to start, so
+  put `env` in front of a command that needs a variable. Java's own classpath wildcard,
+  `-cp target/*`, does work, since `java` expands it itself.
+- **Set `-Xmx`** a little under your project's memory: see [Memory](project-settings.md#memory).
+
+### system.properties
+
+```
+java.runtime.version=21
+```
+
+Without it you get the newest LTS JDK, 25 today, and your app moves to the next LTS on the first build
+after it is released.
+
+### .env
+
+Settings for the buildpack, one `NAME=value` per line. They are part of how your app builds, so they
+belong in the repo, next to the code. The recipes below show which ones you may need.
+
+**Never put a secret in `.env`**, such as the Vaadin licence key: anyone who can read the repo can read
+it. Secrets go into the project's build-time environment variables in the admin; see
+[Vaadin Pro and Prime components](project-settings.md#vaadin-pro-and-prime-components).
+
+### Which buildpack
+
+v-herd.app uses the Java buildpack for a `pom.xml` and the Gradle buildpack for a `build.gradle` or
+`build.gradle.kts`, each at a fixed release. It refuses a repo with neither.
+
+To use a different buildpack, name it in `.env` as `BUILDPACK_URL=<its git URL>#<release tag>`, or as
+the one line of a `.buildpacks` file. Add the tag: without it, every build takes whatever the
+buildpack's main branch holds that day.
+
+## Recipes
+
+### A plain Java app, Maven
+
+The Java buildpack runs `mvn -DskipTests clean dependency:list install`, through `./mvnw` if your repo
+has the wrapper. An app that packages into a runnable jar needs nothing else. Here is
+[hello-maven](https://github.com/mvysny/shepherd-traefik/tree/main/testbed/hello-maven), the smallest
+app v-herd.app builds:
+
+```
+# Procfile
+web: java -Xmx64m -jar target/hello-maven.jar
+
+# system.properties
+java.runtime.version=21
+```
+
+### Vaadin Boot, Maven
+
+The recipe for [vaadin-boot-example-maven](https://github.com/mvysny/vaadin-boot-example-maven), on
+Vaadin 25:
+
+```
+# .env
+MAVEN_CUSTOM_GOALS=clean package dependency:copy-dependencies
+MAVEN_CUSTOM_OPTS=-DskipTests -DincludeScope=runtime -DexcludeArtifactIds=vaadin-dev,vaadin-dev-server,vaadin-dev-bundle,flow-devloop-daemon,copilot
+
+# Procfile
+web: env SERVER_PORT=$PORT java -Xmx200m -cp target/*:target/dependency/* com.vaadin.starter.skeleton.Main
+
+# system.properties
+java.runtime.version=21
+```
+
+Put your own main class in place of `com.vaadin.starter.skeleton.Main`. Why each piece is needed:
+
+- `dependency:copy-dependencies` copies the app's runtime dependencies into `target/dependency/`, for
+  the Procfile's `-cp`.
+- The excluded artifacts are Vaadin's development-mode tooling. On the classpath, they start the app in
+  development mode, which outgrows its memory or fails to find a frontend bundle.
+- The project's own jar is on the classpath, not `target/classes`: only the jar carries
+  `flow-build-info.json`, the file that switches Vaadin Boot to production mode.
+
+If your `pom.xml` has a `production` profile, as Vaadin 24 projects do (check with
+`grep '<id>production</id>' pom.xml`), add `-Pproduction` to `MAVEN_CUSTOM_OPTS`. Vaadin 25 projects
+have no such profile and need nothing more. The Vaadin 24 variant hasn't been tried on v-herd.app yet.
+
+### Vaadin Boot, Gradle
+
+The Gradle buildpack runs `./gradlew stage`, so your build needs a `stage` task that installs the app
+and builds Vaadin for production. As
+[karibu-helloworld-application](https://github.com/mvysny/karibu-helloworld-application) does it, in
+`build.gradle.kts`:
+
+```kotlin
+vaadin {
+    productionMode = gradle.startParameter.taskNames.contains("stage")
+}
+tasks.register("stage") {
+    group = "build"
+    dependsOn("installDist")
+}
+```
+
+Production mode keyed on the task's name keeps your own `./gradlew run` a development build. Then:
+
+```
+# settings.gradle.kts
+rootProject.name = "my-app"
+
+# Procfile
+web: env SERVER_PORT=$PORT JAVA_OPTS=-Xmx200m build/install/my-app/bin/my-app
+
+# system.properties
+java.runtime.version=21
+```
+
+- `settings.gradle.kts` must name the root project. Otherwise Gradle names it after the folder it
+  builds in, which on v-herd.app is not your repo's name, and the path in the Procfile is wrong.
+- `installDist`, from Gradle's `application` plugin, leaves a start script at
+  `build/install/<name>/bin/<name>`, which takes the JVM's options from `JAVA_OPTS`.
+- Commit `gradlew` and `gradle/wrapper/`.
+
+### Spring Boot
+
+Not tried on v-herd.app yet. The Java buildpack builds the jar that Spring Boot's Maven plugin makes.
+Name it in full in the Procfile, since the line has no wildcards:
+`web: env SERVER_PORT=$PORT java -Xmx300m -jar target/my-app-1.0-SNAPSHOT.jar`.
+
+### Vaadin add-ons
+
+An add-on whose demo lives in `src/test` and runs with `mvn jetty:run` has no recipe yet. Ask
+mavi@vaadin.com.
+
+## Coming from a Dockerfile
+
+| What the `Dockerfile` did | What does it here |
+|---|---|
+| `FROM eclipse-temurin:21-…` picked the JDK | `system.properties`: `java.runtime.version=21` |
+| `RUN mvn … -Pproduction` built the app | the buildpack's own build, adjusted in `.env` ([Recipes](#recipes)) |
+| `CMD java -jar …` started it | the `Procfile`'s `web:` line |
+| `EXPOSE 8080` | nothing; listen on `$PORT` |
+| `ARG` or `ENV VAADIN_OFFLINE_KEY` | a build-time environment variable in the admin ([Vaadin Pro and Prime components](project-settings.md#vaadin-pro-and-prime-components)) |
+| `RUN --mount=type=cache …` | nothing: every project gets a build cache of its own, kept between builds |
+
+## Before you register
+
+[Rehearse the build locally](rehearse-locally.md): the same build v-herd.app runs, on your own machine,
+in a minute instead of a round of commits. Then commit everything it needed, and check with
+`git status` that nothing is left out.

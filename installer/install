@@ -299,7 +299,7 @@ if [[ "$host_dns" == v-herd.app && ! -s "$TOKEN" ]]; then
 
 No Cloudflare token in $TOKEN, so Traefik cannot get the wildcard, and every https
 request gets its fallback certificate. Save the token on the dev box as ~/.config/shepherd/cloudflare-token
-(README.md -> https) and run ./install-box again, then restart Traefik:
+(docs/operate/certificates.md) and run ./install-box again, then restart Traefik:
   cd $INSTALLER_DIR && docker compose restart traefik
 EOT
 fi

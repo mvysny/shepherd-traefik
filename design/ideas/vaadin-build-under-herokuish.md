@@ -117,5 +117,5 @@ the build step can write, and each is a measurement on the testbed before it is 
 ## Where this graduates to
 
 What the box shows about 2 and 3 → `design/research.md` (`R_herokuish`, `R_vaadin_builds`); the
-recommendation to stay on the bundle, and any recipe → `README.md`'s migration guide; box-wide
+recommendation to stay on the bundle, and any recipe → `docs/user/prepare-your-repo.md`; box-wide
 build variables → the build step's comment header. Then delete this file.

@@ -75,8 +75,9 @@ folder, its Jenkins mounts and the snapshotter step.
 
 What carries over from shepherd2-dokku (archived, readable on GitHub): the herokuish research (its
 `R_herokuish`, `R_cache_volume`, ported here where they still hold), the repo contract and its
-migration guide (its `README.md` → *Rehearse the build locally* is this build step, run by hand),
-Ubuntu 26.04, the testbed.
+migration guide (its `README.md` → *Rehearse the build locally* is this build step, run by hand;
+ported on 2026-12-03 into `docs/user/prepare-your-repo.md` and `rehearse-locally.md`), Ubuntu
+26.04, the testbed.
 
 ## The trial, 2026-11-19
 

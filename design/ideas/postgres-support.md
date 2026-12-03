@@ -50,7 +50,8 @@ is ever migrated**: the old boxes' Postgres data dies with them.
 ## The app side: `Q_psql_url`
 
 v1 handed every app a fixed `jdbc:postgresql://postgres-service:5432/postgres`, the user `postgres`
-and one hard-coded password, the same on every project (`README.md` → *PostgreSQL database*). Two
+and one hard-coded password, the same on every project (`EditProjectRoute`'s form text, and the
+README's *PostgreSQL database* until 2026-12-03). Two
 ways forward:
 
 1. **v1-compatible**: give the container the network alias `postgres-service`. Each project has its

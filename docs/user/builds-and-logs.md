@@ -1,0 +1,49 @@
+---
+title: Builds and logs
+parent: Host your app
+nav_order: 5
+---
+
+# Builds and logs
+
+## When a build runs
+
+- When you create the project, and when you change its branch or its build-time variables.
+- Within five minutes of a new commit on the branch: v-herd.app checks every project's branch for new
+  commits every five minutes.
+
+Builds run one at a time on the box, so yours may wait a few minutes behind another project's. Each
+build may take 15 minutes at most, and is then stopped.
+
+## Where to look
+
+- **The last build**: in the *Project List*, the icon by each project shows how its last build went,
+  and links that build's log.
+- **Earlier builds**: open the project, then *Last Builds*; each build has its *Log*.
+- **What your app printed**: open the project, then *Runtime Logs*.
+
+## When a build fails
+
+The previous version keeps running. Read the build's log from the bottom up. The usual suspects:
+
+| The log says | What to do |
+|---|---|
+| `no pom.xml, build.gradle or build.gradle.kts, and no buildpack named` | The build file isn't at the root of the repo, or the buildpack isn't named: [Which buildpack](prepare-your-repo.md#which-buildpack) |
+| `Task 'stage' not found` | A Gradle build needs a `stage` task: [Vaadin Boot, Gradle](prepare-your-repo.md#vaadin-boot-gradle) |
+| a Vaadin licence error | `VAADIN_OFFLINE_KEY` is missing or isn't the server key: [Vaadin Pro and Prime components](project-settings.md#vaadin-pro-and-prime-components) |
+| it stops after 15 minutes | Something hangs, or downloads far too much; [rehearse it locally](rehearse-locally.md) and time it |
+
+## When the app doesn't come up
+
+| What you see | What to do |
+|---|---|
+| The app restarts over and over, and its log just stops | It ran out of memory and was killed: set `-Xmx` ([Memory](project-settings.md#memory)) |
+| The build succeeded, but the app never starts | The `Procfile` is missing or has no `web:` line: [The Procfile](prepare-your-repo.md#the-procfile) |
+| The log says Vaadin runs in development mode, or looks for Vite | The build wasn't a production build: [Recipes](prepare-your-repo.md#recipes) |
+| `Bad Gateway`, or a 404 from v-herd.app | The app isn't listening on `$PORT`, or hasn't started yet |
+
+## The build cache
+
+Every project has a build cache of its own, which keeps the JDK and the downloaded dependencies between
+builds; no other project can read it. The cache is emptied once a week, so the first build after that
+takes as long as the first build ever did.

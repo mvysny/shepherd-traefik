@@ -134,7 +134,7 @@ services:
     tmpfs:
       - /run/user/1000:uid=1000,gid=1000,mode=0700
     # Hidden: no router and no published port. The admin reaches it at http://jenkins:8080 on
-    # admin.int; the operator through an SSH tunnel (README.md).
+    # admin.int; the operator through an SSH tunnel (docs/operate/configuration.md).
     networks:
       - admin.int
     labels:
@@ -169,4 +169,16 @@ services:
       # /jenkins/ is Jenkins' alone, on admin.int: Traefik answers it with a 404 (D_deploy_endpoint).
       # The domain is .env's, which `install` writes from config.json.
       - "traefik.http.routers.admin_shepherd.rule=Host(`admin.${SHEPHERD_DOMAIN}`) && !PathPrefix(`/jenkins`)"
+      # The bare domain hosts nothing: over https and plain http alike, it redirects to the guide that
+      # GitHub Pages publishes from docs/. The routers sit on the admin's container only because a
+      # router needs one; no request reaches the admin. The admin refuses the bare domain as a
+      # project's custom domain, so no project's router competes. A 302, so the target can move.
+      - "traefik.http.routers.bare_domain.entrypoints=https"
+      - "traefik.http.routers.bare_domain.rule=Host(`${SHEPHERD_DOMAIN}`)"
+      - "traefik.http.routers.bare_domain.middlewares=bare_domain_to_guide"
+      - "traefik.http.routers.bare_domain_http.entrypoints=http"
+      - "traefik.http.routers.bare_domain_http.rule=Host(`${SHEPHERD_DOMAIN}`)"
+      - "traefik.http.routers.bare_domain_http.middlewares=bare_domain_to_guide"
+      - "traefik.http.middlewares.bare_domain_to_guide.redirectregex.regex=.*"
+      - "traefik.http.middlewares.bare_domain_to_guide.redirectregex.replacement=https://mvysny.github.io/shepherd-traefik/"
     restart: always

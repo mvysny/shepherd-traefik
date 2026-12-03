@@ -1,0 +1,25 @@
+# The guide to Shepherd at v-herd.app. GitHub Pages builds this folder (branch main, folder /docs)
+# with its own Jekyll and publishes it at https://mvysny.github.io/shepherd-traefik/; nothing here is
+# built locally, and there is no workflow. The theme is just-the-docs, fetched by remote_theme at a
+# pinned release; the plugins below are the ones it needs, all on GitHub Pages' list.
+#
+# GitHub Pages' Jekyll renders Liquid in every page, so a `{{` or `{%` in a page's text breaks the
+# build: wrap such a block in `<!-- {% raw %} -->` … `<!-- {% endraw %} -->`, which GitHub's own
+# Markdown view hides.
+title: Shepherd
+description: Host your demo app at https://ID.v-herd.app
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-seo-tag
+  - jekyll-include-cache
+search_enabled: true
+aux_links:
+  "admin.v-herd.app": "https://admin.v-herd.app"
+  "Shepherd on GitHub": "https://github.com/mvysny/shepherd-traefik"
+gh_edit_link: true
+gh_edit_link_text: "Edit this page on GitHub"
+gh_edit_repository: "https://github.com/mvysny/shepherd-traefik"
+gh_edit_branch: "main"
+gh_edit_source: docs
+gh_edit_view_mode: "edit"
