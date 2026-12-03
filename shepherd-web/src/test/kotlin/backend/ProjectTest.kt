@@ -132,7 +132,6 @@ class GitRepoTest {
     )
     private val otherUrls = listOf(
         "https://github.com/mvysny/shepherd-java-client",
-        "rsync://host.xz/path/to/repo.git/",
         "git://host.xz/path/to/repo.git/",
         "git://host.xz/~user/path/to/repo.git/",
         "http://host.xz/path/to/repo.git/",
@@ -145,6 +144,14 @@ class GitRepoTest {
 
         assertThrows<IllegalArgumentException> { GitRepo("foo", "master") }
         assertThrows<IllegalArgumentException> { GitRepo("foo git@github.com:mvysny/shepherd-java-client.git", "master", private = true) }
+    }
+
+    @Test fun `only a remote repo`() {
+        listOf("/var/opt/shepherd/admin", "./repo", "../repo:x", "file:///etc/shepherd", "file://localhost/etc/shepherd",
+            "ext::sh", "fd::3", "rsync://host.xz/path/to/repo.git/", "ftp://host.xz/repo.git", "https:///repo.git").forEach { url ->
+            assertThrows<IllegalArgumentException>(url) { GitRepo(url, "master") }
+            assertThrows<IllegalArgumentException>(url) { GitRepo(url, "master", private = true) }
+        }
     }
 
     @Test fun `a private repo takes an SSH URL, and an SSH URL a private repo`() {

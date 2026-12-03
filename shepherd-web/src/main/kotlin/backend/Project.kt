@@ -162,13 +162,22 @@ data class GitRepo(
         // https://mirrors.edge.kernel.org/pub/software/scm/git/docs/git-clone.html#URLS
         private val scpLikeSyntaxRegex = "([A-Za-z][A-Za-z0-9+.-]*@)?[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9+.\\-/~]*".toRegex()
         private val sshSchemes = listOf("ssh://", "git+ssh://", "ssh+git://")
+        /** What git still clones a remote repo over; rsync it no longer speaks. */
+        private val remoteSchemes = setOf("https", "http", "git", "ssh", "git+ssh", "ssh+git")
 
+        /**
+         * Accepts only a repo on another machine: a URL over one of [remoteSchemes] that names a host,
+         * or the scp-like `user@host:path`. Never a local path, `file://` or `ext::`: git runs in the
+         * admin, which reads every project's secrets.
+         * @throws IllegalArgumentException if [url] is none of these.
+         */
         fun validateGitUrl(url: String) {
-            require(url.contains(':'))  { "url '$url' must contain colon (can not be a local path)" }
             if (url.contains("://")) {
-                URI.create(url) // don't convert to URL otherwise this would fail: unknown protocol: ssh
+                val uri = URI.create(url) // not URL, which knows no ssh: "unknown protocol"
+                require(uri.scheme.orEmpty() in remoteSchemes) { "url '$url' must be a remote repo's, over ${remoteSchemes.joinToString()}" }
+                require(!uri.rawAuthority.isNullOrBlank()) { "url '$url' names no host" }
             } else {
-                require(scpLikeSyntaxRegex.matches(url)) { "url '$url' doesn't have valid scp-like syntax" }
+                require(scpLikeSyntaxRegex.matches(url)) { "url '$url' must be a remote repo's: https://host/path, or the scp-like user@host:path" }
             }
         }
 

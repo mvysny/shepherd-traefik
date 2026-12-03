@@ -17,9 +17,10 @@
 #
 # WHAT IT CHECKS
 # --------------
-# - int_traefik and int_shepherd running. The admin answering on admin.int, its web page and its control
-#   API, asked with the token in /etc/shepherd/api-token; and not shut down: a shutdown, from the admin's
-#   Shutdown or `shepherd-cli shutdown`, starts no build until the admin restarts.
+# - int_traefik running, and the admin's unit, shepherd-admin, active. The admin answering on the host's
+#   127.0.0.1:8080, its web page and its control API, asked with the token in /etc/shepherd/api-token;
+#   and not shut down: a shutdown, from the admin's Shutdown or `shepherd-cli shutdown`, starts no build
+#   until the admin restarts.
 # - The certificate Traefik serves for admin.<hostDNS>: not Traefik's own default certificate, which it
 #   falls back to when it holds no wildcard; naming *.<hostDNS>; and with more than a sixth of its
 #   lifetime left. Traefik renews a 90-day certificate with 30 days left (R_traefik_acme in
@@ -34,14 +35,14 @@
 #
 # PREREQUISITES
 # -------------
-# - Root on the box, which `install` has set up: docker, jq, curl and openssl.
+# - Root on the box, which `install` has set up: docker, systemctl, jq, curl and openssl.
 #
 # WHY THIS IS NEEDED
 # ------------------
 # Every part of the box restarts itself, so nothing else notices a part that stays down: builds left
 # shut down after an upgrade, an app whose container is gone, a wildcard that stopped
-# renewing. It is a script on the host rather than a verb of the admin's CLI, which runs inside
-# int_shepherd, because the admin is one of the things it checks (D_doctor in design/decisions.md).
+# renewing. It is a script on the host rather than a verb of the admin's CLI, which is a client of the
+# admin, because the admin is one of the things it checks (D_doctor in design/decisions.md).
 set -euo pipefail
 
 readonly CONFIG=/etc/shepherd/config.json
@@ -80,32 +81,28 @@ fi
 state() { docker inspect -f '{{.State.Status}}' "$1" 2>/dev/null || echo missing; }
 # What a container that isn't running did last, for its FAIL line.
 last_run() { docker inspect -f '{{.RestartCount}} restart(s), last exit code {{.State.ExitCode}}' "$1"; }
-# A container's address on admin.int, empty if it has none.
-admin_ip() {
-  docker inspect -f '{{with index .NetworkSettings.Networks "admin.int"}}{{.IPAddress}}{{end}}' "$1"
-}
 
 # --- The admin plane --------------------------------------------------------------------------------------
 s=$(state int_traefik)
 if [[ $s == running ]]; then ok "int_traefik running"; else fail "int_traefik is $s"; fi
 
-s=$(state int_shepherd)
-if [[ $s != running ]]; then
-  fail "int_shepherd is $s: the admin is down"
+readonly ADMIN=http://127.0.0.1:8080
+s=$(systemctl is-active shepherd-admin 2>/dev/null || true)
+if [[ $s != active ]]; then
+  fail "the admin's unit shepherd-admin is ${s:-missing}: the admin is down (journalctl -u shepherd-admin)"
 else
-  ip=$(admin_ip int_shepherd)
-  if ! curl -fsS -o /dev/null --max-time 15 "http://$ip:8080/" 2>"$tmp/err"; then
-    fail "the admin does not answer at http://$ip:8080/: $(<"$tmp/err")"
+  if ! curl -fsS -o /dev/null --max-time 15 "$ADMIN/" 2>"$tmp/err"; then
+    fail "the admin does not answer at $ADMIN/: $(<"$tmp/err") (journalctl -u shepherd-admin)"
   elif [[ ! -s $API_TOKEN ]]; then
     fail "no $API_TOKEN, the token of the admin's control API: run /opt/shepherd/install"
   elif ! shut_down=$(curl -fsS --max-time 15 -H @<(printf 'Authorization: Bearer %s\n' "$(<"$API_TOKEN")") \
-      "http://$ip:8080/api/stats" 2>"$tmp/err" | jq -r .shuttingDown); then
-    fail "the admin's control API does not answer at http://$ip:8080/api/: $(<"$tmp/err")"
+      "$ADMIN/api/stats" 2>"$tmp/err" | jq -r .shuttingDown); then
+    fail "the admin's control API does not answer at $ADMIN/api/: $(<"$tmp/err")"
   elif [[ $shut_down == true ]]; then
     fail "the builds are shut down, so none starts: the admin's Shutdown or shepherd-cli shutdown did" \
       "that, and it lasts until the admin restarts"
   else
-    ok "int_shepherd running, the admin answering and starting builds"
+    ok "shepherd-admin active, the admin answering and starting builds"
   fi
 fi
 

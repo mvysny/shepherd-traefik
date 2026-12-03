@@ -63,9 +63,10 @@ The features this must keep are `features-to-preserve.md`'s `F_poll_rebuild`, `F
 
 ## The proposal
 
-**Builds stay on rootless podman, one at a time, and the admin starts each one.** Where podman
-runs is open (`Q_admin_on_host`, then `Q_exec_or_run`). The sketch below is the containerised
-shape: **a fresh `shepherd-builder` container per build**, Debian with podman, crun, `uidmap`,
+**Builds stay one at a time, and the admin starts each one.** This sketch kept them on rootless
+podman; that was overturned once the prototype built (*Decided*, below: one Docker container per
+build, and the admin on the host), and what falls away holds all the same. The sketch was the
+containerised shape: **a fresh `shepherd-builder` container per build**, Debian with podman, crun, `uidmap`,
 `passt` and git from the archive, `containers.conf` and `storage.conf`, under the same AppArmor
 profile and the same four relaxations, on the same podman store, `/var/opt/shepherd/podman`, with
 every `cache-<id>`. No JVM. The admin starts it through the Docker socket it already holds:
@@ -131,6 +132,40 @@ What the admin writes, in `shepherd-java-api` behind `BuilderClient`, beside the
   on past the pruned ones, so a number never names two builds.
 - **Build-failure mail waits for this decision**: the Gmail sender is written and stands either way;
   the Jenkins watcher is not written, and won't be if this goes ahead.
+- **Builds: one Docker container per build, through the admin's socket; podman goes** (the owner,
+  2026-12-03). The repo's code runs as herokuishuser, uid 32767, under Docker's seccomp and AppArmor
+  profiles, which refuse it a new user namespace and any mount: the door most recent kernel escapes
+  came through (CVE-2024-1086, in nf_tables, wants an unprivileged user namespace). Rootless podman,
+  nested or on the host, opens that door for itself, and containers-common's seccomp profile leaves
+  it open to the build as well (`R_nested_podman`): it trades a smaller runtime surface for a larger
+  kernel one, and a kernel bug is root either way. The 2026-12-02 move to podman was for Jenkins,
+  which held the socket; the build never needed it. **Hardened**: a network of its own, `build.int`,
+  which reaches the internet and no app (`R_bridge`); `no-new-privileges`; every capability dropped
+  but the seven herokuish's root needs; `--pids-limit 4096`; only `cache-<id>` mounted, so the
+  per-project cache holds until the kernel breaks; and the clone stays in the admin, so no deploy key
+  enters the build. Why not podman nested in a fresh builder, the sketch above: the four relaxations,
+  the AppArmor profile and a second image store, for the larger kernel surface, with the whole podman
+  store, every project's cache, in each builder. Why not podman on the host: pasta dials from the
+  host's namespace, which reaches every app's container, Postgres included **[pasta's part
+  unverified]**, and keeping it out would take the box's first packet filter. `Q_exec_or_run` and
+  `Q_key_handover` fell with podman.
+- **The admin runs on the host, the systemd unit `shepherd-admin`** (the owner, 2026-12-03,
+  `Q_admin_on_host`), since the two places barely differ in security: the socket makes a taken admin
+  root from either, and the builds are the same containers from either. **The host buys**: the JRE,
+  git and ssh from Ubuntu's archive, patched by unattended-upgrades, git and ssh at the next poll,
+  the JRE at the admin's next restart (whether needrestart does that on the box: **[unverified]**); a
+  redeploy that swaps a folder and restarts, with no image built on the box; a fixed
+  `127.0.0.1:8080` for the CLI and the doctor; and no `admin.int`, `Dockerfile` or mounted `docker`
+  binary. **It costs**: Traefik's route in a file `install` writes, `dynamic/admin.yaml`, the bare
+  domain's redirect with it; a user, a unit and three packages for `install` and `uninstall` to keep
+  symmetric. The container's file confinement comes back as the user `shepherd`, in the group docker
+  by its unit, under systemd's sandbox, so a bug that only reads or writes a file reaches no root-only
+  file, `acme.json` and the Cloudflare token among them. The admin listens on loopback alone
+  (`localhostOnly()`), which no container reaches (`R_bridge`); its temp folder is the unit's private
+  `/var/tmp`, since `/tmp` is RAM on Ubuntu 26.04 and a build's checkout and slug pass through it.
+- **A project's repo is a remote one** (the owner, 2026-12-03): `GitRepo.validateGitUrl` takes https,
+  http, git and ssh URLs that name a host, and the scp-like `user@host:path`, never a local path,
+  `file://` or `ext::`, since git runs in the admin.
 
 ## What stands against it
 
@@ -173,38 +208,9 @@ What the admin writes, in `shepherd-java-api` behind `BuilderClient`, beside the
   real builds on local Docker in 6 s. On the testbed, `hello-maven` built cold in 66 s, herokuish
   pulled within it (97 s under Jenkins on podman, `testing.md` → *podman-build*), and answered on
   :443 with `marker=dotenv` and its runtime variable; the build-time secret stayed out of the log.
-- `Q_admin_on_host` — Does the admin stay in a container, or move onto the host as a systemd unit?
-  With Jenkins gone, the host's main objections fall: Jenkins isn't in Ubuntu's archive
-  (`D_rootless_build`), it would sit on a host port, and the build step would need a road back
-  (`D_java_admin`). **What the host buys**: Ubuntu's JRE and podman, patched by
-  unattended-upgrades; podman capping each build itself, since `user@.service` delegates the memory
-  and CPU controllers (`R_nested_podman`; podman applying `--memory` there **[unverified]**), so the
-  relaxations, the AppArmor profile and every nested-podman workaround go, and `Q_exec_or_run` with
-  them; a CLI that reads the host's files; no mounted `docker` binary. **What it costs**: a
-  file-provider route in Traefik to the admin on `127.0.0.1` (it must not bind `0.0.0.0`, which
-  every app container reaches: `R_bridge`); a unit, a JRE, a build user with its subuids and
-  linger, all for `install` and `uninstall` to keep symmetric. **And the build loses its network
-  isolation**: pasta opens a build's connections from the namespace podman runs in. On the host,
-  that namespace reaches every app's container across their networks, Postgres included (a process
-  on the host did: `R_bridge`; pasta's part **[unverified]**). Nested in `int_jenkins`, a build
-  reached `admin.int` and no app (`R_nested_podman`), and nested in a fresh builder on a network of
-  its own, it would reach only the internet. **The agent leans container**, for that isolation:
-  the admin alone on the host, its builds still nested, gains only the JRE's patches, and a weekly
-  `docker compose build --pull` gives it those once `safe-box-upgrade.md` is built.
-- `Q_exec_or_run` — Where podman runs, if the admin stays in a container: in `int_shepherd` itself,
-  or in the fresh `shepherd-builder` container sketched above. In `int_shepherd`, a build that
-  escapes podman would land beside the Docker socket, every deploy key, every project's runtime env
-  vars and the Gmail token, behind file permissions alone, in a container running with seccomp and
-  AppArmor unconfined. The cap would go on the admin, so the web admin shares 4 GB with Maven. The
-  four relaxations would move onto the container that faces the internet. And since the admin runs
-  as root, rootless podman would need a second user there. The fresh container costs one command
-  prefix. Deferred until `Q_admin_on_host` is answered.
-- `Q_key_handover` — How a private project's key reaches the clone: a file the admin writes and
-  mounts by its host path (the admin's state is a bind mount from the host), stdin, or an env var.
-  Never a file in the builder image or the podman store.
-- `Q_poll_where` — Where `ls-remote` runs. The admin's image has `ssh-keygen` but no git, so: git
-  from the archive in it, JGit as a dependency, or a short `docker run` of the builder per tick. Also
-  how the polls spread over the five minutes, as Jenkins' `H` does, and how each one times out.
+- `Q_poll_where` — How the polls spread over the five minutes, as Jenkins' `H` does. `ls-remote`
+  runs in the admin, on the host's git, and each call times out at a minute; one tick still asks
+  every forge in turn.
 - `Q_checkout` — A fresh `git clone --depth 1 --branch` per build, or a workspace kept per
   project, which would add another per-project name to the naming contract. The build cache lives
   in `cache-<id>`, so a fresh clone costs only the transfer.
@@ -353,20 +359,76 @@ went with `ClientFeatures`. `D_java_admin`'s module bullets, `architecture.md`'s
 first level and `AGENTS.md`'s module map entry for the admin are updated; the Jenkins parts of each
 wait for this file's graduation. `./gradlew build` passes, 205 tests.
 
-**Next**: commit, then `Q_admin_on_host`, and only then the docs (`D_java_admin`: the CLI as the
-API's client; `docs/operate/shepherd-cli.md`, which still says the CLI sees the container's files;
-`AGENTS.md`'s module map and invariants).
+**The admin on the host and the hardened build are built**, on the same branch, uncommitted at the
+time of writing:
+
+- **The admin is the unit `shepherd-admin`** (`prod-box/shepherd-admin.service`), which `install`
+  copies into `/etc/systemd/system` and enables, as the system user `shepherd`, in the group docker by
+  `SupplementaryGroups`, under `ProtectSystem=strict` with its state alone writable, `PrivateTmp`,
+  `ProtectHome`, `NoNewPrivileges` and a few more; `JAVA_OPTS` puts its temp folder, and `HOME`, on the
+  private `/var/tmp`. `install` adds `openjdk-25-jre-headless` (the latest LTS; the build targets
+  21), `git` and `openssh-client` to its packages, makes the user, hands it
+  `/var/opt/shepherd/admin`, and lets its group read `config.json` and the two tokens; it writes
+  `dynamic/admin.yaml` for Traefik's file provider; it makes no `admin.int`. `install-box` ships the build into `/var/opt/shepherd/shepherd-web`, swaps it
+  in and restarts the unit. `uninstall` disables the unit and removes it and the user. The doctor
+  asks `systemctl is-active`, the CLI and the doctor call `127.0.0.1:8080`, and the root
+  `Dockerfile` and the compose service are gone. `Main.kt` listens on loopback alone.
+- **The build**: `--network build.int`, which the admin makes before a build if the weekly prune
+  took it; `--security-opt no-new-privileges`; `--cap-drop ALL` and back `CHOWN`, `DAC_OVERRIDE`,
+  `FOWNER`, `FSETID`, `KILL`, `SETUID` and `SETGID`; `--pids-limit 4096`.
+- **`validateGitUrl` takes remote URLs alone**; `BuildWorkerTest` serves its repo by `git daemon` on
+  127.0.0.1 rather than over `file://`. `./gradlew build` passes, 206 tests.
+
+**The testbed run, on the VM reset to `fresh`**: `testbed/testbed install`, the doctor passing with
+`shepherd-admin` active. `git` and `openssh-client` were already on the cloud image.
+
+- **The admin**: `shepherd`, groups `docker,shepherd`, `CapEff` 0, `NoNewPrivs` 1, listening on
+  127.0.0.1:8080 alone; nothing else on 8080, Traefik included. In its mount namespace, as its user:
+  a write outside its state refused as a read-only file system, the testbed's TLS key and
+  `/etc/shepherd/traefik` denied, `/root` denied, the API token and `config.json` read. No warning in
+  its journal. `systemd-analyze security`: 6.8, MEDIUM.
+- **Traefik's file route**: `admin.shepherd2.test` 200, its `/api` Traefik's own 404, the bare
+  domain 302 to the guide over https and http.
+- **Build #1 of `hello`**, `git://127.0.0.1/hello` from `git daemon` on the VM: 57 s, herokuish
+  already pulled by `install`'s runtime build; the app answered with `marker=dotenv` and its runtime
+  variable; the build-time secret out of the log. While it ran, `int_build` was on `build.int` with
+  the seven capabilities, `no-new-privileges`, 4096 tasks and the cap, mounting `cache-hello`
+  alone; a build process read uid 32767, `CapEff` 0, `NoNewPrivs` 1, seccomp on, AppArmor
+  `docker-default (enforce)`.
+- **From `build.int`**, a container under the same flags: the app's address timed out at 6 s; the
+  admin at the network's gateway and at the host's LAN address refused at once; through Traefik
+  the admin's page 200 and `/api` 404, as from the internet; Maven Central 200; `unshare -U`
+  refused, `Operation not permitted`.
+- **A restart mid-build**: a commit, `build -p hello`, `systemctl restart shepherd-admin` 10 s in:
+  no `int_build` left, #2 `ABORTED`, and the new admin's first poll built the commit as #3, 50 s.
+- **A Vaadin build under the hardening**: `mvysny/vaadin-boot-example-gradle` from GitHub, Gradle
+  and `vaadinBuildFrontend`, 143 s cold, its app 200; `int_build`'s `pids.peak` 157, of 4096.
+- **A reboot**: the unit started with Docker, in the same second, and the doctor passed, both apps
+  answering.
+- **`uninstall`**: no unit file, user, group, `/var/opt/shepherd`, `/etc/shepherd`, link,
+  container, volume or network of ours left. The unit read `failed` after the stop: the JVM exits
+  143 on SIGTERM. `SuccessExitStatus=143` fixed it, checked on the VM reset and installed again: a
+  stop leaves it `inactive`, with no warning in its journal.
+- **Not run**: a private repo with its deploy key, the deadline and an out-of-memory build on the
+  box, the weekly purge taking `build.int`, build-failure mail.
+
+**Next**: commit, then the docs (`D_java_admin`: the CLI as the API's client and the admin on the
+host; `D_rootless_build` as the build's sandbox; `docs/operate/`, which still has the admin in
+`int_shepherd`; `AGENTS.md`'s invariants), then graduation.
 
 ## Where this graduates to
 
 If built: `D_docker_traefik` (Jenkins leaves the inventory; why our own poll and queue now; the
-yardstick), `D_poll_scm` (the poll moves into the admin), `D_rootless_build` (`int_jenkins` becomes
-the builder container, with the same relaxations), `D_deploy_endpoint` (removed, or reshaped to
-the in-process deploy), `D_quota` and `D_build_timeout` (the cap and the backstop on the build
-container), and `D_java_admin`: the CLI as the API's client, and the admin on the host if it moves. Also `AGENTS.md`'s invariants,
-naming contract and module map; `architecture.md`; the headers of `install`, `uninstall`,
-`shepherd-doctor` and `shepherd-clearcache`; `docs/operate/` and `docs/user/rehearse-locally.md`.
-`R_jenkins_image` stays as research.
+yardstick), `D_poll_scm` (the poll moves into the admin), `D_rootless_build` (rewritten as the
+build's sandbox: Docker's profiles over podman's, and the hardening), `D_deploy_endpoint` (removed,
+or reshaped to the in-process deploy), `D_quota` and `D_build_timeout` (the cap and the backstop on
+the build container), `D_java_admin` (the CLI as the API's client; the admin on the host, its
+why-not of the host turned into the why-not of the container), `D_doctor` and `D_admin_state` (the
+admin's user and unit). Also `AGENTS.md`'s invariants, naming contract and module map;
+`architecture.md`; `testing.md`'s scenarios; the headers of `install`, `uninstall`,
+`shepherd-doctor` and `shepherd-clearcache`; `docs/operate/`, which still has the admin in
+`int_shepherd` on `admin.int`, and `docs/user/rehearse-locally.md`. `R_jenkins_image` and
+`R_nested_podman` stay as research.
 `build-failure-notifications.md` takes the mail-at-build's-end design;
 `safe-box-upgrade.md` and `features-to-preserve.md` lose their Jenkins parts. If rejected: one
 why-not line in `D_docker_traefik`, with the reason.

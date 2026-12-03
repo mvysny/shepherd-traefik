@@ -1,0 +1,45 @@
+# The admin, shepherd-web, run on the host: the web admin and its control API on 127.0.0.1:8080, and
+# the box's builds. /opt/shepherd/install copies this file into /etc/systemd/system and enables it;
+# ../install-box ships the admin's build into /var/opt/shepherd/shepherd-web and restarts it. Its log:
+#   journalctl -u shepherd-admin
+#
+# It runs as `shepherd`, which `install` makes, in the group docker: the socket is root over the box,
+# so the sandbox below guards against a bug that only reads or writes a file, not against one that
+# runs code. It writes its state and nothing else, and reads no root-only file: not Traefik's
+# certificates, not the Cloudflare token.
+[Unit]
+Description=Shepherd's admin
+# Wants, not Requires: a restart of Docker, an apt upgrade's, leaves the admin running.
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+# A box where `install` ran but install-box never shipped the admin.
+ConditionPathExists=/var/opt/shepherd/shepherd-web/bin/shepherd-web
+
+[Service]
+User=shepherd
+Group=shepherd
+SupplementaryGroups=docker
+# /var/tmp is private and on disk, where /tmp is RAM on Ubuntu 26.04: a build's checkout and its slug
+# pass through the temp folder. HOME is there too, for whatever docker and git keep in it.
+Environment=JAVA_OPTS=-Djava.io.tmpdir=/var/tmp
+Environment=HOME=/var/tmp
+ExecStart=/var/opt/shepherd/shepherd-web/bin/shepherd-web
+# A build under way dies with it, and the next start's poll builds it again (BuildWorker).
+Restart=always
+RestartSec=5
+# The JVM's exit on SIGTERM, which systemd would count as a failed stop.
+SuccessExitStatus=143
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/opt/shepherd/admin
+PrivateTmp=yes
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target

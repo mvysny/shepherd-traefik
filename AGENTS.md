@@ -34,7 +34,7 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Invariants
 
-- **The naming contract is load-bearing**: container `shepherd_<id>`, image `shepherd/<id>`, network `<id>.shepherd`, cache volume `cache-<id>`, a private project's Jenkins credential `deploy-<id>`, admin containers `int_*` on `admin.int`. With no scheduler or registry, a rename strands every running project. See `D_docker_traefik`.
+- **The naming contract is load-bearing**: container `shepherd_<id>`, image `shepherd/<id>`, network `<id>.shepherd`, cache volume `cache-<id>`, a private project's Jenkins credential `deploy-<id>`, admin containers `int_*`, the build's `int_build` on `build.int`. With no scheduler or registry, a rename strands every running project. See `D_docker_traefik`.
 - **The platform names a project's build cache; the repo never does.** Isolation is a property of the build command. See `D_buildpack`.
 - **No firewall on the box.** ufw stays off and nothing but Docker writes iptables or nftables rules; the hosting provider's firewall filters the box. See `D_hosting_firewall`.
 - **Traefik runs on the host's network and joins no app network**, so a project's network is the admin's to create before each `docker run`. See `D_network_per_project`.
@@ -48,11 +48,10 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Module map
 
-- `prod-box/` — the box's `/opt/shepherd` file for file, pushed there by `install-box`: Bash scripts and `docker-compose.yaml`; `README.md`, the box's pointer to the guide and this repo; `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`), `shepherd-doctor` (the box's read-only health check on root's PATH, run last by `install-box`).
-- `shepherd-web` — the admin, the one Gradle module: the web UI (Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in); `ApiServlet`, Javalin under `/api/`, which `shepherd-cli` calls; and `backend/`, which imports no Vaadin: the project model, `Projects`, `BuildWorker`, and `RuntimeContainerSystem`, the one seam with Docker.
-- `install-box` — run on the dev box: pushes `prod-box/` to a box and runs it, then builds the admin and ships it there.
+- `prod-box/` — the box's `/opt/shepherd` file for file, pushed there by `install-box`: Bash scripts and `docker-compose.yaml`; `README.md`, the box's pointer to the guide and this repo; `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-admin.service` (the admin's systemd unit), `shepherd-cli` (the admin's CLI on root's PATH, Bash over its control API), `shepherd-doctor` (the box's read-only health check on root's PATH, run last by `install-box`).
+- `shepherd-web` — the admin, the one Gradle module, run on the box's host as the systemd unit `shepherd-admin`: the web UI (Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in); `ApiServlet`, Javalin under `/api/`, which `shepherd-cli` calls; and `backend/`, which imports no Vaadin: the project model, `Projects`, `BuildWorker`, and `RuntimeContainerSystem`, the one seam with Docker.
+- `install-box` — run on the dev box: pushes `prod-box/` to a box and runs it, then builds the admin, ships it there and restarts its unit.
 - `gmail-consent` — run once on the dev box: the consent that yields the admin's send-only Gmail token, `~/.config/shepherd/gmail-token.json`.
-- `Dockerfile` — the admin's image, `shepherd-admin`, built on the box from what `install-box` ships.
 - `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, installed by `install-box`; `hello-maven`, the smallest app on the repo contract.
 
 ## Conventions

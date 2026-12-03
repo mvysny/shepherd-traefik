@@ -41,7 +41,6 @@ class MutableProjectTest : AbstractAppTest() {
             "host.xz:~user/path/to/repo.git/",
             "user@host.xz:path/to/repo.git",
             "host.xz:path/to/repo.git",
-            "rsync://host.xz/path/to/repo.git/",
             "git://host.xz/path/to/repo.git/",
             "git://host.xz/~user/path/to/repo.git/",
             "http://host.xz/path/to/repo.git/",

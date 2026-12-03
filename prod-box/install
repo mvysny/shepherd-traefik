@@ -1,16 +1,17 @@
 #!/bin/bash
 # install
 # =======
-# Prepares an Ubuntu box for Shepherd: Docker and its address pools, the admin's network, the image
-# every app runs on, the box's folders and links, /etc/shepherd/config.json and TLS; then starts
-# Traefik. It installs only what is decided and built, then prints the steps it does not automate yet.
+# Prepares an Ubuntu box for Shepherd: Docker and its address pools, the image every app runs on, the
+# admin's JRE, user and systemd unit, the box's folders and links, /etc/shepherd/config.json, TLS and
+# Traefik's routes to the admin; then starts Traefik. It installs only what is decided and built, then
+# prints the steps it does not automate yet.
 #
 # USAGE
 # -----
 #   sudo /opt/shepherd/install
 #
 # Usually run by ../install-box from the dev box, which pushes this folder to the box first and then
-# builds and starts the admin; run alone, it installs everything but the admin.
+# ships the admin's build and starts it; run alone, it installs everything but the admin's build.
 #
 # Prompts for nothing, and is safe to run again: each step first checks whether its result is already
 # on the box, and does nothing if it is. A re-run finishes what an interrupted run left out and leaves
@@ -46,13 +47,18 @@
 # WHAT IT CREATES
 # ---------------
 # uninstall removes all of it, and the packages stay:
-# - the packages docker.io, docker-buildx and docker-compose-v2, and jq, which shepherd-clearcache
-#   edits Traefik's acme.json with and shepherd-cli reads the admin's answers with;
-# - /etc/docker/daemon.json, and the Docker network admin.int;
+# - the packages docker.io, docker-buildx and docker-compose-v2; jq, which shepherd-clearcache
+#   edits Traefik's acme.json with and shepherd-cli reads the admin's answers with; and the admin's,
+#   openjdk-25-jre-headless, the latest LTS (the admin is built for 21), git, and openssh-client for
+#   ssh-keygen;
+# - /etc/docker/daemon.json;
 # - the image shepherd-runtime, on the herokuish image it is pinned to (D_buildpack);
-# - /var/opt/shepherd: tls-certificates, admin, the admin's state (D_admin_state) with the builds, and
-#   admin-image, empty, the build context of the admin's image, which ../install-box fills from the dev
-#   box (D_java_admin);
+# - the system user shepherd, which the admin runs as, and its unit,
+#   /etc/systemd/system/shepherd-admin.service, enabled, from shepherd-admin.service here; it starts
+#   once ../install-box has shipped the admin's build into /var/opt/shepherd/shepherd-web
+#   (D_java_admin);
+# - /var/opt/shepherd: tls-certificates, and admin, the admin's state (D_admin_state) with the builds,
+#   shepherd's;
 # - .env beside this script, the values docker-compose.yaml reads: the domain and the ACME email,
 #   from config.json, the wildcard's resolver, none on the testbed, and the ACME directory
 #   (D_wildcard_cert);
@@ -60,9 +66,13 @@
 #   domain, the testbed's, a self-signed wildcard for it, testbed.crt and testbed.key in
 #   /var/opt/shepherd/tls-certificates, and dynamic/testbed.yaml there, which makes it Traefik's
 #   default certificate (D_wildcard_cert);
+# - dynamic/admin.yaml there on every box, from config.json's domain: Traefik's routes to the admin on
+#   the host's 127.0.0.1:8080, and the bare domain's redirect to the guide;
 # - on v-herd.app, when ../install-box hands one over, the Gmail token, /etc/shepherd/gmail-token.json;
 # - /etc/shepherd/config.json, the box-wide settings (D_admin_state);
 # - /etc/shepherd/api-token, random, which shepherd-cli and shepherd-doctor show the admin's control API;
+# - config.json and the two tokens readable by the group shepherd, the admin's, and by nobody else but
+#   root;
 # - the links /etc/cron.weekly/shepherd-clearcache, /usr/local/bin/shepherd-cli and
 #   /usr/local/bin/shepherd-doctor.
 set -euo pipefail
@@ -79,9 +89,10 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 [[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$OPT_DIR" ]] \
   || die "run it from $OPT_DIR: the links it makes point there"
 
-# --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit; jq --------
+# --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit; jq; the
+# admin's JRE, and git and ssh-keygen, which it clones with and makes deploy keys with -----------------
 missing=()
-for package in docker.io docker-buildx docker-compose-v2 jq; do
+for package in docker.io docker-buildx docker-compose-v2 jq openjdk-25-jre-headless git openssh-client; do
   # shellcheck disable=SC2016  # ${Status} is dpkg-query's format, not a shell variable
   dpkg-query -W -f '${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || missing+=("$package")
 done
@@ -106,10 +117,11 @@ if [[ "$(cat /etc/docker/daemon.json 2>/dev/null || true)" != "$DAEMON_JSON" ]];
   systemctl restart docker.service
 fi
 
-# --- admin.int: the admin, and no app ------------------------------------------------------------------
-if ! docker network inspect admin.int >/dev/null 2>&1; then
-  log "creating the network admin.int"
-  docker network create admin.int
+# --- The admin's user. Its unit puts it in the group docker, which is root over the box anyway; a user
+# of its own keeps a bug that only reads or writes a file away from Traefik's certificates and tokens --
+if ! id shepherd >/dev/null 2>&1; then
+  log "creating the system user shepherd"
+  useradd --system --user-group --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin shepherd
 fi
 
 # --- shepherd-runtime, built on the herokuish pin in runtime/Dockerfile. Docker pulls the pinned
@@ -123,21 +135,25 @@ if [[ "$built_on" != "$pin" ]]; then
 fi
 
 # --- Folders ----------------------------------------------------------------------------------------------
-mkdir_once() {  # PATH MODE [OWNER]
+mkdir_once() {  # PATH MODE [OWNER, who is also its group]
   [[ -d "$1" ]] && return
   log "creating $1"
   local opts=(-d -m "$2")
-  [[ -z "${3:-}" ]] || opts+=(-o "$3")
+  [[ -z "${3:-}" ]] || opts+=(-o "$3" -g "$3")
   install "${opts[@]}" "$1"
 }
 mkdir_once /var/opt/shepherd 0755
 mkdir_once /var/opt/shepherd/tls-certificates 0700   # Traefik's acme.json holds the certificate's key
-mkdir_once /var/opt/shepherd/admin 0700              # descriptors with env vars, password hashes
-mkdir_once /var/opt/shepherd/admin-image 0755        # the admin's build, shipped by install-box
+mkdir_once /var/opt/shepherd/admin 0700 shepherd     # descriptors with env vars, password hashes
 mkdir_once /etc/shepherd 0755
+# A box whose admin ran in a container, as root, left its state root's.
+if [[ $(stat -c %U /var/opt/shepherd/admin) != shepherd ]]; then
+  log "handing /var/opt/shepherd/admin to shepherd"
+  chown -R shepherd:shepherd /var/opt/shepherd/admin
+fi
 
-# --- The token of the admin's control API, which shepherd-cli and shepherd-doctor show it on admin.int:
-# random and root's. The admin reads it at every request, so a deleted file and a re-run make a new one
+# --- The token of the admin's control API, which shepherd-cli and shepherd-doctor show it on the host's
+# loopback: random. The admin reads it at every request, so a deleted file and a re-run make a new one
 # with no restart ----------------------------------------------------------------------------------------
 readonly API_TOKEN=/etc/shepherd/api-token
 if [[ ! -s $API_TOKEN ]]; then
@@ -159,7 +175,20 @@ link_once "$OPT_DIR/shepherd-clearcache" /etc/cron.weekly/shepherd-clearcache
 link_once "$OPT_DIR/shepherd-cli" /usr/local/bin/shepherd-cli
 link_once "$OPT_DIR/shepherd-doctor" /usr/local/bin/shepherd-doctor
 
-# --- config.json, the box-wide settings: written once, root-only, and never rewritten.
+# --- The admin's unit, enabled so that it starts at boot. ../install-box starts it, once the admin's
+# build is in place; a changed unit takes effect at that restart ------------------------------------------
+readonly UNIT=/etc/systemd/system/shepherd-admin.service
+if ! cmp -s "$OPT_DIR/shepherd-admin.service" "$UNIT"; then
+  log "writing $UNIT"
+  install -m 0644 "$OPT_DIR/shepherd-admin.service" "$UNIT"
+  systemctl daemon-reload
+fi
+if ! systemctl is-enabled --quiet shepherd-admin; then
+  log "enabling shepherd-admin"
+  systemctl enable --quiet shepherd-admin
+fi
+
+# --- config.json, the box-wide settings: written once, root's, and never rewritten.
 # buildResources and buildTimeoutMinutes are every build's caps,
 # the same for every project (D_quota, D_build_timeout); adminEmail is the one ADMIN, whom the admin
 # creates at its first start with a random password, and ssoOnlyAllowEmailsEndingWith is what holds
@@ -234,9 +263,54 @@ EOT
   fi
 fi
 
+# --- Traefik's routes to the admin, on the host's 127.0.0.1:8080, and the bare domain's redirect. Its
+# file provider reads the folder, and takes a change with no restart. Written again at every run, since
+# the domain is config.json's ------------------------------------------------------------------------------
+admin_routes=$(cat <<'EOT'
+# Written by /opt/shepherd/install at every run: Traefik's routes to the admin, which runs on the host
+# (D_java_admin in design/decisions.md). No TLS here: the https entrypoint's defaults give every router
+# on it the wildcard (D_wildcard_cert).
+http:
+  routers:
+    # /api, the admin's control API, stays on the host's loopback, where shepherd-cli calls it: its
+    # token is root over every app, and a leaked one shouldn't be open to the whole internet.
+    admin:
+      entryPoints: [https]
+      rule: "Host(`admin.@DOMAIN@`) && !PathPrefix(`/api`)"
+      service: admin
+    # The bare domain hosts nothing: over https and plain http alike, it redirects to the guide that
+    # GitHub Pages publishes from docs/. The admin refuses the bare domain as a project's custom
+    # domain, so no project's router competes. A 302, so the target can move.
+    bare_domain:
+      entryPoints: [https]
+      rule: "Host(`@DOMAIN@`)"
+      middlewares: [bare_domain_to_guide]
+      service: noop@internal
+    bare_domain_http:
+      entryPoints: [http]
+      rule: "Host(`@DOMAIN@`)"
+      middlewares: [bare_domain_to_guide]
+      service: noop@internal
+  middlewares:
+    bare_domain_to_guide:
+      redirectRegex:
+        regex: ".*"
+        replacement: "https://mvysny.github.io/shepherd-traefik/"
+  services:
+    admin:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:8080"
+EOT
+)
+admin_routes=${admin_routes//@DOMAIN@/$host_dns}
+if [[ "$(cat "$TLS/dynamic/admin.yaml" 2>/dev/null || true)" != "$admin_routes" ]]; then
+  log "writing $TLS/dynamic/admin.yaml"
+  printf '%s\n' "$admin_routes" > "$TLS/dynamic/admin.yaml"
+fi
+
 # --- The Gmail token the admin mails with, v-herd.app's alone, so a test box mails nobody: the one
-# install-box hands over, kept once it is here, as the Cloudflare token is. Root-only, in /etc/shepherd,
-# which the admin mounts whole -----------------------------------------------------------------------------
+# install-box hands over, kept once it is here, as the Cloudflare token is -----------------------------------
 readonly GMAIL_TOKEN=/etc/shepherd/gmail-token.json
 if [[ "$host_dns" == v-herd.app && ! -s "$GMAIL_TOKEN" && -s "${SHEPHERD_GMAIL_TOKEN_FILE:-}" ]]; then
   log "writing $GMAIL_TOKEN"
@@ -245,6 +319,19 @@ if [[ "$host_dns" == v-herd.app && ! -s "$GMAIL_TOKEN" && -s "${SHEPHERD_GMAIL_T
   chmod 0400 "$tmp"
   mv "$tmp" "$GMAIL_TOKEN"
 fi
+
+# --- What the admin reads of /etc/shepherd: root's, readable by its group and by nobody else. Checked at
+# every run, so a re-run mends a file that an editor saved by rename ------------------------------------------
+admin_reads() {  # FILE
+  [[ -e $1 ]] || return 0
+  if [[ $(stat -c %G "$1") == shepherd ]] && (( (0$(stat -c %a "$1") & 077) == 040 )); then return 0; fi
+  log "letting the admin read $1"
+  chgrp shepherd "$1"
+  chmod g=r,o= "$1"
+}
+admin_reads /etc/shepherd/config.json
+admin_reads "$API_TOKEN"
+admin_reads "$GMAIL_TOKEN"
 
 # --- .env: the values docker-compose.yaml reads, the domain and the ACME email from config.json, which
 # owns them, the wildcard's resolver, and the ACME directory, from this run's environment. install-box
@@ -260,8 +347,8 @@ if [[ "$(cat "$OPT_DIR/.env" 2>/dev/null || true)" != "$dotenv" ]]; then
 fi
 
 # --- Traefik, started, or recreated where its service in docker-compose.yaml changed; compose leaves a
-# container that matches its service alone. Not the admin: on a fresh box its build context is still
-# empty here, and ../install-box builds and starts it next ---------------------------------------------------
+# container that matches its service alone. Not the admin, which ../install-box starts next, once its
+# build is in place -----------------------------------------------------------------------------------------
 docker compose -f "$OPT_DIR/docker-compose.yaml" up -d traefik
 
 # --- What is left to the operator ----------------------------------------------------------------------------
@@ -270,7 +357,8 @@ cat <<EOT
 Installed. Still by hand, until the installer does it:
 
 1. The admin, built on the dev box: from a checkout of this repo there, ./install-box ssh root@<this
-   box>. When it was ./install-box that ran this, the admin is next, with nothing to do.
+   box>. When it was ./install-box that ran this, the admin is next, with nothing to do. Its log:
+   journalctl -u shepherd-admin
 2. Sign in at https://admin.$host_dns as $(jq -r .adminEmail /etc/shepherd/config.json), with the password the admin
    wrote at its first start: sudo cat /var/opt/shepherd/admin/admin-password
 EOT

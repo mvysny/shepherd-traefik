@@ -8,6 +8,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
@@ -19,7 +21,8 @@ import kotlin.random.Random
 import kotlin.test.expect
 
 /**
- * Builds a local git repo on the local Docker daemon, as the box does, with a stand-in for herokuish:
+ * Builds a local git repo, served by `git daemon`, on the local Docker daemon, as the box does, with a
+ * stand-in for herokuish:
  * Debian with a `/build` that copies the checkout to `/app`, or fails when the repo holds `fail`.
  */
 class BuildWorkerTest {
@@ -37,7 +40,10 @@ class BuildWorkerTest {
 
         @AfterAll @JvmStatic fun removeImage() {
             exec("docker", "rmi", "-f", image)
+            runCatching { exec("docker", "network", "rm", network) }  // none when no test built
         }
+
+        private val network = "shepherd-test-$suffix.int"
     }
 
     private val project = fakeProject.copy(id = ProjectId("shepherd-test-$suffix"), build = BuildSpec(mapOf("SECRET" to "canary-5d1e")))
@@ -67,13 +73,32 @@ class BuildWorkerTest {
         commit("name", "hello")
         fs = LocalFS(root / "config.json", StateFolder(root / "state"))
         JsonUtils.saveToFile(Config(10240, Resources(512, 1f), Resources(1024, 1f), 15, "v-herd.app", "mavi@vaadin.com"), fs.configFile)
-        val p = project.copy(gitRepo = GitRepo("file://$repo", "master"))
+        val p = project.copy(gitRepo = GitRepo("git://127.0.0.1:${serveRepo()}/repo", "master"))
         fs.stateFolder.projects.writeProjectJson(p)
         containers.createProject(p)
-        worker = BuildWorker(fs, containers, { mails += it }, "shepherd-test-$suffix-build")
+        worker = BuildWorker(fs, containers, { mails += it }, "shepherd-test-$suffix-build", network)
+    }
+
+    private var daemon: Process? = null
+
+    /**
+     * Serves [repo] with `git daemon` on 127.0.0.1, since a project takes only a remote repo; returns
+     * the port once it answers.
+     */
+    private fun serveRepo(): Int {
+        val port = ServerSocket(0).use { it.localPort }
+        daemon = ProcessBuilder("git", "daemon", "--reuseaddr", "--listen=127.0.0.1", "--port=$port", "--export-all",
+            "--base-path=$root", root.toString())
+            .redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        repeat(50) {
+            if (runCatching { Socket("127.0.0.1", port).close() }.isSuccess) return port
+            Thread.sleep(100)
+        }
+        error("git daemon didn't answer on $port within 5 s")
     }
 
     @AfterEach fun cleanup() {
+        daemon?.apply { destroy(); waitFor() }
         exec("docker", "volume", "rm", "--force", "cache-${id.id}")
     }
 

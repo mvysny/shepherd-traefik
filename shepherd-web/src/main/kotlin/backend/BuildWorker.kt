@@ -33,12 +33,17 @@ import kotlin.io.path.*
  * [Config.buildResources] and cut at [Config.buildTimeoutMinutes], with the project's `cache-<id>`
  * volume as its cache; the built `/app` becomes the app ([RuntimeContainerSystem.importSlug]). A
  * failed build, and a passed one after a failed one, is mailed to [Project.emailNotificationSendTo].
+ *
+ * The build runs a repo nobody vetted, with its dependencies: its container mounts nothing but its own
+ * cache, holds no deploy key (the clone is the admin's), and sits on [network], a network of its own,
+ * which reaches the internet and no app.
  */
 class BuildWorker(
     private val fs: LocalFS,
     private val containers: RuntimeContainerSystem,
     private val mail: MailSender?,
     private val container: String = CONTAINER,
+    private val network: String = NETWORK,
 ) : AutoCloseable {
     private val projects get() = fs.stateFolder.projects
     private val builds get() = fs.stateFolder.builds
@@ -234,13 +239,22 @@ class BuildWorker(
         val image = containers.getBuildImage()
         // traefik.enable=false: Traefik sees every container, and logs a portless one as an error.
         // --memory-swap as -m: no swap, so an overrun is killed rather than thrashing.
+        // The repo's code runs as herokuishuser, which no setuid binary lifts back to root under
+        // no-new-privileges; root, herokuish's own, keeps only what it takes to unpack the input, chown
+        // the paths to herokuishuser, drop to it and, at the deadline, kill it.
         val command = listOf("docker", "run", "-i", "--name", container, "--label", "traefik.enable=false",
+            "--network", network, "--security-opt", "no-new-privileges", "--pids-limit", PIDS_LIMIT.toString(),
+            "--cap-drop", "ALL") + BUILD_CAPABILITIES.flatMap { listOf("--cap-add", it) } + listOf(
             "-m", "${cap.memoryMb}m", "--memory-swap", "${cap.memoryMb}m", "--cpus", cap.cpu.toString(),
             "-e", "USER=herokuishuser", "-v", "cache-${id.id}:/tmp/cache") +
                 (if (buildpack == null) listOf() else listOf("-e", "BUILDPACK_URL=$buildpack")) +
                 listOf(image, "sh", "-c", "tar -x -C /tmp && timeout -k 10 ${minutes * 60} /build >&2 && tar -c -C / app")
         log.say("Building ${id.id} on $image, within ${cap.memoryMb} MB and ${cap.cpu} CPUs, for at most $minutes minutes")
         cmd(listOf("docker", "rm", "-f", container), 1)
+        // The weekly prune removes the network whenever no build is on it.
+        if (runCatching { cmd(listOf("docker", "network", "inspect", network), 1) }.isFailure) {
+            cmd(listOf("docker", "network", "create", network), 1)
+        }
         try {
             val rc = run(command, log, BACKSTOP_MINUTES.toLong(), stdin = tmp / "in.tar", stdout = tmp / "slug.tar")
             if (rc != 0) {
@@ -308,6 +322,18 @@ class BuildWorker(
 
         /** The build's container, at most one on the box. */
         const val CONTAINER: String = "int_build"
+
+        /**
+         * The build's network: Docker's bridges keep it from every app's network, and from the admin,
+         * which listens on the host's loopback alone (`R_bridge`).
+         */
+        const val NETWORK: String = "build.int"
+
+        /** What herokuish's root needs of Docker's default capabilities; the rest are dropped. */
+        private val BUILD_CAPABILITIES = listOf("CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "KILL", "SETUID", "SETGID")
+
+        /** Tasks, threads included, a build may run: room for Gradle and npm, not for a fork bomb. */
+        private const val PIDS_LIMIT = 4096
 
         /**
          * Kills a build that outlasted [Config.buildTimeoutMinutes] by so much that the hang is

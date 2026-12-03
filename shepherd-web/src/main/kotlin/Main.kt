@@ -13,5 +13,7 @@ fun main(args: Array<String>) {
         devMode = true
         Services.newFake()
     }
-    VaadinBoot().run()
+    // The admin runs on the box's host: Traefik, shepherd-cli and the doctor reach it over loopback,
+    // which no container reaches (R_bridge).
+    VaadinBoot().localhostOnly().run()
 }

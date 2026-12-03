@@ -28,7 +28,7 @@ import kotlin.io.path.readText
  * each request with the token of [com.github.mvysny.shepherd.web.backend.LocalFS.apiTokenFile]:
  *
  * ```
- * $ curl -H "Authorization: Bearer $token" http://<int_shepherd on admin.int>:8080/api/projects/my-app
+ * $ curl -H "Authorization: Bearer $token" http://127.0.0.1:8080/api/projects/my-app
  * {"id":"my-app","description":"My app","gitRepo":{…},…}
  * ```
  *
@@ -57,8 +57,8 @@ import kotlin.io.path.readText
  *
  * ## Implementation notes
  *
- * Traefik's router for the admin leaves `/api` out (`prod-box/docker-compose.yaml`), so the API answers
- * on `admin.int` alone, where the host reaches it.
+ * Traefik's router for the admin leaves `/api` out (the route `prod-box/install` writes), so the API
+ * answers on the host's loopback alone, where no container reaches it.
  */
 @WebServlet(name = "ApiServlet", urlPatterns = ["/api/*"])
 class ApiServlet : HttpServlet() {
