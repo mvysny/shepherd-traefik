@@ -166,6 +166,13 @@ What the admin writes, in `shepherd-java-api` behind `BuilderClient`, beside the
   feature list closed**: the `F_` rows above and nothing more. A live log, an abort button,
   parallel builds, retries, webhooks or build parameters would be redeveloping Jenkins; any of them
   asked for is the moment to stop and weigh again.
+  **Measured by the prototype** (branch `prototype/admin-builds`, 2026-12-03): +1107 −2073 lines
+  against `main`. Main Kotlin +572 −905, tests +478 −701, `prod-box/jenkins/` −276, the box's
+  scripts and compose file +57 −182, Javalin −9. The builder is `Builds.kt` and `BuildWorker.kt`,
+  470 lines with their docs, about 330 without. `./gradlew build` passes; `BuildWorkerTest` runs 8
+  real builds on local Docker in 6 s. On the testbed, `hello-maven` built cold in 66 s, herokuish
+  pulled within it (97 s under Jenkins on podman, `testing.md` → *podman-build*), and answered on
+  :443 with `marker=dotenv` and its runtime variable; the build-time secret stayed out of the log.
 - `Q_admin_on_host` — Does the admin stay in a container, or move onto the host as a systemd unit?
   With Jenkins gone, the host's main objections fall: Jenkins isn't in Ubuntu's archive
   (`D_rootless_build`), it would sit on a host port, and the build step would need a road back
@@ -202,13 +209,105 @@ What the admin writes, in `shepherd-java-api` behind `BuilderClient`, beside the
   project, which would add another per-project name to the naming contract. The build cache lives
   in `cache-<id>`, so a fresh clone costs only the transfer.
 
+## Follow-up: the web admin is the control plane, and the CLI its client
+
+The owner, 2026-12-03, once the prototype built: "shepherd-web turned into a main controlling system
+that is critical to keep it running, and shepherd-cli should now control shepherd-web." Until now
+the web admin and the CLI were two equal clients of the same files and the same Docker, two JVMs
+in `int_shepherd`. With the builds in the web admin, the box has a daemon that owns state the CLI
+can't reach, and the prototype paid for that: **the build queue, the build under way and the
+shutdown flag became files** (`BuildFolder`), only so that `shepherd-cli`'s JVM could see them.
+
+**The proposal: the web admin offers a REST control API, and everything else is its client.** The
+CLI becomes a convenience over the API, and `curl` drives the whole box as well; with a password,
+from anywhere over https.
+
+What it simplifies:
+
+- **One writer of the admin's state.** Today two JVMs write the descriptors, the deploy keys and
+  the builds, so every write has to be safe against the other process. One process, one owner.
+- **The builds' shared files go back into memory**: the queue, the build under way and the
+  shutdown flag are the worker's own, and a shutdown ends with the process, as decided. Only the
+  records and logs stay files, as history. `BuildFolder` shrinks to them.
+- **No JVM per CLI call, no `docker exec`**: `prod-box/shepherd-cli`'s stdin and TTY handling, and
+  its long *why*, goes with the wrapper; `-f -` becomes a request body; the admin image carries one
+  distribution, not two, and `install-box` builds one.
+- **The doctor asks the API** whether builds are shut down, rather than reading a file.
+- **The box is scriptable without SSH**, the testbed's runs included.
+
+What it costs:
+
+- **An HTTP API on the admin**, which this prototype just took Javalin out of: a few endpoints
+  over `ShepherdClient`, JSON with kotlinx.serialization, which `Project` already speaks
+  (`Q_api_framework`).
+- **A credential**, which can do whatever the admin's own sign-in can, and that is root over every
+  app (`D_admin_login`, `D_single_operator`): `Q_api_auth`.
+- **The CLI needs the web admin up.** Today it needs only `int_shepherd` running, not the web app
+  healthy; a wedged admin now takes the CLI with it, and the way out is `docker restart
+  int_shepherd` or the doctor.
+
+Decided (the owner, 2026-12-03):
+
+- **It is built on the prototype's branch, before the docs graduate**: it removes the shared files
+  the prototype added and changes `D_java_admin` again, so the docs would otherwise be rewritten
+  twice.
+- **The CLI is Bash over `curl` and `jq`**, both already on the box, as the other box scripts are;
+  **Ruby if the Bash grows hairy**. Not Kotlin, which keeps a JVM start per call.
+- **`shepherd-java-api` stays a module of its own**, `BuildWorker` in it: once the CLI no longer
+  links it, the split costs nothing, and the worker is backend code whichever process runs it.
+
+Still open:
+
+- `Q_api_auth` — How the API authenticates. A token in `/etc/shepherd`, which `install` writes,
+  root's on the box and the operator's elsewhere; or the web admin's own users over Basic auth,
+  which Google sign-in users can't use since they have no password. Per-user tokens would open the
+  API to every Vaadiner, a feature nobody asked for.
+- `Q_api_reach` — Box-local first, on `admin.int` behind the host's CLI, or remote over https at
+  `admin.<hostDNS>/api/` from the start. Remote is what makes the box scriptable from the dev box
+  without SSH; it also puts a root-equivalent credential on the internet beside the admin's login.
+- `Q_api_framework` — Plain servlets beside Vaadin, or Javalin back, now for a real API rather than
+  Jenkins' two calls.
+
+## Where the work stands, 2026-12-03
+
+**The prototype is `4584106` on the branch `prototype/admin-builds`**, unpushed; this file's
+follow-up and the testbed run below sit on that branch too. `main` has everything up to `e8bea83`.
+
+**The testbed run, at `4584106`, on the 8 GB VM reset to `fresh`**: `testbed/testbed install`, whose
+doctor passed with no Jenkins on the box; `testbed/hello-maven` served by `git daemon` on the VM,
+registered with `shepherd-cli create -f -` as `hello`, a runtime variable and a build-time secret
+in its descriptor. To move into `testing.md` as a scenario when this graduates.
+
+- **Build #1**, queued by the create: 66 s cold, herokuish pulled within it; the app answered on
+  :443 with `marker=dotenv` and its runtime variable; `/app` was `herokuishuser`'s; the secret
+  wasn't in the log; no `int_build` left, `cache-hello` kept. `shepherd-cli stats`, another JVM,
+  showed the build under way.
+- **Build #2, by the poll alone**, at the next five-minute tick after a commit: 38 s warm, Maven's
+  own 2 s.
+- **A restart mid-build**: `docker restart int_shepherd` 10 s into build #3. The new admin removed
+  the old `int_build`, recorded #3 `ABORTED`, and its first poll, 3 s after the start, built the
+  same commit again as #4, 34 s. #1 was pruned, #2 to #4 kept.
+- **Shutdown**: `shepherd-cli shutdown` returned at once with no build running; the doctor named
+  the shutdown, and a restart of the admin cleared it.
+- **The weekly purge** removed `cache-hello`. **Deleting `hello`** left no builds, container,
+  volume or `shepherd/` image.
+- **Not run**: a private repo with its deploy key, a Vaadin app, the deadline and an out-of-memory
+  build on the box, a reboot, `uninstall`, build-failure mail (the testbed gets no Gmail token).
+
+**Next, in a fresh session**: the REST control API of the follow-up above, on the same branch.
+Answer `Q_api_auth`, `Q_api_reach` and `Q_api_framework` first; then the API over `ShepherdClient`,
+the builds' queue, current build and shutdown back into `BuildWorker`'s memory (`BuildFolder`
+keeping records and logs), `prod-box/shepherd-cli` as Bash over `curl` and `jq`, the
+`shepherd-cli` module and the image's second distribution gone, and the doctor asking the API. Then
+a testbed run like the one above, then `Q_admin_on_host`, and only then the docs.
+
 ## Where this graduates to
 
 If built: `D_docker_traefik` (Jenkins leaves the inventory; why our own poll and queue now; the
 yardstick), `D_poll_scm` (the poll moves into the admin), `D_rootless_build` (`int_jenkins` becomes
 the builder container, with the same relaxations), `D_deploy_endpoint` (removed, or reshaped to
 the in-process deploy), `D_quota` and `D_build_timeout` (the cap and the backstop on the build
-container), and `D_java_admin` if the admin moves onto the host. Also `AGENTS.md`'s invariants,
+container), and `D_java_admin`: the CLI as the API's client, and the admin on the host if it moves. Also `AGENTS.md`'s invariants,
 naming contract and module map; `architecture.md`; the headers of `install`, `uninstall`,
 `shepherd-doctor` and `shepherd-clearcache`; `docs/operate/` and `docs/user/rehearse-locally.md`;
 `BuilderClient.getLastBuilds`' doc comment, which says 30. `R_jenkins_image` stays as research.
