@@ -10,6 +10,7 @@ import com.github.mvysny.karibudsl.v10.navbar
 import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v23.route
 import com.github.mvysny.karibudsl.v23.sideNav
+import com.github.mvysny.karibudsl.v23.item as navItem
 import com.github.mvysny.shepherd.web.host
 import com.github.mvysny.shepherd.web.shepherdVersion
 import com.github.mvysny.shepherd.web.security.UserLoginService
@@ -20,6 +21,9 @@ import com.vaadin.flow.component.html.H3
 import com.vaadin.flow.component.icon.VaadinIcon
 import com.vaadin.flow.router.PageTitle
 import jakarta.annotation.security.PermitAll
+
+/** The guide's half for users, which GitHub Pages publishes from `docs/user/`. */
+const val GUIDE_URL = "https://mvysny.github.io/shepherd-traefik/user/"
 
 @PermitAll
 class MainLayout : AppLayout() {
@@ -45,6 +49,10 @@ class MainLayout : AppLayout() {
                 if (getCurrentUser().isAdmin) {
                     route(UsersRoute::class, VaadinIcon.USER, "Users")
                     route(AdminRoute::class, VaadinIcon.COG, "Admin")
+                }
+                navItem("Help", GUIDE_URL) {
+                    prefixComponent = VaadinIcon.QUESTION_CIRCLE.create()
+                    isOpenInNewBrowserTab = true
                 }
             }
             span("Shepherd $shepherdVersion") { addClassName("shepherd-version") }

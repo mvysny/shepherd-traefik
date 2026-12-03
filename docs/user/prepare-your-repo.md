@@ -89,7 +89,8 @@ java.runtime.version=21
 
 ### Vaadin Boot, Maven
 
-The recipe for [vaadin-boot-example-maven](https://github.com/mvysny/vaadin-boot-example-maven), on
+The recipe of [vaadin-boot-example-maven](https://github.com/mvysny/vaadin-boot-example-maven) and
+[vaadin-boot-example-maven-tomcat](https://github.com/mvysny/vaadin-boot-example-maven-tomcat), on
 Vaadin 25:
 
 ```
@@ -121,7 +122,7 @@ have no such profile and need nothing more. The Vaadin 24 variant hasn't been tr
 
 The Gradle buildpack runs `./gradlew stage`, so your build needs a `stage` task that installs the app
 and builds Vaadin for production. As
-[karibu-helloworld-application](https://github.com/mvysny/karibu-helloworld-application) does it, in
+[vaadin-boot-example-gradle](https://github.com/mvysny/vaadin-boot-example-gradle) does it, in
 `build.gradle.kts`:
 
 ```kotlin

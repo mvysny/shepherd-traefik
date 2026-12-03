@@ -8,8 +8,10 @@ nav_order: 1
 
 From a repo to a running app in about ten minutes. Your repo needs a few small files first, described
 in [Prepare your repo](prepare-your-repo.md). To see it work before you touch your own repo, register
-[karibu-helloworld-application](https://github.com/mvysny/karibu-helloworld-application), a Vaadin app
-that already has them.
+one of the Vaadin Boot examples, which already have them:
+[vaadin-boot-example-maven](https://github.com/mvysny/vaadin-boot-example-maven),
+[vaadin-boot-example-maven-tomcat](https://github.com/mvysny/vaadin-boot-example-maven-tomcat) or
+[vaadin-boot-example-gradle](https://github.com/mvysny/vaadin-boot-example-gradle).
 
 1. **Sign in** at [admin.v-herd.app](https://admin.v-herd.app) with your `@vaadin.com` Google account.
    Your first sign-in creates your account.
