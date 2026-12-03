@@ -7,13 +7,13 @@ import org.testcontainers.images.builder.Transferable
 import kotlin.io.path.Path
 
 /**
- * shepherd-jenkins as the box runs it, built from `installer/jenkins`, with [PASSWORD] as its admin's
+ * shepherd-jenkins as the box runs it, built from `prod-box/jenkins`, with [PASSWORD] as its admin's
  * password where the box mounts the installer's file. The image is kept, so a rerun with unchanged
  * plugins reuses its layers rather than downloading every plugin again.
  */
 class JenkinsContainer : GenericContainer<JenkinsContainer>(
     ImageFromDockerfile("shepherd-jenkins-test", false)
-        .withDockerfile(Path("../installer/jenkins/Dockerfile"))
+        .withDockerfile(Path("../prod-box/jenkins/Dockerfile"))
 ) {
     init {
         withExposedPorts(8080)

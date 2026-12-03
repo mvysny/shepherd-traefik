@@ -21,7 +21,7 @@ two things at Cloudflare:
 `./install-box` refuses to install v-herd.app without that file. It carries the token in its push, and
 `install` keeps it on the box as `/etc/shepherd/traefik/cloudflare-token`, root-only, and never
 replaces it. For a new token: delete that file on the box, run `./install-box` again, then
-`docker compose restart traefik` in `/opt/shepherd-traefik/installer`.
+`docker compose restart traefik` in `/opt/shepherd`.
 
 Until Traefik holds the certificate, every https request gets its own self-signed fallback; a failed
 order shows in `docker logs int_traefik`.

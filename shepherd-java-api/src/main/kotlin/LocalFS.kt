@@ -178,7 +178,7 @@ public class StateFolder(public val rootFolder: Path = VAR_OPT_SHEPHERD_ADMIN) {
  * @property configFile the box-wide settings, written by the installer and edited by the operator;
  * the admin only reads it.
  * @property jenkinsPasswordFile the password of Jenkins' one account, random, written by the installer.
- * Jenkins reads the same file (`installer/jenkins/casc.yaml`), so it is the password's only copy.
+ * Jenkins reads the same file (`prod-box/jenkins/casc.yaml`), so it is the password's only copy.
  * @property deployTokenFile the token Jenkins' build step shows the admin's `/jenkins/` endpoints,
  * random, written by the installer beside [jenkinsPasswordFile]; Jenkins reads the same file.
  */

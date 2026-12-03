@@ -1,6 +1,6 @@
 # shepherd-runtime — the image every hosted app runs on (D_buildpack in design/decisions.md).
 #
-#   docker build --pull -t shepherd-runtime /opt/shepherd-traefik/installer/runtime
+#   docker build --pull -t shepherd-runtime /opt/shepherd/runtime
 #
 # Heroku's run stack, heroku/heroku:24, without the build stack's compilers and headers, plus what
 # herokuish's `/start web` needs on it: herokuish's own binary and daemontools' `setuidgid`, both

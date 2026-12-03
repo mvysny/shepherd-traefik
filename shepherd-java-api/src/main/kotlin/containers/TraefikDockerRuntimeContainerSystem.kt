@@ -17,7 +17,7 @@ import java.util.EnumSet
 /**
  * Interacts with the [Shepherd-Traefik](https://github.com/mvysny/shepherd-traefik) system running via Docker+Traefik.
  * @property hostDNS the main/default DNS domain where Shepherd is running, e.g. `v-herd.app`.
- * @property runtimeImage the image every app runs on, with herokuish's `/start` (`installer/runtime`).
+ * @property runtimeImage the image every app runs on, with herokuish's `/start` (`prod-box/runtime`).
  * @property builderContainer Jenkins' container, inside which every build runs on podman.
  */
 public class TraefikDockerRuntimeContainerSystem(
@@ -192,7 +192,7 @@ public class TraefikDockerRuntimeContainerSystem(
         val image = exec("docker", "image", "inspect", "-f", """{{index .Config.Labels "shepherd.herokuish"}}""", runtimeImage).trim()
         if (image.isEmpty() || image == "<no value>") {
             throw ExecException(listOf("docker", "image", "inspect", runtimeImage), 0,
-                "$runtimeImage has no label shepherd.herokuish: rebuild it from installer/runtime")
+                "$runtimeImage has no label shepherd.herokuish: rebuild it from prod-box/runtime")
         }
         return image
     }
@@ -222,7 +222,7 @@ public class TraefikDockerRuntimeContainerSystem(
         /** On every image [importSlug] commits, naming its project even once it has lost its tag. */
         private const val PROJECT_LABEL = "shepherd.project"
 
-        /** Traefik's HTTP-01 resolver, which `installer/docker-compose.yaml` declares under this name. */
+        /** Traefik's HTTP-01 resolver, which `prod-box/docker-compose.yaml` declares under this name. */
         private const val CUSTOM_DOMAINS_RESOLVER = "custom_domains"
     }
 }

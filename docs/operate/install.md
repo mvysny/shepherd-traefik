@@ -26,7 +26,7 @@ machine:
 $ ./install-box ssh root@v-herd.app
 ```
 
-It pushes `installer/` to `/opt/shepherd-traefik/installer` on the box and runs `install` there, then
+It pushes `prod-box/` to `/opt/shepherd` on the box and runs `install` there, then
 builds the admin here and starts it there. The box needs no checkout of the repo, and nothing
 installed beforehand: `install` installs Docker itself. Both prompt for nothing and are safe to run
 again, since each step runs only when its result is missing.

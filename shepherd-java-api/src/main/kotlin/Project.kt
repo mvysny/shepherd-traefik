@@ -92,7 +92,7 @@ public data class Resources(
 }
 
 /**
- * How the project builds: `installer/jenkins/shepherd-build` runs a buildpack over its checkout
+ * How the project builds: `prod-box/jenkins/shepherd-build` runs a buildpack over its checkout
  * (`D_buildpack` in `design/decisions.md`), capped at [Config.buildResources], the same for every
  * project.
  * @property buildEnv build-time config vars for what a repo must not commit, such as

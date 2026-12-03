@@ -89,6 +89,6 @@ $ ssh -N -L 8080:$ip:8080 root@v-herd.app
 ```
 <!-- {% endraw %} -->
 
-Its configuration is `installer/jenkins/casc.yaml`, applied at every start: a setting changed in the UI
+Its configuration is `prod-box/jenkins/casc.yaml`, applied at every start: a setting changed in the UI
 is gone after the next restart, so change the file and rebuild the image instead
 ([Maintenance](maintenance.md#jenkins)).

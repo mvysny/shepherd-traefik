@@ -18,7 +18,7 @@ import kotlin.io.path.writeText
 import kotlin.test.expect
 
 /**
- * Drives shepherd-jenkins, built from `installer/jenkins`, in a Testcontainers container. A job clones
+ * Drives shepherd-jenkins, built from `prod-box/jenkins`, in a Testcontainers container. A job clones
  * its repo from GitHub, then its build fails in `shepherd-build`, which finds no deploy token. Every test leaves
  * Jenkins as it found it: no jobs, nothing queued, not quieting down.
  */

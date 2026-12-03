@@ -12,10 +12,10 @@ are not built yet; for those, this file is the target.
 ## The box
 
 One Ubuntu 26.04 machine (`D_host_os`) running Docker, behind its hosting provider's firewall and
-no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd-traefik/installer`, its
+no other (`D_hosting_firewall`), with Shepherd's scripts in `/opt/shepherd`, its
 settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 
-- **`int_traefik`**, from `installer/docker-compose.yaml`, on the host's network: the reverse proxy
+- **`int_traefik`**, from `prod-box/docker-compose.yaml`, on the host's network: the reverse proxy
   on :80 and :443, with no API or dashboard. It discovers containers through the Docker socket,
   routes `https://<id>.v-herd.app` by their labels to each container's IP, joining none of their
   networks (`D_network_per_project`), and holds the one wildcard certificate, set with its resolver
@@ -32,7 +32,7 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 - **`int_jenkins`**: one job per project, polling its repo (`D_poll_scm`), aborted after an hour
   as a backstop (`D_build_timeout`); one executor, so one build at a time on the box. Reachable only from the admin, at `http://jenkins:8080` on `admin.int`;
   no Traefik route, which takes `traefik.enable=false`, since Traefik routes an unlabelled container
-  too (`R_traefik`). It runs `shepherd-jenkins`, built on the box from `installer/jenkins/`:
+  too (`R_traefik`). It runs `shepherd-jenkins`, built on the box from `prod-box/jenkins/`:
   upstream's `lts-jdk21`, the plugins `plugins.txt` names, and `casc.yaml`, applied at every start,
   so nothing set in its UI survives a restart; and the build step, `shepherd-build`, on its `PATH`,
   so Jenkins mounts nothing of the repo. `casc.yaml` pins github.com's and gitlab.vaadin.com's SSH
@@ -51,7 +51,7 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 - **`admin.int`**: the network of Jenkins and the admin; no app ever joins it
   (`D_network_per_project`).
 - **`shepherd-runtime`**: the image every app runs on, built on the box from
-  `installer/runtime/Dockerfile`: Heroku's run image `heroku/heroku:24` with herokuish's `/start`
+  `prod-box/runtime/Dockerfile`: Heroku's run image `heroku/heroku:24` with herokuish's `/start`
   and daemontools' `setuidgid`, both copied from the pinned herokuish image, and `herokuishuser`,
   uid 32767; no build tools (`D_buildpack`). Its label `shepherd.herokuish` names that herokuish
   image, and the admin hands the build step the image the label names, so the pin lives in the
@@ -80,7 +80,7 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   atomically, and nothing else writes them: the operator changes a descriptor through
   `shepherd-cli update -f -`.
 - **`/etc/apparmor.d/shepherd-jenkins`**, the profile `int_jenkins` runs under, which `install`
-  copies from `installer/jenkins/` and loads (`D_rootless_build`).
+  copies from `prod-box/jenkins/` and loads (`D_rootless_build`).
 - **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: weekly, it prunes
   Docker's dangling images, and podman's store inside `int_jenkins`: the per-project caches and the
   herokuish image. Then it drops from `acme.json` the certificates of custom domains no project
@@ -169,8 +169,8 @@ the network `<id>.shepherd`; a private project's key file; the descriptor last. 
 ## Where to start reading
 
 `shepherd-java-api/src/main/kotlin/ShepherdClient.kt`, then `JenkinsBasedShepherdClient.kt` and
-`containers/TraefikDockerRuntimeContainerSystem.kt`; on the box's side, `installer/install`'s header
-and `installer/docker-compose.yaml`.
+`containers/TraefikDockerRuntimeContainerSystem.kt`; on the box's side, `prod-box/install`'s header
+and `prod-box/docker-compose.yaml`.
 
 ## What is deliberately absent
 

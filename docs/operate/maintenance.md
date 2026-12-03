@@ -18,13 +18,13 @@ though, so shut Jenkins down gracefully first:
 ## Jenkins
 
 Jenkins runs as a Docker image and is never upgraded through `apt`. Its image, `shepherd-jenkins`, is
-built on the box from `installer/jenkins/`: upstream's LTS and the newest release of each plugin
+built on the box from `prod-box/jenkins/`: upstream's LTS and the newest release of each plugin
 `plugins.txt` names, and podman, which runs every build inside it. Jenkins fetches and builds every
 registered repo, so keep it current: after shutting the builds down as above, rebuild it on the newest
 LTS and plugins, and restart it:
 
 ```bash
-$ cd /opt/shepherd-traefik/installer
+$ cd /opt/shepherd
 $ docker compose build --pull jenkins && docker compose up -d jenkins
 ```
 
@@ -37,7 +37,7 @@ next start then copies in the image's plugins alone.
 ### A forge's SSH host key
 
 Jenkins clones a private repo over SSH from github.com or gitlab.vaadin.com only, and checks the
-forge against the host key `installer/jenkins/casc.yaml` pins for it; any other host is refused. When
+forge against the host key `prod-box/jenkins/casc.yaml` pins for it; any other host is refused. When
 a forge changes its key, every private project there fails to build with `Host key verification
 failed`. Take the new key from the forge's own published list (GitHub's is `gh api meta --jq
 .ssh_keys`), replace its line in `casc.yaml`, push it with `./install-box`, and rebuild Jenkins as
@@ -59,14 +59,14 @@ build that hands its app to the admin during the restart fails; its next build r
 To patch the admin's JRE with no new build, as root on the box:
 
 ```bash
-$ cd /opt/shepherd-traefik/installer
+$ cd /opt/shepherd
 $ docker compose build --pull shepherd && docker compose up -d shepherd
 ```
 
 ## Traefik
 
 Traefik is upgraded like any compose service: change its tag in the repo's
-`installer/docker-compose.yaml` and push it with `./install-box`, whose `install` recreates Traefik on
+`prod-box/docker-compose.yaml` and push it with `./install-box`, whose `install` recreates Traefik on
 the new image. It runs on the host's network and joins no app's, so a recreated Traefik routes to
 every app at once (`D_network_per_project` in
 [decisions.md](https://github.com/mvysny/shepherd-traefik/blob/main/design/decisions.md)).

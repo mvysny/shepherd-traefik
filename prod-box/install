@@ -8,7 +8,7 @@
 #
 # USAGE
 # -----
-#   sudo /opt/shepherd-traefik/installer/install
+#   sudo /opt/shepherd/install
 #
 # Usually run by ../install-box from the dev box, which pushes this folder to the box first and then
 # builds and starts the admin; run alone, it installs everything but the admin.
@@ -39,7 +39,7 @@
 # PREREQUISITES
 # -------------
 # - Ubuntu 26.04, x86-64 or arm64 (D_host_os). Root.
-# - This folder at /opt/shepherd-traefik/installer, where ../install-box pushes it: the links below
+# - This folder at /opt/shepherd, where ../install-box pushes it: the links below
 #   point into it.
 #
 # WHAT IT CREATES
@@ -69,7 +69,7 @@
 # - the links /etc/cron.weekly/shepherd-clearcache and /usr/local/bin/shepherd-cli.
 set -euo pipefail
 
-readonly INSTALLER_DIR=/opt/shepherd-traefik/installer
+readonly OPT_DIR=/opt/shepherd
 readonly DOMAIN="${SHEPHERD_DOMAIN:-v-herd.app}"
 readonly CASERVER="${SHEPHERD_ACME_CASERVER:-https://acme-v02.api.letsencrypt.org/directory}"
 
@@ -78,8 +78,8 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 
 [[ $EUID -eq 0 ]] || die "run as root"
 [[ "$CASERVER" =~ ^https://[A-Za-z0-9./:_-]+$ ]] || die "SHEPHERD_ACME_CASERVER is not an https URL: $CASERVER"
-[[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$INSTALLER_DIR" ]] \
-  || die "run it from $INSTALLER_DIR: the links it makes point there"
+[[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$OPT_DIR" ]] \
+  || die "run it from $OPT_DIR: the links it makes point there"
 
 # --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit; jq --------
 missing=()
@@ -116,12 +116,12 @@ fi
 
 # --- shepherd-runtime, built on the herokuish pin in runtime/Dockerfile. Jenkins' podman pulls the
 # pinned herokuish image itself at the first build (D_buildpack) ------------------------------------------
-pin=$(sed -n 's/^ARG HEROKUISH=//p' "$INSTALLER_DIR/runtime/Dockerfile")
-[[ -n "$pin" ]] || die "no 'ARG HEROKUISH=' line in $INSTALLER_DIR/runtime/Dockerfile"
+pin=$(sed -n 's/^ARG HEROKUISH=//p' "$OPT_DIR/runtime/Dockerfile")
+[[ -n "$pin" ]] || die "no 'ARG HEROKUISH=' line in $OPT_DIR/runtime/Dockerfile"
 built_on=$(docker image inspect -f '{{index .Config.Labels "shepherd.herokuish"}}' shepherd-runtime 2>/dev/null || true)
 if [[ "$built_on" != "$pin" ]]; then
   log "building shepherd-runtime on $pin"
-  docker build --pull -t shepherd-runtime "$INSTALLER_DIR/runtime"
+  docker build --pull -t shepherd-runtime "$OPT_DIR/runtime"
 fi
 
 # --- Folders ----------------------------------------------------------------------------------------------
@@ -147,17 +147,17 @@ link_once() {  # TARGET LINK
   log "linking $2 to $1"
   ln -sfn "$1" "$2"
 }
-link_once "$INSTALLER_DIR/shepherd-clearcache" /etc/cron.weekly/shepherd-clearcache
-link_once "$INSTALLER_DIR/shepherd-cli" /usr/local/bin/shepherd-cli
+link_once "$OPT_DIR/shepherd-clearcache" /etc/cron.weekly/shepherd-clearcache
+link_once "$OPT_DIR/shepherd-cli" /usr/local/bin/shepherd-cli
 
 # --- AppArmor: the profile int_jenkins runs under, so that rootless podman builds inside it. Copied
 # rather than linked, as AppArmor loads /etc/apparmor.d at boot before Docker restarts int_jenkins;
 # reloaded when the repo's copy changes ----------------------------------------------------------------------
 readonly PROFILE=/etc/apparmor.d/shepherd-jenkins
-if ! cmp -s "$INSTALLER_DIR/jenkins/shepherd-jenkins.apparmor" "$PROFILE" \
+if ! cmp -s "$OPT_DIR/jenkins/shepherd-jenkins.apparmor" "$PROFILE" \
    || ! grep -qx 'shepherd-jenkins (unconfined)' /sys/kernel/security/apparmor/profiles; then
   log "loading the AppArmor profile $PROFILE"
-  install -m 0644 "$INSTALLER_DIR/jenkins/shepherd-jenkins.apparmor" "$PROFILE"
+  install -m 0644 "$OPT_DIR/jenkins/shepherd-jenkins.apparmor" "$PROFILE"
   apparmor_parser -r "$PROFILE"
 fi
 
@@ -247,7 +247,7 @@ else
       -keyout "$TLS/testbed.key" -out "$TLS/testbed.crt"
     # Written last: its presence is what tells a re-run the certificate is made.
     cat > "$TLS/dynamic/testbed.yaml" <<'EOT'
-# Written by installer/install: the testbed's self-signed wildcard, served for every name
+# Written by /opt/shepherd/install: the testbed's self-signed wildcard, served for every name
 # (D_wildcard_cert in design/decisions.md).
 tls:
   stores:
@@ -267,22 +267,22 @@ dotenv="SHEPHERD_DOMAIN=$host_dns
 SHEPHERD_ACME_EMAIL=$(jq -r .adminEmail /etc/shepherd/config.json)
 SHEPHERD_CERT_RESOLVER=$resolver
 SHEPHERD_ACME_CASERVER=$CASERVER"
-if [[ "$(cat "$INSTALLER_DIR/.env" 2>/dev/null || true)" != "$dotenv" ]]; then
-  log "writing $INSTALLER_DIR/.env"
-  printf '%s\n' "$dotenv" > "$INSTALLER_DIR/.env"
+if [[ "$(cat "$OPT_DIR/.env" 2>/dev/null || true)" != "$dotenv" ]]; then
+  log "writing $OPT_DIR/.env"
+  printf '%s\n' "$dotenv" > "$OPT_DIR/.env"
 fi
 
 # --- Jenkins' image, built from jenkins/ when missing, through compose, which reads .env for every
 # service. Refreshing it is `docker compose build --pull jenkins`, never a re-run ----------------------------
 if ! docker image inspect shepherd-jenkins >/dev/null 2>&1; then
   log "building shepherd-jenkins"
-  docker compose -f "$INSTALLER_DIR/docker-compose.yaml" build --pull jenkins
+  docker compose -f "$OPT_DIR/docker-compose.yaml" build --pull jenkins
 fi
 
 # --- Traefik and Jenkins, started, or recreated where their service in docker-compose.yaml changed;
 # compose leaves a container that matches its service alone. Not the admin: on a fresh box its build
 # context is still empty here, and ../install-box builds and starts it next ----------------------------------
-docker compose -f "$INSTALLER_DIR/docker-compose.yaml" up -d traefik jenkins
+docker compose -f "$OPT_DIR/docker-compose.yaml" up -d traefik jenkins
 
 # --- What is left to the operator ----------------------------------------------------------------------------
 cat <<EOT
@@ -300,7 +300,7 @@ if [[ "$host_dns" == v-herd.app && ! -s "$TOKEN" ]]; then
 No Cloudflare token in $TOKEN, so Traefik cannot get the wildcard, and every https
 request gets its fallback certificate. Save the token on the dev box as ~/.config/shepherd/cloudflare-token
 (docs/operate/certificates.md) and run ./install-box again, then restart Traefik:
-  cd $INSTALLER_DIR && docker compose restart traefik
+  cd $OPT_DIR && docker compose restart traefik
 EOT
 fi
 echo

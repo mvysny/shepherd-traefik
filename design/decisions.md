@@ -371,7 +371,7 @@ account.
 key. Since a project's URL can't change after it is created, neither can `private`: switching
 between the two is deleting the project and registering it again.
 
-**SSH checks the forge against host keys this repo pins**, in `installer/jenkins/casc.yaml`, through
+**SSH checks the forge against host keys this repo pins**, in `prod-box/jenkins/casc.yaml`, through
 the git client plugin's *Manually provided keys* strategy; any other host is refused, never asked
 about and never trusted at first sight (`R_jenkins_image`). The keys are public, fine in a public
 repo; a forge that changes its key is updated there by hand (the owner, 2026-12-03), and another
@@ -589,7 +589,7 @@ and Google sign-in first run on a box with a real zone.
 
 - **A second resolver, `custom_domains`**, beside the wildcard's `default_shepherd`: Let's Encrypt
   over HTTP-01 on the `http` entrypoint, in the same `acme.json`, with the same email
-  (`installer/docker-compose.yaml`). The file keeps each resolver's account and certificates under
+  (`prod-box/docker-compose.yaml`). The file keeps each resolver's account and certificates under
   its own name (`R_traefik_acme`).
 - **An https router per custom domain**, `shepherd_<id>_custom<n>`, its rule one `Host()`, its one
   TLS label `tls.certresolver=custom_domains`. A router's own TLS label replaces the entrypoint's
@@ -645,7 +645,7 @@ an HSTS-preloaded TLD such as `.app`, the domain cannot be opened at all until t
 ## D_upload_timeout — Why does Traefik give every request ten minutes, with no proxy settings per project?
 
 Both of Traefik's entrypoints take up to ten minutes to receive a request, where Traefik's default
-is 60 s (`installer/docker-compose.yaml`), and a project's descriptor carries no proxy settings.
+is 60 s (`prod-box/docker-compose.yaml`), and a project's descriptor carries no proxy settings.
 **The one limit Traefik puts on a request is time**: its `readTimeout` counts the whole request,
 body included, so with the default an upload that takes longer than a minute fails at any size
 (`R_traefik_timeouts`). Ten minutes carries 750 MB over a 10 Mbit/s uplink. **Nothing else needs
@@ -732,13 +732,13 @@ v1 and v2 already ran, has all four: `googleSSOClientId` with `ssoOnlyAllowEmail
   are how the admin's JRE gets patched. It drives Docker with the host's own `docker` binary,
   mounted in, so its CLI always matches the daemon.
 - **One command from the dev box installs the box, updates it and redeploys the admin** (the
-  owner, 2026-12-02): `install-box` pushes the working tree's `installer/` to
-  `/opt/shepherd-traefik/installer`, runs `install` there, which does only what is missing, and
-  then ships the admin. The box holds no checkout of this repo and no git, and its installer and
-  admin come from one working tree; the testbed is installed by the same command. `install` runs on
-  the box as root, builds nothing of the admin, and stays runnable alone. A push replaces
-  `installer/` whole, so nothing is edited there by hand: what the box's compose file needs of the
-  box, its domain, `install` writes beside it into `.env`, from `config.json`.
+  owner, 2026-12-02): `install-box` pushes the working tree's `prod-box/` to the box as
+  `/opt/shepherd`, file for file (the owner, 2026-12-03), runs `install` there, which does only
+  what is missing, and then ships the admin. The box holds no checkout of this repo and no git, and
+  its installer and admin come from one working tree; the testbed is installed by the same command.
+  `install` runs on the box as root, builds nothing of the admin, and stays runnable alone. A push
+  replaces `/opt/shepherd` whole, so nothing is edited there by hand: what the box's compose file
+  needs of the box, its domain, `install` writes beside it into `.env`, from `config.json`.
 
 **It already exists, and it is the only road that meets the requirement whole**: every road below
 either writes a browser UI with sign-in and ownership from scratch or goes without one. **It is a
@@ -756,7 +756,7 @@ path nobody drills, so a value becomes configurable only when someone else wants
 as it routes every app, and serves it https under the same wildcard; it reaches Jenkins as
 `jenkins:8080` on `admin.int`, with no port published; the build step calls it back on the same
 network, at `int_shepherd:8080` (`D_deploy_endpoint`); and the host carries nothing but Docker. The
-CLI reaches the operator's PATH anyway, as `installer/shepherd-cli`, a wrapper that `docker exec`s
+CLI reaches the operator's PATH anyway, as `prod-box/shepherd-cli`, a wrapper that `docker exec`s
 it, linked into `/usr/local/bin` the way the cache purge is linked into cron. It costs the CLI the host's files: a
 descriptor goes in on stdin, as `-f -`. Isolation plays no part: the admin is trusted, and the
 Docker socket makes it root on the box wherever it runs.
@@ -923,7 +923,7 @@ on promise, and nothing in Docker sums the promises or refuses the one that does
 
 - **`ShepherdClient.validate()` refuses any create or update that would take the box over
   `memoryQuotaMb`**: every project's runtime memory plus the build cap once, since Jenkins runs one
-  build at a time, `numExecutors: 1` in `installer/jenkins/casc.yaml`. It also holds each project
+  build at a time, `numExecutors: 1` in `prod-box/jenkins/casc.yaml`. It also holds each project
   under `maxProjectRuntimeResources`.
 - **One build cap for every project** (the owner, 2026-12-02): `buildResources` in `config.json`,
   4 GB and 4 CPUs as `install` writes it; a project can't ask for more or less. "That's also how
@@ -1022,7 +1022,7 @@ Javalin in a servlet beside Vaadin's, `JenkinsServlet`, the way Vaadin Boot docu
   project's build would replace any app's code, and the replacement would start with that project's
   runtime env vars, secrets included.
 - **Traefik leaves `/jenkins` out**: the admin's router rule is `Host(…) && !PathPrefix(/jenkins)`
-  (`installer/docker-compose.yaml`), so a leaked token isn't open to the whole internet.
+  (`prod-box/docker-compose.yaml`), so a leaked token isn't open to the whole internet.
 - **The slug reaches curl through a file**, in the build step's temp folder: from a pipe, curl holds
   the whole body in memory, about 210 MB for a Vaadin app, and would upload an empty or cut-off tar
   after a failed build. From a file it sends the length, so an upload cut short fails at Jetty

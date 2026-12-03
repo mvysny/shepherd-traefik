@@ -396,7 +396,7 @@ public data class Stats(
  * @property projectRuntimeQuota project runtime memory: sum of project runtime [Resources.memoryMb] vs how much memory is available for the project runtime.
  * @property totalQuota memory available both for project runtime and for project builds: the sum of
  * every project's runtime memory, plus [Config.buildResources] once, since Jenkins runs one build at
- * a time (`numExecutors` in `installer/jenkins/casc.yaml`), and none while there is no project.
+ * a time (`numExecutors` in `prod-box/jenkins/casc.yaml`), and none while there is no project.
  * [MemoryUsageStats.limitMb] equals to [Config.memoryQuotaMb]
  */
 public data class ProjectMemoryStats(

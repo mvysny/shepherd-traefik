@@ -17,7 +17,7 @@ import kotlin.io.path.readText
 import kotlin.time.measureTime
 
 /**
- * The endpoints Jenkins' build step, `installer/jenkins/shepherd-build`, calls on `admin.int`, each with the
+ * The endpoints Jenkins' build step, `prod-box/jenkins/shepherd-build`, calls on `admin.int`, each with the
  * token of [Services.deployTokenFile]:
  *
  * ```
@@ -29,7 +29,7 @@ import kotlin.time.measureTime
  * ```
  *
  * A failure answers with an HTTP error and a plain-text reason, which `curl --fail-with-body` puts in
- * the build log. Traefik's router for the admin leaves `/jenkins/` out (`installer/docker-compose.yaml`).
+ * the build log. Traefik's router for the admin leaves `/jenkins/` out (`prod-box/docker-compose.yaml`).
  */
 @WebServlet(name = "JenkinsServlet", urlPatterns = ["/jenkins/*"])
 class JenkinsServlet : HttpServlet() {

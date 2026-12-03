@@ -1,7 +1,7 @@
 # Making a Vaadin build fast, and small enough, under herokuish
 
 Ported 2026-12-01 from shepherd2-dokku's `design/ideas/vaadin-build-under-herokuish.md`, written in
-2026-09 for Dokku's herokuish builder. The build step is ours now (`D_buildpack`, `installer/jenkins/shepherd-build`), so
+2026-09 for Dokku's herokuish builder. The build step is ours now (`D_buildpack`, `prod-box/jenkins/shepherd-build`), so
 the cache lives at herokuish's default `/tmp/cache` in the volume `cache-<id>`, not Dokku's
 `/cache`, and every platform-side fix is a line on our own `docker run`, not a Dokku setting.
 

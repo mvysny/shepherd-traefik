@@ -28,7 +28,7 @@ admin where anyone with a vaadin.com Google account registers and runs their own
 | `design/research.md` | what Docker, BuildKit, herokuish, Traefik, Let's Encrypt and the PaaS products surveyed actually do — `R_` entries, each claim with provenance | lazy |
 | `design/testing.md` | how a change is tested before a real box: the levels, the testbed, each scenario that has run and what it proved | lazy |
 | `design/ideas/` | not yet decided — one file per idea, `ls` is the index, deleted on graduation | transient |
-| a script's comment header (`installer/*`, `testbed/testbed`) | that script's usage, env knobs, prerequisites, and why where the what isn't self-evident | at the script |
+| a script's comment header (`prod-box/*`, `testbed/testbed`) | that script's usage, env knobs, prerequisites, and why where the what isn't self-evident | at the script |
 | doc comments | what one symbol does and why it is shaped so | at the symbol |
 
 Every fact lives in exactly one of these; the others link to it.
@@ -43,17 +43,17 @@ Every fact lives in exactly one of these; the others link to it.
 - **One build at a time on the box**, Jenkins' one executor: every build shares `int_jenkins`' one cap, which the memory quota counts once. See `D_quota`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove, and nothing but the packages survives an uninstall. See `D_admin_state`.
-- **The box's `/opt/shepherd-traefik` is `install-box`'s**: every push replaces `installer/` whole, so a change lands in this repo, never on the box. See `D_java_admin`.
+- **The box's `/opt/shepherd` is `install-box`'s**: every push replaces it whole with `prod-box/`, so a change lands in this repo, never on the box. See `D_java_admin`.
 - **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is deleted; a pull breaks every build there.
 - **No secrets in this repo; it is public.** Not a Jenkins password, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
 
 ## Module map
 
-- `installer/` — Bash scripts and `docker-compose.yaml`, pushed by `install-box` to `/opt/shepherd-traefik/installer`: `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`).
+- `prod-box/` — the box's `/opt/shepherd` file for file, pushed there by `install-box`: Bash scripts and `docker-compose.yaml`; `README.md`, the box's pointer to the guide and this repo; `install`, `uninstall`, `runtime/Dockerfile` (`shepherd-runtime`, the image apps run on, and the herokuish pin), `jenkins/` (`shepherd-jenkins`: its `Dockerfile`, `plugins.txt` and `casc.yaml`; podman's `containers.conf` and `storage.conf`; `shepherd-jenkins.apparmor`, the profile `int_jenkins` runs under; `shepherd-build`, Jenkins' build step, on podman, baked into the image), `shepherd-clearcache` (weekly cron), `shepherd-cli` (the admin's CLI on root's PATH, run in `int_shepherd`).
 - `shepherd-java-api` — the admin's Kotlin library: the project model, `ShepherdClient`, and its Jenkins + Docker backend.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in; and `JenkinsServlet`, Javalin under `/jenkins/`, which the build step calls.
-- `install-box` — run on the dev box: pushes `installer/` to a box and runs it, then builds the admin and ships it there.
+- `install-box` — run on the dev box: pushes `prod-box/` to a box and runs it, then builds the admin and ships it there.
 - `Dockerfile` — the admin's image, `shepherd-admin`, built on the box from what `install-box` ships.
 - `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, installed by `install-box`; `hello-maven`, the smallest app on the repo contract.
 
@@ -88,7 +88,7 @@ testbed/testbed release --shutdown            # give the VM back and stop it aft
 The web admin in dev mode: run `com.github.mvysny.shepherd.web.MainKt` with the program argument `dummy`, which
 wires `FakeShepherdClient` and pre-creates the admin `mavi@vaadin.com` / password `admin`. Some tests start real
 containers, through Testcontainers and the `docker` CLI, and need a working local Docker daemon; `RealJenkinsTest`
-also needs the network, since it builds `installer/jenkins/` and its jobs clone from GitHub.
+also needs the network, since it builds `prod-box/jenkins/` and its jobs clone from GitHub.
 
 ## Skills this project follows
 

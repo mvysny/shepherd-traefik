@@ -2,10 +2,11 @@
 # install-box
 # ===========
 # Installs this working tree onto a Shepherd box from the dev box, the admin included, in one command.
-# It pushes installer/ to the box and runs it there, then builds the admin (shepherd-web and
-# shepherd-cli) here in production mode, ships it, and has the box build the image shepherd-admin on a
-# freshly pulled JRE and recreate int_shepherd (D_java_admin in design/decisions.md). The same command
-# installs a fresh box, updates a live one and redeploys the admin.
+# It pushes prod-box/ to the box as /opt/shepherd, file for file, and runs it there, then builds the
+# admin (shepherd-web and shepherd-cli) here in production mode, ships it, and has the box build the
+# image shepherd-admin on a freshly pulled JRE and recreate int_shepherd (D_java_admin in
+# design/decisions.md). The same command installs a fresh box, updates a live one and redeploys the
+# admin.
 #
 # USAGE
 # -----
@@ -19,10 +20,10 @@
 # sudo.
 #
 # On the box, in order:
-# 1. The push lands whole in /opt/shepherd-traefik/.incoming.*, before anything is replaced.
-# 2. /opt/shepherd-traefik/installer is replaced by this working tree's installer/: its tracked files
-#    and the untracked ones git does not ignore.
-# 3. installer/install runs, which does only what is missing: on a live box, little or nothing. It
+# 1. The push lands whole in /opt/.shepherd-incoming.*, before anything is replaced.
+# 2. /opt/shepherd is replaced by this working tree's prod-box/: its tracked files and the untracked
+#    ones git does not ignore.
+# 3. /opt/shepherd/install runs, which does only what is missing: on a live box, little or nothing. It
 #    ends by starting Traefik and Jenkins, recreating either only if the push changed its service.
 # 4. The admin's build replaces /var/opt/shepherd/admin-image, the image's build context.
 # 5. `docker compose build --pull shepherd` and `docker compose up -d shepherd`: int_shepherd is
@@ -31,10 +32,10 @@
 #
 # ENVIRONMENT
 # -----------
-#   SHEPHERD_DOMAIN  handed to installer/install, which reads it only when it first writes
+#   SHEPHERD_DOMAIN  handed to prod-box/install, which reads it only when it first writes
 #                    config.json, so on a fresh box alone. Unset: install's default, v-herd.app.
 #   SHEPHERD_ACME_CASERVER
-#                    handed to installer/install, which writes it into .env at every run: the ACME
+#                    handed to prod-box/install, which writes it into .env at every run: the ACME
 #                    directory Traefik orders from. Unset: install's default, Let's Encrypt's
 #                    production; `testbed/testbed install` passes staging's.
 #
@@ -45,7 +46,7 @@
 #   token Traefik orders the wildcard with (README.md -> https). It rides in the push, and install
 #   keeps it on the box when the box has none yet (D_wildcard_cert in design/decisions.md). Any
 #   other domain gets no token.
-# - The box: Ubuntu 26.04 (installer/install says what else), reachable over SSH_COMMAND, with curl.
+# - The box: Ubuntu 26.04 (prod-box/install says what else), reachable over SSH_COMMAND, with curl.
 #
 # WHY THIS IS NEEDED
 # ------------------
@@ -100,22 +101,21 @@ fi
 # the box's login shell whole. tar reads the whole push before anything runs; install gets no stdin.
 # shellcheck disable=SC2016  # $dir, $in, $ctx and $ip are the box's variables, expanded there
 remote='set -e
-dir=/opt/shepherd-traefik
+dir=/opt/shepherd
 ctx=/var/opt/shepherd/admin-image
-mkdir -p "$dir"
-in=$(mktemp -d "$dir/.incoming.XXXXXX")
+in=$(mktemp -d /opt/.shepherd-incoming.XXXXXX)
 trap "rm -rf $in" EXIT
 tar -xzf - -C "$in"
-rm -rf "$dir/installer.old"
-if [ -d "$dir/installer" ]; then mv "$dir/installer" "$dir/installer.old"; fi
-mv "$in/installer" "$dir/installer"
-rm -rf "$dir/installer.old"
-'"$install_env"' SHEPHERD_CLOUDFLARE_TOKEN_FILE="$in/cloudflare-token" "$dir/installer/install" </dev/null
+rm -rf "$dir.old"
+if [ -d "$dir" ]; then mv "$dir" "$dir.old"; fi
+mv "$in/prod-box" "$dir"
+rm -rf "$dir.old"
+'"$install_env"' SHEPHERD_CLOUDFLARE_TOKEN_FILE="$in/cloudflare-token" "$dir/install" </dev/null
 rm -rf "$ctx.old"
 mv "$ctx" "$ctx.old"
 mv "$in/admin-image" "$ctx"
 rm -rf "$ctx.old"
-cd "$dir/installer"
+cd "$dir"
 docker compose build --pull shepherd
 docker compose up -d shepherd
 ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"admin.int\").IPAddress}}" int_shepherd)
@@ -131,13 +131,13 @@ until curl -fs -o /dev/null "http://$ip:8080/"; do
 done
 echo "==> the admin answers"'
 
-# The push, one tar: installer/ as it is in the working tree, the admin's build context laid out as
+# The push, one tar: prod-box/ as it is in the working tree, the admin's build context laid out as
 # the root Dockerfile expects it, under admin-image/, and on v-herd.app the token. It lands in a 0700
 # folder on the box, removed when the script there exits.
-log "pushing installer/ and the admin to the box"
+log "pushing prod-box/ and the admin to the box"
 {
-  git -C "$REPO" ls-files -z -- installer
-  git -C "$REPO" ls-files -z --others --exclude-standard -- installer
+  git -C "$REPO" ls-files -z -- prod-box
+  git -C "$REPO" ls-files -z --others --exclude-standard -- prod-box
   printf '%s\0' Dockerfile shepherd-web/build/install/shepherd-web shepherd-cli/build/install/shepherd-cli
 } | tar -C "$REPO" --null -T - "${token[@]}" -czf - --owner=0 --group=0 --numeric-owner \
       --transform 's,^Dockerfile$,admin-image/Dockerfile,' \

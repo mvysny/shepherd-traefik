@@ -21,6 +21,10 @@
 # brings up all three. Any service, Traefik included, may be recreated: Traefik runs on the host's
 # network and joins no app's (D_network_per_project).
 
+# The project's name, pinned: unset, Compose takes the folder's, and a renamed folder would make a new
+# project that finds int_traefik, int_jenkins and int_shepherd taken by the old one.
+name: shepherd
+
 networks:
   admin.int:
     # A network private to the Shepherd administrative tools: Jenkins and Shepherd-java.

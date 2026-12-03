@@ -21,13 +21,13 @@ and why they are built this way in
 ## Scripts you run
 
 All of them are plain Bash. `install-box` lives at the repo's root and runs on your own machine. The
-rest live in `/opt/shepherd-traefik/installer` on the box, where `install-box` pushes them, and run as
+rest live in `/opt/shepherd` on the box, where `install-box` pushes them, and run as
 root. **Each one's comment header is its reference documentation**: arguments, environment knobs,
 prerequisites and warnings live there, not here.
 
 | Script | When you run it |
 |---|---|
-| `./install-box ssh root@BOX` | on your own machine: to install a fresh box, push a change to `installer/`, or redeploy the admin ([Install](install.md)); safe to run again |
+| `./install-box ssh root@BOX` | on your own machine: to install a fresh box, push a change to `prod-box/`, or redeploy the admin ([Install](install.md)); safe to run again |
 | `./install` | run by `install-box`; alone, it converges the box without touching the admin, and only does what is missing |
 | `./shepherd-clearcache` | not normally by hand: `install` wires it as a weekly cron. Run it if the disk fills, or to drop a removed custom domain's certificate now ([Certificates](certificates.md)) |
 | `./uninstall` | to tear the box down. **It kills *all* Docker containers, not just Shepherd's** |
@@ -36,5 +36,5 @@ prerequisites and warnings live there, not here.
 `shepherd-build PROJECTID`, and the operator does not. See its comment header if you're debugging a
 build; an edit to it reaches Jenkins only when the image is rebuilt ([Maintenance](maintenance.md)).
 
-Nothing in `/opt/shepherd-traefik` is edited on the box: the next `./install-box` replaces it. A change
+Nothing in `/opt/shepherd` is edited on the box: the next `./install-box` replaces it. A change
 goes into the repo and reaches the box by `./install-box` again.

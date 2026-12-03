@@ -6,9 +6,9 @@
 #
 # USAGE
 # -----
-#   sudo /opt/shepherd-traefik/installer/uninstall
+#   sudo /opt/shepherd/uninstall
 #
-# Leaves /opt/shepherd-traefik, where install-box pushed this folder; nothing runs from it any more.
+# Leaves /opt/shepherd, where install-box pushed this folder; nothing runs from it any more.
 #
 # Prompts twice for ENTER: once before killing containers, once before restarting
 # the docker daemon.
@@ -63,7 +63,7 @@ rm -f /etc/apparmor.d/shepherd-jenkins
 
 # The values docker-compose.yaml read, which `install` wrote beside it. The folder itself stays, with
 # this script in it; install-box replaces it at the next push.
-rm -f /opt/shepherd-traefik/installer/.env
+rm -f /opt/shepherd/.env
 
 # Remove the weekly cache-purge cron job installed by `install`.
 rm -rf /etc/cron.weekly/shepherd-clearcache

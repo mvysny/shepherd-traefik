@@ -3,8 +3,8 @@ build
 .gradle
 .kotlin
 
-# The box's domain for docker-compose.yaml, which installer/install writes on the box
-installer/.env
+# The box's domain for docker-compose.yaml, which prod-box/install writes on the box
+prod-box/.env
 
 # Maven: testbed/hello-maven
 target

@@ -19,7 +19,7 @@
 #   testbed/testbed create           build the VM on that image and snapshot it as `fresh`
 #   testbed/testbed reset            revert the VM to `fresh` and boot it
 #   testbed/testbed install          install the working tree for the testbed's domain as an operator
-#                                    would, with ./install-box: installer/ pushed and run, the admin
+#                                    would, with ./install-box: prod-box/ pushed and run, the admin
 #                                    built here and started there; Traefik orders from Let's Encrypt
 #                                    staging, never production
 #   testbed/testbed ssh [CMD...]     a shell, or one command, in the VM as `ubuntu` (sudo for root)
@@ -388,7 +388,7 @@ cmd_reset() {
   wait_for_ssh
 }
 
-# As the operator installs a box: install-box pushes installer/ and runs it, then ships the working
+# As the operator installs a box: install-box pushes prod-box/ and runs it, then ships the working
 # tree's admin, back in through this script's ssh. The installer prompts for nothing; it is told the
 # testbed's domain, and Let's Encrypt's staging directory, since on v-herd.app Traefik orders the
 # wildcard as soon as the admin's router appears, within this one run, and production allows five

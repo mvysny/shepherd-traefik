@@ -17,7 +17,7 @@ date; a re-run on a later state of the installer adds a dated bullet rather than
    `FakeShepherdClient` through Karibu-Testing without a browser, the CLI against the same fake.
    The real backend runs against real tools on the local Docker daemon: `RealJenkinsTest` takes a
    project through creation, builds, updates and deletion on `shepherd-jenkins`, built from
-   `installer/jenkins/` and run in a Testcontainers container, signing in with a password where the
+   `prod-box/jenkins/` and run in a Testcontainers container, signing in with a password where the
    box mounts it; a job clones its repo from GitHub, so the test needs the network, and its build
    fails in the image's `shepherd-build`, which finds no deploy token. `RealDockerTest` creates, runs, restarts
    and deletes a project's network, container and image through the `docker` CLI, with the
@@ -67,7 +67,7 @@ trimmed.
   starts from the same vanilla box Hetzner would hand over.
 - **`install` installs the working tree as the operator installs a box**: it runs `install-box`
   through the testbed's own ssh, with `SHEPHERD_DOMAIN` set to the testbed's domain, so the VM gets
-  the working tree's `installer/` and its admin, built on the dev box, and nothing else of the repo.
+  the working tree's `prod-box/` and its admin, built on the dev box, and nothing else of the repo.
   It also sets `SHEPHERD_ACME_CASERVER` to Let's Encrypt staging's directory: no test box orders
   from production (`D_wildcard_cert`).
 - **The testbed's domain is `shepherd2.test`**, a reserved TLD, and an app's vhost is reached with
@@ -130,7 +130,7 @@ operator.
 **Run 2026-12-01**, on the fresh 8 GB VM with only `docker.io` installed, no installer: the two
 alternatives to committing herokuish's build container (`ideas/v-herd-next.md`,
 `ideas/cnb-builder.md`). The scripts were `ideas/v-herd-next/nx-build` with `NX_RUNTIME` and
-`nx-runtime.Dockerfile`, since become `installer/jenkins/shepherd-build` and `installer/runtime/Dockerfile`,
+`nx-runtime.Dockerfile`, since become `prod-box/jenkins/shepherd-build` and `prod-box/runtime/Dockerfile`,
 and `nx-build-cnb`; the apps `testbed/hello-maven`,
 karibu-helloworld-application (Gradle) and vaadin-boot-example-maven (Maven, its repo files
 recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_run_image`,
@@ -152,7 +152,7 @@ recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_ru
   the slug and under CNB (`R_vaadin_builds`). It needed `group = "build"` for `heroku/gradle`
   (`R_cnb_lifecycle`); herokuish took it without.
 
-### build-step — `installer/jenkins/shepherd-build` on the testbed, outside Jenkins
+### build-step — `prod-box/jenkins/shepherd-build` on the testbed, outside Jenkins
 
 **Run 2026-12-01**, on the 8 GB VM with `docker.io` and the pushed `installer/`, the runtime image
 built as `install` builds it, and a stand-in `int_shepherd` whose `shepherd-cli` only echoes. Each
@@ -607,6 +607,16 @@ build failed on a repo that doesn't exist. What Traefik and Let's Encrypt do is 
   kept their creation time.
 - **`uninstall` then left only `/opt/shepherd-traefik/installer`**, as its header says: no `.env`,
   no `/var/opt/shepherd` with the admin's build, no `/etc/shepherd`, no image, no container.
+- **Re-run 2026-12-03, after `installer/` became `prod-box/`, pushed as `/opt/shepherd`** (until
+  then `/opt/shepherd-traefik/installer`, as the runs above name it), at `c1582bf-dirty`, on the VM
+  reset to `fresh`: one command installed it, and `/opt` held `shepherd`, with `prod-box/`'s files,
+  its `README.md` among them, and `.env`, and nothing else of ours. The Compose project was
+  `shepherd`, from the file's pinned `name:`, with `int_traefik`, `int_jenkins` and `int_shepherd`
+  in it and `/opt/shepherd` as its working directory; the cron and CLI links pointed there, `docker
+  compose up -d` there found all three running, and `shepherd-cli stats` answered. A redeploy
+  replaced `/opt/shepherd` whole, left no `/opt/.shepherd-incoming.*` or `/opt/shepherd.old`, and
+  recreated `int_shepherd` alone. `uninstall` then left `/opt/shepherd` without its `.env`, and no
+  `/etc/shepherd`, `/var/opt/shepherd`, link or container.
 - **It does not prove**: a push over a real ssh login as root, rather than the testbed's `ubuntu`
   with sudo; a build handing its app over during the admin's restart; the admin's menu in a
   browser, where the stamp is shown.

@@ -28,4 +28,4 @@ and [https://v-herd.app](https://v-herd.app) leads there too. Its source is [doc
 | know what Docker, herokuish, Traefik or the PaaS products we didn't pick actually do | [design/research.md](design/research.md) (`R_` entries) |
 | test a change before it reaches a real box | [design/testing.md](design/testing.md) |
 | see what is still being figured out | [design/ideas/](design/ideas/): `ls` is the index |
-| know what one script does, its arguments and environment knobs | the comment header at the top of that script, in [installer/](installer/) |
+| know what one script does, its arguments and environment knobs | the comment header at the top of that script, in [prod-box/](prod-box/) |
