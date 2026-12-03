@@ -94,15 +94,23 @@ account.
 
 - **The descriptor**: `gitRepo.credentialsID: UUID?` goes; `gitRepo.private: Boolean` (name open)
   comes. `ClientFeatures.supportsPrivateRepos` turns on, and the form's field becomes a checkbox
-  every user sees, not only an `ADMIN`.
+  every user sees, not only an `ADMIN`. **The flag alone, neither half of the key** (the owner,
+  2026-12-03):
+  - The private half would ride `D_admin_state`'s edit path, `show -p <id>` → an editor → `update
+    -f -`, through the operator's terminal and temp file, and every `update` would have to bring it
+    back intact, with no good meaning for a file that dropped it. And every listing and
+    `validate()` loads every descriptor, so the key would travel wherever a project is printed or
+    logged.
+  - The public half is derived (`ssh-keygen -y`): a stored copy is one that can disagree, and an
+    `update` that changed it would mean nothing.
 - **The job XML** (`SimpleJenkinsClient.getJobXml`) names the derived credential id, which it
   already has the slot for.
 - **The admin creates, replaces and deletes the credential** through Jenkins' credentials REST API.
 - **The private half lives in the admin's state** (the owner, 2026-12-03):
   `/var/opt/shepherd/admin/deploy-keys/<id>`, mode 0600, written atomically like the descriptors.
   Only the private half: `ssh-keygen -y` derives the public one, so the two cannot disagree. A file
-  of its own, not a descriptor field, which keeps it out of `shepherd-cli show -p <id>` and out of
-  the form. Jenkins holds a copy the admin pushes with the job, at each create or update.
+  of its own, not a descriptor field (*The descriptor*, above). Jenkins holds a copy the admin
+  pushes with the job, at each create or update.
   - **Why not Jenkins alone**: the project's page shows the public key for as long as the project
     lives, and Jenkins' API hands no secret back **[unverified]**, so the public half would need a
     copy outside Jenkins anyway. And the descriptor is the source of truth Jenkins is converged onto
@@ -125,6 +133,22 @@ account.
   or a library for it. The admin runs `ssh-keygen -t ed25519 -N '' -C deploy-<id>@v-herd.app -f
   <dir>/key` in a temp directory of its own, reads both halves and deletes the directory;
   `ssh-keygen -y -f` gives the public half back from a stored private one.
+- **`ShepherdClient` makes the pair, not the web form** (the owner, 2026-12-03), so the web admin
+  and the CLI share one keygen. `createProject` makes one for a private project that has no key
+  file; the web form, whose pair was made at the tick, hands it in, and the CLI hands in none.
+  The API's shape is open, say `createProject(project, deployKey?)`. `updateProject` turning
+  `private` on makes one the same way; turning it off deletes the Jenkins credential and the key
+  file. `shepherd-cli` runs in `int_shepherd`, the same image and mount, so the same `ssh-keygen`
+  and the same `deploy-keys/`.
+- **`shepherd-cli`** (the owner, 2026-12-03):
+  - `create -f project.json` with `"private": true` and the SSH URL, no key in it, prints the public
+    key and the forge's deploy-key page, built from the SSH URL. With no tick before *Save*, the
+    first poll fails until the key is on the forge, and the next one after clones: fine for the
+    operator's tool.
+  - `update -f -` turning `private` on prints the new public key the same way.
+  - A new `deploy-key -p <id>` prints the public key, and `deploy-key -p <id> --new` rotates it, the
+    web's *new key* button. Not in `show`: a field there that isn't the descriptor's would break
+    `show` → edit → `update` as a plain descriptor's round trip.
 - **`casc.yaml` pins github.com's and gitlab.vaadin.com's SSH host keys**, so they live in this
   repo and in Jenkins (the owner, 2026-12-03); when a forge changes its key, the line here is
   updated by hand. The git client plugin's *Manually provided keys* strategy, under the keys its
@@ -154,7 +178,8 @@ account.
   - Public keys, fine in a public repo; a third forge would be one more line.
 - **The README's section** is rewritten for the user's side: the procedure's steps 1–3 and 6, and
   the two forges' click paths.
-- **Cutover**: each of the six private projects' owners adds the new public key once.
+- **Cutover**: each of the six private projects' owners adds the new public key once. The operator
+  registering them from the CLI, each `create` prints the key to send that project's owner.
 
 ## Rejected
 
@@ -192,3 +217,5 @@ container has no `.git` and no key, and deleting the project deletes the Jenkins
 pinned ed25519 key alone lets both forges clone, and one character changed in it fails the clone on
 host key verification. Jenkins restarted, and the credential is still there; then deleted by hand,
 and the next update of the project pushes it back from the admin's key file, and the build clones.
+From the CLI: `create` of a private project prints its public key, `deploy-key -p <id>` prints the
+same one, and after `deploy-key --new` the old key no longer clones and the new one does.
