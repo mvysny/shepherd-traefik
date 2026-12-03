@@ -489,6 +489,69 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   image, one pulled by digest included. **[verified 2026-12-02, podman 5.4.2]**
 - `docker system prune -f` removes a stopped Compose service's container, `int_jenkins` included;
   `docker compose up -d` recreates it. **[verified 2026-12-02, Docker 29.1.3]**
+- podman filters a nested container with its own seccomp profile when the outer container runs
+  `seccomp=unconfined`: `podman info` reads `seccompEnabled` true and
+  `/usr/share/containers/seccomp.json`, and every process of a build, container root's and
+  `herokuishuser`'s, read `Seccomp: 2` with one filter. pasta installs a filter of its own; tini,
+  Jenkins' JVM, the build step's shell, podman and conmon read `Seccomp: 0`. **[verified
+  2026-12-03, podman 5.4.2, crun 1.21, golang-github-containers-common 0.62.2]**
+- Rootless podman applies no AppArmor profile there (`apparmorEnabled` false). Under an outer
+  profile that is `flags=(unconfined)`, a build's processes read `crun (unconfined)` and podman's
+  `podman (unconfined)`, Ubuntu's host profiles attached by path; under an enforcing outer profile
+  whose `file,` rule allows exec, every process, the build's included, stayed in it.
+  **[verified 2026-12-03, Ubuntu 26.04, AppArmor 5.0.2]**
+- containers-common's `seccomp.json` and Docker's default profile both refuse `bpf` and
+  `perf_event_open` without the capability, and `add_key`, `request_key`, `userfaultfd` and
+  `kexec_load` outright. containers' allows without condition what Docker's allows only with
+  `CAP_SYS_ADMIN`, or never: `clone`, `clone3` and `unshare` with namespace flags, `setns`,
+  `mount`, `umount2`, the new mount API (`fsopen`, `fsconfig`, `fsmount`, `fspick`, `move_mount`,
+  `open_tree`, `mount_setattr`), `pivot_root`, `keyctl`, `syslog`, `reboot`. Its default answer is
+  `ENOSYS`, Docker's `EPERM`. **[src: Debian's golang-github-containers-common 0.62.2; Ubuntu's
+  docker.io-app 29.1.3 source, `engine/vendor/github.com/moby/profiles/seccomp/default.json`]**
+- Docker's AppArmor profile, `docker-default`, is a Go template in the same source,
+  `engine/vendor/github.com/moby/profiles/apparmor/template.go`: `file`, `network` and
+  `capability` allowed, `mount` denied, writes refused under `/proc` but for `/proc/<pid>/` and
+  `/proc/sys/kernel/shm*`, and under `/sys` but for `/sys/fs/cgroup`. **[src: docker.io-app
+  29.1.3]**
+- With `int_jenkins` under Docker's default profile, its default action turned to `SCMP_ACT_LOG`,
+  a build under Jenkins logged eleven syscalls beyond the profile, all from podman, crun and pasta:
+  `clone` with namespace flags, `unshare`, `setns`, `mount`, `umount2`, `mount_setattr`,
+  `move_mount`, `open_tree`, `pivot_root`, `sethostname`, `keyctl`. Jenkins, git, the build step
+  and the build's Maven logged none. **[verified 2026-12-03, Docker 29.1.3, podman 5.4.2, crun
+  1.21]**
+- crun makes a session keyring per container and fails the container when `keyctl` is refused
+  with `EPERM`: `crun: create keyring …: Operation not permitted`. `keyring = false` under
+  `[containers]` in `containers.conf` skips the keyring, and the build passes. **[verified
+  2026-12-03, crun 1.21, podman 5.4.2]**
+- Docker's profile with the first ten of those syscalls allowed, `keyctl` still refused and the
+  keyring off, passed `testbed/hello-maven`'s build and `vaadin-boot-example-gradle`'s, Gradle and
+  Vaadin's frontend build included. **[verified 2026-12-03, Docker 29.1.3, podman 5.4.2]**
+- Under `docker-default`'s `/proc` rules, crun cannot set podman's default sysctl in the nested
+  container's own procfs: `open /proc/sys/net/ipv4/ping_group_range: Permission denied`.
+  `default_sysctls = []` under `[containers]` drops it. **[verified 2026-12-03, podman 5.4.2]**
+- An AppArmor `deny` rule refuses without an audit record: that refused sysctl left none.
+  **[verified 2026-12-03, AppArmor 5.0.2]**
+- One build's mounts, as `audit mount` logged them: podman binds its store's `overlay/` onto itself
+  as private, mounts each container's root as `overlay` on `overlay/<id>/merged/` and its
+  `/dev/shm` as a tmpfs on `overlay-containers/<id>/userdata/shm/`, binds
+  `$XDG_RUNTIME_DIR/netns/` onto itself as rshared and the network namespace onto
+  `netns/netns-<uuid>`; crun makes `/` rprivate, mounts `proc`, `sysfs`, `tmpfs`, `devpts`,
+  `mqueue` and `cgroup2` under the container's root, binds, moves and remounts there, and
+  `pivot_root`s into it; pasta makes `/` runbindable, mounts a read-only tmpfs on `/tmp` and
+  `pivot_root`s into it. Nothing else. **[verified 2026-12-03, podman 5.4.2, crun 1.21]**
+- crun mounts `cgroup2` with `MS_REC` among its flags, `0x20400e`, which the audit record leaves
+  out (`flags="rw, nosuid, nodev, noexec, relatime"`). The first mount fails with `EBUSY`; crun
+  then mounts a tmpfs there, remounts it, and mounts `cgroup2` again, which must succeed.
+  **[verified 2026-12-03, crun 1.21, kernel 7.0.0-43]**
+- AppArmor has no mount option for `MS_REC` but inside `rbind` and the `r…` propagation types, so
+  a rule naming a type or options refuses a new mount that carries it (`failed flags match`), even
+  `mount fstype=cgroup2 -> PATH,`; `mount -> PATH,` allows it. **[verified 2026-12-03, AppArmor
+  5.0.2]**
+- `apparmor_parser` refuses a variable as `pivot_root`'s target (`syntax error, unexpected
+  TOK_SET_VAR`), where a mount rule takes one. **[verified 2026-12-03, AppArmor 5.0.2]**
+- util-linux's `mount` uses the new mount API, which Docker's profile refuses without
+  `CAP_SYS_ADMIN`, and reports that as `permission denied`; `LIBMOUNT_FORCE_MOUNT2=always` makes
+  it call `mount(2)`. **[verified 2026-12-03, Debian 13's util-linux]**
 
 ## R_buildkit_flags — What BuildKit makes of `docker build`'s resource flags
 

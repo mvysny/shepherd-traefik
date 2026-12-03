@@ -814,3 +814,42 @@ the custom domain `hello.plain.test` over http alone; and `never`, whose repo is
   DNS-01 order and its days left near a renewal; an app answering 502, which this run found no
   way to cause; a slow Vaadin app after a reboot; a Go app's own `404 page not found`, which the
   doctor would read as a missing route.
+
+### narrow-profiles — `int_jenkins` under seccomp and AppArmor profiles narrower than unconfined
+
+**Run 2026-12-03**, on the 8 GB VM reset to `fresh`, at `778eec6`: `testbed/testbed install`, then
+`auditd` from Ubuntu's archive for the records, and Docker's default seccomp profile and AppArmor
+template taken from Ubuntu's `docker.io-app` 29.1.3 source package. `hello`, `testbed/hello-maven`
+from `git daemon`, built through Jenkins' API; `vboot`, `vaadin-boot-example-gradle` from GitHub.
+For each pair of profiles `int_jenkins` was recreated by hand from an edited
+`docker-compose.yaml`, and `containers.conf` edited in the running container. What podman, crun,
+Docker and AppArmor did is research: new bullets in `R_nested_podman`.
+
+- **Today's build already runs filtered**: every process of a build read `Seccomp: 2`, podman's
+  own profile, and `crun (unconfined)` for AppArmor; Jenkins, the build step, podman and conmon
+  read `Seccomp: 0`.
+- **Docker's seccomp profile, logging instead of refusing**, passed a build and logged eleven
+  syscalls beyond itself, all podman's, crun's and pasta's. With ten of them allowed and `keyctl`
+  refused, the build failed on crun's keyring; with `keyring = false` in `containers.conf` it
+  passed.
+- **`docker-default` with `userns,` and every mount allowed but audited** failed on crun's
+  sysctl; with `default_sysctls = []` it passed and logged 125 mount operations, all under
+  podman's store, `/run/user/1000/netns`, `/` and pasta's `/tmp`. Narrow rules written from them
+  failed three builds, once on a rule that mixed mount kinds and twice on `cgroup2`'s `MS_REC`,
+  then passed.
+- **The narrowed pair built both apps**: `hello` warm in 36–40 s, as under today's pair, and
+  `vboot` cold in 142 s, deployed, with no AppArmor denial. Every process in `int_jenkins` read
+  `shepherd-jenkins (enforce)`, with one seccomp filter for Jenkins, podman and conmon and two for
+  the build and pasta. A build Jenkins aborted was `ABORTED` 6 s after the stop, with no
+  container, conmon, pasta or build process left; `docker restart int_jenkins` took 1 s.
+- **What the narrowed pair refused**, probed as `jenkins` in `int_jenkins` and as root in a
+  container on the herokuish image, against today's pair restored: from Jenkins, `bpf`, `keyctl`,
+  `add_key` and `io_uring_setup` reached the kernel today and got `EPERM` narrowed, and a tmpfs or
+  a procfs mounted in its own user namespace today and was refused narrowed; from the build,
+  `keyctl` reached the kernel and a tmpfs mounted in its own user namespace today, both refused
+  narrowed. `bpf`, `add_key`, `perf_event_open`, `userfaultfd` and `io_uring_setup` were refused
+  in the build either way. A user namespace was created either way.
+- **Today's pair restored** built `hello` in 39 s.
+- **It does not prove**: `install` and `uninstall` laying the profiles down and taking them away,
+  a reboot under them, a private repo over SSH, an upgrade of Docker, podman or crun under them,
+  or podman's own `seccomp.json` as the outer profile.
