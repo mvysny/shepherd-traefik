@@ -35,8 +35,8 @@ Steps 1–3 and 6 are the user's, and go into the README.
    private project.
 3. **The user adds the public key on the forge** as a read-only deploy key (the click paths below),
    then comes back to the form.
-4. **Save**: the admin stores the private half (`Q_deploy_key_home`), registers it as a Jenkins SSH
-   credential through the credentials REST API under an id derived from the project's,
+4. **Save**: the admin writes the private half to its state (*What changes*), registers it as a
+   Jenkins SSH credential through the credentials REST API under an id derived from the project's,
    `deploy-<id>`, and creates the job, whose SCM names it.
 5. **Jenkins' poll and clone use the key**, and ssh checks the forge's host key against the ones
    `casc.yaml` pins (*What changes*). The build never sees the key, since `shepherd-build` streams
@@ -44,8 +44,8 @@ Steps 1–3 and 6 are the user's, and go into the README.
 6. **A forgotten step 3** fails the clone with a public-key error. Adding the key on the forge fixes
    the next poll, with nothing to change in Shepherd. The project's page keeps showing the public
    key and where it goes.
-7. **Deleting the project** deletes its credential and its key. A *new key* button rotates it: the
-   user replaces the deploy key on the forge.
+7. **Deleting the project** deletes its Jenkins credential and its key file. A *new key* button
+   rotates it: the user replaces the deploy key on the forge.
 
 **On GitHub**, adding a deploy key takes admin on the repo, since only an admin sees its Settings
 tab; a vaadin org repo whose user isn't one asks its admin, once:
@@ -98,6 +98,27 @@ account.
 - **The job XML** (`SimpleJenkinsClient.getJobXml`) names the derived credential id, which it
   already has the slot for.
 - **The admin creates, replaces and deletes the credential** through Jenkins' credentials REST API.
+- **The private half lives in the admin's state** (the owner, 2026-12-03):
+  `/var/opt/shepherd/admin/deploy-keys/<id>`, mode 0600, written atomically like the descriptors.
+  Only the private half: `ssh-keygen -y` derives the public one, so the two cannot disagree. A file
+  of its own, not a descriptor field, which keeps it out of `shepherd-cli show -p <id>` and out of
+  the form. Jenkins holds a copy the admin pushes with the job, at each create or update.
+  - **Why not Jenkins alone**: the project's page shows the public key for as long as the project
+    lives, and Jenkins' API hands no secret back **[unverified]**, so the public half would need a
+    copy outside Jenkins anyway. And the descriptor is the source of truth Jenkins is converged onto
+    (`D_admin_state`); the credential is one more thing pushed with the job.
+  - **Not why**: a rebuilt or deleted `int_jenkins` loses nothing either way, since `jenkins_home`
+    is a bind mount at `/var/opt/shepherd/jenkins_home`. The admin's copy guards against a wiped
+    `jenkins_home`, and keeps the keys with the descriptors should `uninstall-keeps-projects.md`
+    land.
+  - **The second copy opens nothing new**: the admin drives Jenkins as its admin, and a Jenkins
+    admin reads any credential, through the script console or a job that uses it, so a hole in the
+    admin already reaches every key.
+  - **Uninstall removes it** with the rest of the admin's state (`D_admin_state`); after a reinstall,
+    each private project's owner adds a new key.
+  - Whether a credential made through the API survives a Jenkins restart under `casc.yaml`, which
+    declares none, is **[unverified]**, and it matters: nothing pushes the credential again at a
+    restart.
 - **`shepherd-admin` gets `openssh-client`** to make the pair (the owner, 2026-12-03): the
   `Dockerfile`'s one `apt-get install -y --no-install-recommends openssh-client`, a distro package
   from the Ubuntu under `eclipse-temurin:21-jre`, rather than hand-encoding the OpenSSH key format
@@ -155,15 +176,6 @@ account.
 
 ## Open
 
-- `Q_deploy_key_home`: where does the private half live?
-  1. **In the admin's state**, `/var/opt/shepherd/admin/deploy-keys/<id>`, root-only, the source of
-     truth like the descriptor, and Jenkins holds a copy the admin pushes whenever it creates or
-     updates the job. A Jenkins that lost its credentials is repaired by the next push, and should
-     `uninstall-keeps-projects.md` land, the keys survive with the descriptors and no repo owner
-     adds a key again.
-  2. **In Jenkins alone**, encrypted in `jenkins_home`: one copy, but an uninstall loses every key,
-     and whether a credential made through the API survives a restart under `casc.yaml`, which
-     declares none, is **[unverified]**.
 - `Q_gitlab_ssh`: does the new box reach gitlab.vaadin.com over SSH? The dev box does, 2026-12-03:
   `ssh-keyscan gitlab.vaadin.com` answers on port 22, at the host the https URL names. The new box
   is still to check, with the same `ssh-keyscan` run on it.
@@ -178,5 +190,5 @@ A private repo of the owner's on each forge: ticking *private* shows the public 
 a build without the key on the forge fails and the next poll after adding it clones, the build
 container has no `.git` and no key, and deleting the project deletes the Jenkins credential. The
 pinned ed25519 key alone lets both forges clone, and one character changed in it fails the clone on
-host key verification. With `Q_deploy_key_home` (1): Jenkins restarted, then its credential deleted
-by hand, and the next build still clones.
+host key verification. Jenkins restarted, and the credential is still there; then deleted by hand,
+and the next update of the project pushes it back from the admin's key file, and the build clones.
