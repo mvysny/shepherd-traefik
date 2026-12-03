@@ -56,7 +56,7 @@
 # - the system user shepherd, which the admin runs as, and its unit,
 #   /etc/systemd/system/shepherd-admin.service, enabled, from shepherd-admin.service here; it starts
 #   once ../install-box has shipped the admin's build into /var/opt/shepherd/shepherd-web
-#   (D_java_admin);
+#   (D_admin_on_host);
 # - /var/opt/shepherd: tls-certificates, and admin, the admin's state (D_admin_state) with the builds,
 #   shepherd's;
 # - .env beside this script, the values docker-compose.yaml reads: the domain and the ACME email,
@@ -268,7 +268,7 @@ fi
 # the domain is config.json's ------------------------------------------------------------------------------
 admin_routes=$(cat <<'EOT'
 # Written by /opt/shepherd/install at every run: Traefik's routes to the admin, which runs on the host
-# (D_java_admin in design/decisions.md). No TLS here: the https entrypoint's defaults give every router
+# (D_admin_on_host in design/decisions.md). No TLS here: the https entrypoint's defaults give every router
 # on it the wildcard (D_wildcard_cert).
 http:
   routers:

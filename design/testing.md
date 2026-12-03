@@ -961,6 +961,6 @@ between cases.
 - **The weekly purge** removed `build.int` and four caches; the next `build -p hello` made the
   network again and passed in 44 s.
 - **The doctor right after a deploy** found no route for `hello`, its container recreated a second
-  before; run again, it passed.
+  before; run again, it passed (`doctor-deploy-race.md`).
 - **It does not prove**: build-failure mail, since the dev box has no Gmail token to put on the VM;
   gitlab.vaadin.com; `deploy-key --new` on the box.

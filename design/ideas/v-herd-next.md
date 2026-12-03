@@ -49,7 +49,7 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the builds**, the admin's own, herokuish in a hardened container per build, picking the
   buildpack: written, and run on the testbed (`testing.md` → *admin-on-host*, *build-edges*);
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
-  (`R_traefik`): written, and run on the testbed (`testing.md` → *build-step-jenkins*);
+  (`R_traefik`): written, and run on the testbed (`testing.md` → *admin-on-host*);
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`):
   written; the password run on the testbed, Google's half first on the real box;
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`): written, with the

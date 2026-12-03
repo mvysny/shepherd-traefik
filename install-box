@@ -4,7 +4,7 @@
 # Installs this working tree onto a Shepherd box from the dev box, the admin included, in one command.
 # It pushes prod-box/ to the box as /opt/shepherd, file for file, and runs it there, then builds the
 # admin (shepherd-web) here in production mode, ships it, and restarts its systemd unit,
-# shepherd-admin, on the box's host (D_java_admin in design/decisions.md). The same command installs a
+# shepherd-admin, on the box's host (D_admin_on_host in design/decisions.md). The same command installs a
 # fresh box, updates a live one and redeploys the admin.
 #
 # USAGE
