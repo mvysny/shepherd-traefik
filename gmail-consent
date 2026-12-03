@@ -1,0 +1,135 @@
+#!/bin/bash
+# gmail-consent
+# =============
+# Obtains, once, the long-lived Gmail token the admin sends build-failure mail with: a consent in the
+# browser for the scope gmail.send and nothing else, through the "Desktop app" OAuth client of the
+# Google Cloud project v-herd. Saves the client and its refresh token as
+# ~/.config/shepherd/gmail-token.json, mode 0600, in Google's `authorized_user` format.
+#
+# USAGE
+# -----
+#   ./gmail-consent CLIENT_JSON
+#
+#   ./gmail-consent ~/Downloads/client_secret_….json
+#
+# CLIENT_JSON is the Desktop app client's JSON, as the Cloud console downloads it. The script prints a
+# consent link: open it in any browser signed in as the account the mail is to come from,
+# mavi@vaadin.com, and accept. The browser then fails to load an http://127.0.0.1 page, which is
+# expected: paste that page's address back into the script. It trades the code for a refresh token,
+# refreshes it once to prove it works and grants gmail.send alone, and only then writes the file.
+#
+# A re-run replaces the file. The token it held stays valid until it lapses or the app is removed at
+# https://myaccount.google.com/permissions, which ends every token of this client at once.
+#
+# PREREQUISITES
+# -------------
+# - Here: curl, jq, openssl; a browser on any machine, so the dev box may be headless.
+# - In the Google Cloud project v-herd: the Gmail API enabled, and an OAuth client of type "Desktop
+#   app". The consent screen is Internal, and nothing needs declaring on it.
+#
+# WHY THIS IS NEEDED
+# ------------------
+# The admin mails a project's owner and admins when its build fails, from mavi@vaadin.com through the
+# Gmail API (design/ideas/build-failure-notifications.md), and Jenkins never holds the token. The
+# admin's Google sign-in cannot hand it one: GoogleSignInButton returns an ID token only, never an
+# authorization code. A Desktop client takes a loopback redirect, so the consent runs from any machine
+# with no redirect URI registered. The one scope means a stolen token sends mail but never reads the
+# mailbox. The file stays in ~/.config/shepherd beside the Cloudflare token, out of this public repo;
+# install-box doesn't ship it yet.
+set -euo pipefail
+
+readonly OUT="$HOME/.config/shepherd/gmail-token.json"
+readonly REDIRECT_URI=http://127.0.0.1:47613
+readonly SCOPE=https://www.googleapis.com/auth/gmail.send
+
+log() { printf '==> %s\n' "$*" >&2; }
+die() { printf 'gmail-consent: %s\n' "$*" >&2; exit 1; }
+
+(( $# == 1 )) || die "usage: $0 CLIENT_JSON   e.g. $0 ~/Downloads/client_secret_….json"
+readonly CLIENT_JSON=$1
+[[ -r "$CLIENT_JSON" ]] || die "cannot read $CLIENT_JSON"
+for tool in curl jq openssl; do
+  command -v "$tool" >/dev/null || die "$tool is not installed"
+done
+
+client_id=$(jq -er '.installed.client_id' "$CLIENT_JSON" 2>/dev/null) \
+  || die "$CLIENT_JSON holds no .installed.client_id: not a Desktop app client's JSON"
+client_secret=$(jq -er '.installed.client_secret' "$CLIENT_JSON")
+
+# --- The consent ------------------------------------------------------------------------------------
+b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+uri() { jq -rn --arg v "$1" '$v|@uri'; }
+verifier=$(openssl rand 32 | b64url)  # PKCE: the code is worth nothing without it
+challenge=$(printf '%s' "$verifier" | openssl dgst -sha256 -binary | b64url)
+state=$(openssl rand 16 | b64url)
+
+cat >&2 <<EOF
+
+Open this link in a browser signed in as the account the mail is to come from:
+
+https://accounts.google.com/o/oauth2/v2/auth?response_type=code&client_id=$(uri "$client_id")&redirect_uri=$(uri "$REDIRECT_URI")&scope=$(uri "$SCOPE")&access_type=offline&prompt=consent&state=$state&code_challenge=$challenge&code_challenge_method=S256
+
+Accept. The browser then fails to load a 127.0.0.1 page, which is expected.
+Paste that page's whole address here and press Enter:
+EOF
+read -r -p '> ' returned
+query=${returned#*\?}
+query=${query%%#*}
+
+# One parameter of the pasted address's query, percent-decoded.
+param() {
+  local pair value pairs=()
+  IFS='&' read -r -a pairs <<<"$query"
+  for pair in "${pairs[@]}"; do
+    if [[ "$pair" == "$1="* ]]; then
+      value=${pair#*=}
+      printf '%b' "${value//%/\\x}"
+      return
+    fi
+  done
+}
+err=$(param error)
+[[ -z "$err" ]] || die "Google answered error=$err (access_denied: the consent was declined; admin_policy_enforced: the Workspace forbids it)"
+[[ "$(param state)" == "$state" ]] || die "that address is not where this run's link returned: its state differs"
+code=$(param code)
+[[ -n "$code" ]] || die "no code= in that address"
+
+# --- The token, proven before it is kept ------------------------------------------------------------
+# Every secret goes to curl in a config on stdin, never on its command line.
+token_json=$(curl -sS -K - <<EOF
+url = "https://oauth2.googleapis.com/token"
+data-urlencode = "grant_type=authorization_code"
+data-urlencode = "code=$code"
+data-urlencode = "client_id=$client_id"
+data-urlencode = "client_secret=$client_secret"
+data-urlencode = "redirect_uri=$REDIRECT_URI"
+data-urlencode = "code_verifier=$verifier"
+EOF
+)
+refresh_token=$(jq -r '.refresh_token // empty' <<<"$token_json")
+[[ -n "$refresh_token" ]] || die "no refresh token: $(jq -c '{error, error_description}' <<<"$token_json")"
+
+refreshed=$(curl -sS -K - <<EOF
+url = "https://oauth2.googleapis.com/token"
+data-urlencode = "grant_type=refresh_token"
+data-urlencode = "refresh_token=$refresh_token"
+data-urlencode = "client_id=$client_id"
+data-urlencode = "client_secret=$client_secret"
+EOF
+)
+granted=$(jq -r '.scope // empty' <<<"$refreshed")
+[[ -n "$(jq -r '.access_token // empty' <<<"$refreshed")" ]] \
+  || die "the new refresh token does not refresh: $(jq -c '{error, error_description}' <<<"$refreshed")"
+[[ "$granted" == "$SCOPE" ]] || die "the token grants '$granted', not $SCOPE alone"
+
+# --- Kept -------------------------------------------------------------------------------------------
+mkdir -p "$(dirname "$OUT")"
+tmp=$(mktemp "$OUT.XXXXXX")  # mode 0600; renamed into place, never half-written
+jq -n --slurpfile client "$CLIENT_JSON" --slurpfile token <(printf '%s' "$token_json") '{
+  type: "authorized_user",
+  client_id: $client[0].installed.client_id,
+  client_secret: $client[0].installed.client_secret,
+  refresh_token: $token[0].refresh_token
+}' >"$tmp"
+mv "$tmp" "$OUT"
+log "saved $OUT: a refresh token for $SCOPE alone"

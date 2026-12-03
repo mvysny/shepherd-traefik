@@ -54,6 +54,7 @@ Every fact lives in exactly one of these; the others link to it.
 - `shepherd-cli` — the admin's CLI over `ShepherdClient`.
 - `shepherd-web` — the web admin: Vaadin Flow, Karibu-DSL, Vaadin Boot, Google sign-in; and `JenkinsServlet`, Javalin under `/jenkins/`, which the build step calls.
 - `install-box` — run on the dev box: pushes `prod-box/` to a box and runs it, then builds the admin and ships it there.
+- `gmail-consent` — run once on the dev box: the consent that yields the admin's send-only Gmail token, `~/.config/shepherd/gmail-token.json`.
 - `Dockerfile` — the admin's image, `shepherd-admin`, built on the box from what `install-box` ships.
 - `testbed/` — throwaway Ubuntu 26.04 boxes in a libvirt VM on the dev box, installed by `install-box`; `hello-maven`, the smallest app on the repo contract.
 

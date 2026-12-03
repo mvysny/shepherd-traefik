@@ -2,9 +2,10 @@
 
 Ported 2026-12-01 from shepherd2-dokku's `design/ideas/build-failure-notifications.md`, where it was
 written for a cron poll in front of Dokku. `v-herd-next.md` lists build-failure mail as something
-v-herd-next must add. **Decided with the owner on 2026-12-03 and not built yet**: the recipients
-are the ones v2's code already has, and the admin sends the mail, not Jenkins. A spike on
-2026-12-03 proved the Gmail route works for `v-herd`. Still open: `Q_notify_fixed`.
+v-herd-next must add. **Decided with the owner on 2026-12-03, and being built**: the recipients
+are the ones v2's code already has, and the admin sends the mail, not Jenkins, from what it reads
+in Jenkins once a minute. A spike on 2026-12-03 proved the Gmail route works for `v-herd`. Nothing
+is open.
 
 ## What v2 already has
 
@@ -51,20 +52,22 @@ what `additionalAdmins` is for.
 only the `gmail.send` scope. The job's `Mailer` publisher goes.** Colleagues trust that address,
 Google's filters deliver its mail, and replies reach the owner.
 
-- **Who sends.** The admin already reads every job's last build (`getJobsOverview`). A background
-  task notices a newly finished failed build and sends one mail. That catches every failure: a
-  clone that fails or a timeout as much as a failing build step. It remembers the last build it
-  mailed per project, the first state of its own the admin keeps beside the descriptor, so a
-  restart neither re-mails nor skips. The publisher leaves `getJobXml`, and `mailer` leaves
-  `prod-box/jenkins/plugins.txt`.
+- **Who sends.** The admin, from what it reads in Jenkins; see *How the admin learns of a build*.
+  The publisher leaves `getJobXml`, and `mailer` leaves `prod-box/jenkins/plugins.txt`.
 - **How it sends.** Two HTTPS POSTs from the JVM, with no library: the refresh token for an access
   token, then the message to Gmail's `users.messages.send`.
-- **The token.** A root-only file on the box, obtained once through a consent in the Google Cloud
-  project `v-herd`. Sign-in can't reuse that flow: `GoogleSignInButton` returns an ID token only,
-  never an authorization code. So the consent is its own small flow, the one the spike below ran:
-  a *Desktop app* OAuth client in `v-herd` and a loopback redirect, run once on the dev box. The
-  browser lands on a dead `127.0.0.1` page whose address the user pastes back, so it works from a
-  headless dev box too. The token is then copied to the box.
+- **The token.** `gmail-consent` (built) obtains it once on the dev box, through a consent in the
+  Google Cloud project `v-herd`, and saves it as `~/.config/shepherd/gmail-token.json` beside the
+  Cloudflare token. The file holds the client and the refresh token in Google's `authorized_user`
+  format. Sign-in can't reuse that flow: `GoogleSignInButton` returns an ID token only, never an
+  authorization code. So the consent is its own small flow, the one the spike below ran: a
+  *Desktop app* OAuth client in `v-herd` and a loopback redirect. The browser lands on a dead
+  `127.0.0.1` page whose address the user pastes back, so it works from a headless dev box too.
+  `install-box` ships the file as it ships the Cloudflare token, and `install` keeps it as
+  `/etc/shepherd/gmail-token.json`, root-only. The admin mounts all of `/etc/shepherd` read-only
+  already, and Jenkins mounts only `/etc/shepherd/jenkins`, so no compose change is needed. The
+  path is fixed in `LocalFS`, beside the deploy token's. Mail is on exactly when the file is
+  there, so the testbed, which gets none, mails nobody.
 - **The mail carries a link, not the log.** Build output leaks config, so it never enters a
   mailbox.
 
@@ -93,10 +96,11 @@ credential.
 
 - **Jenkins' Mailer with the owner's app password, as v-herd.eu does.** The simplest, with no code
   at all, but it puts a whole-mailbox credential in the container where other people's builds run.
-- **The build step calls the admin on failure.** `shepherd-build`'s exit trap would call a `notify`
-  endpoint under the admin's `/jenkins/`, as it deploys through one today (`D_deploy_endpoint`).
-  Stateless, but blind to whatever fails before the step runs, the clone among them, and to a
-  timeout kill unless the trap fires on Jenkins' signal **[unverified]**.
+  Its mail is wrong for this box anyway. A failure mail's body carries the console log's last 250
+  lines (`MailSender.MAX_LOG_LINES`, read in the plugin's source, 2026-12-03). It links Jenkins'
+  build page under its location URL, `http://jenkins:8080/` (`casc.yaml`), which no user can open:
+  Traefik never routes Jenkins. Its "back to normal" mail, the one part worth keeping, is a single
+  comparison with the previous result, which the admin's task remembers anyway.
 - **The Workspace SMTP relay with the box's IP allowed.** No credential and no code, but with no
   credential every process on the box can send. Builds and hosted apps have outbound network (Maven
   needs it), and depending on the relay's allowed-senders setting they could send as any
@@ -112,10 +116,37 @@ credential.
 - Outbound port 25 is moot: Hetzner blocks it on new accounts **[unverified]**, and the Gmail API
   is HTTPS anyway.
 
-## Still open
+## How the admin learns of a build: it asks Jenkins once a minute
 
-`Q_notify_fixed`: a "fixed" mail on the first success after a failure is the previous build's
-result, which Jenkins keeps. Worth it, or failure only?
+Decided with the owner, 2026-12-03. **A watcher in the admin reads every job's last finished build
+once a minute**, one JSON request like the one `getJobsOverview` makes, and compares it with what
+it remembers per project:
+
+- **A new build that failed**: a "failed" mail.
+- **A new build that passed, after one that failed**: a "fixed" mail. The owner agreed to it: one
+  comparison, and it tells the owner the fix took without opening the admin, as v-herd.eu's Mailer
+  did.
+- **Then** it remembers the build's number and result, a JSON file per project in
+  `/var/opt/shepherd/admin` (`D_admin_state`). A project it has never seen is only remembered, so
+  the day mail ships it doesn't mail every project already red.
+
+A restart catches up from what it remembered, so no mail is lost or sent twice, and a mail comes up
+to a minute late. Jenkins doesn't know mail exists. Deploying stays a push, `shepherd-build`'s two
+calls to the admin (`D_deploy_endpoint`), since only a push carries the slug.
+
+**Why not a third call from the build step, "build over"**, the owner's first thought, or the exit
+trap's `notify`:
+
+1. **The commonest failure never reaches the build step.** A new private project whose deploy key
+   isn't on the forge yet fails in Jenkins' clone, before `shepherd-build` runs, and
+   `deploy-key-access-check.md` counts on this very mail.
+2. **A lost call is a mail nobody misses.** A call that meets the admin restarting, as every
+   `install-box` restarts it, is gone. A failed deploy at least fails the job where the owner
+   sees it.
+3. **Jenkins' 60-minute backstop may kill the step without its exit trap** **[unverified]**.
+
+A Jenkins plugin that calls a URL after every build (Notification, PostBuildScript) mends 1 and 3,
+not 2, and is one more plugin.
 
 ## Checked
 
@@ -135,14 +166,22 @@ project declares no scopes yet, because sign-in needs none.
 
 ## When building it
 
-A refresh token unused for about six months may lapse **[unverified]**; a weekly refresh keeps it
-alive. And there must be a `shepherd-cli notify --test`-shaped way to prove mail works at install,
-rather than finding out from the one failure that mattered.
+- **The Gmail sender, in `shepherd-java-api`**, so `shepherd-cli` shares it: it reads the token
+  file, trades the refresh token for an access token, cached until it expires (about an hour), and
+  POSTs the message, with `java.net.http` and no library.
+- **The watcher, in `shepherd-web`**, started with the app.
+- **The mail**: to the owner and `additionalAdmins`, with a subject like "`<id>`: build #12 failed"
+  or "fixed", and a link to the build's log in the admin, `https://admin.<hostDNS>/…`.
+- **`uninstall` removes the token**, symmetric with `install`.
+- **A refresh token unused for about six months may lapse** **[unverified]**. A box whose builds
+  stay green sends nothing for months, so a weekly refresh keeps the token alive.
+- **`shepherd-cli notify --test`** proves mail works at install, rather than finding out from the
+  one failure that mattered.
 
 ## Where this graduates to
 
-The transport, why its credential stays out of Jenkins and sends only, and the rejected roads, the
-relay among them → a `D_` in `design/decisions.md`, the recipient rule with it. The token file and
-the consent step → the installer's header and `README.md`'s requirements. The config key naming
-the token file → `Config`'s doc comment. "How do I check mail still works" → `README.md`. If the
-fallback is taken, its account and why → the same `D_`.
+The transport, why its credential stays out of Jenkins and sends only, the watcher and why not a
+push, and the rejected roads, the relay among them → a `D_` in `design/decisions.md`, the recipient
+rule with it. The token file and the consent step → the installer's header and `README.md`'s
+requirements. The token's path → `LocalFS`'s doc comment. "How do I check mail still works" →
+`README.md` and `docs/operate/`. If the fallback is taken, its account and why → the same `D_`.
