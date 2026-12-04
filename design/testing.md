@@ -1105,3 +1105,34 @@ the admin moved onto the host and before the facelift, and the Gmail token's roa
   and the Hetzner firewall (level 4); the doctor's wait through a fresh account's first order, which
   the 6 s here didn't need; a failed build's mail through this token, which *build-mail* proved with
   one copied in by hand; the admin's heap under many sessions.
+
+### go-live — v-herd.app installed on the real box, at `157d34d`
+
+**Run 2026-12-04** by the owner, level 4: the Hetzner VM for v-herd.app (`ideas/v-herd-next.md` has
+the box), its packages upgraded and rebooted first, then `./install-box ssh root@v-herd.app` from the
+dev box at `157d34d`, with the Cloudflare and Gmail tokens from `~/.config/shepherd`, ordering from
+Let's Encrypt production. The Hetzner firewall admitting :22, :80 and :443 and the OAuth client's
+origin `https://admin.v-herd.app` were set in their consoles beforehand. Checks from the dev box
+with plain `curl` and `openssl s_client`, against its system roots.
+
+- **The install** ended with the doctor all well, the wildcard "just ordered: Traefik started 28 s
+  ago": the doctor's wait through a fresh production account's first order, which
+  *dress-rehearsal* could not show.
+- **Production's wildcard**: issuer Let's Encrypt `YR2`, `CN=v-herd.app`, SANs `*.v-herd.app` and
+  `v-herd.app`, valid until 2027-03-04, verified against the dev box's system roots.
+- **The routes**: `admin.v-herd.app` 200; `https://v-herd.app` and `http://v-herd.app` a 302 to the
+  guide; `/api/projects` and a name no router has, Traefik's 404. So the firewall admits :80 and
+  :443.
+- **Google sign-in** as `mavi@vaadin.com` worked at the first try, in a browser at
+  `https://admin.v-herd.app`, which trusted the certificate.
+- **Mail**: `shepherd-cli test-mail` arrived, through the token `install-box` carried.
+- **The first app**, `vaadin-boot-example-gradle`, built cold in 1:42 on the box's 16 vCPU, and
+  answered 200 at `https://vaadin-boot-example-gradle.v-herd.app/`; plain http to it 404, as in
+  *dress-rehearsal*.
+- **Found**: `install`'s closing steps told the operator to run the `install-box` that was running
+  it, and to sign in with the password on v-herd.app. Fixed after the run in `2762a23`, whose new
+  closing block was run alone on the dev box, not through a whole install.
+- **It does not prove**: that the firewall drops what it should, which no port scan has checked;
+  the cloud metadata endpoint seen from an app (`D_hosting_firewall`); the wildcard's renewal, due
+  about 2027-02-02; a colleague's sign-in and first project; a failed build's mail from the box; the
+  admin's heap under many sessions.

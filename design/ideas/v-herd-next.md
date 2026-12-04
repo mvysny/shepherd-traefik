@@ -22,7 +22,7 @@ once its projects have moved; nothing migrates from its install.
   Cloudflare DNS-01, its resolver and names on the `https` entrypoint and no TLS label on any
   router (`D_wildcard_cert`): written, and run on the testbed under its self-signed wildcard
   (`testing.md` → *installer-tls*); the order over Cloudflare run from Let's Encrypt staging with
-  the owner's token (*https-rehearsal*), production's first on the real box.
+  the owner's token (*https-rehearsal*), and production's on the real box (*go-live*).
 - **The installer** writes the fixed values into `config.json`, prompts for nothing, and on the
   testbed makes the self-signed wildcard Traefik serves there. **Running it again is the recovery** (the owner, 2026-12-01), so it
   converges a live box: it keeps the secrets it finds, restarts Docker only when `daemon.json`
@@ -52,15 +52,15 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
 - **the runtime env vars reaching the app**, with `PORT=8080` and the port label Traefik needs
   (`R_traefik`): written, and run on the testbed (`testing.md` → *admin-on-host*);
 - **Google sign-in** held to `vaadin.com`, and the admin's random password (`D_admin_login`):
-  written; the password run on the testbed, Google's half first on the real box;
+  written; the password run on the testbed, Google's half on the real box (*go-live*);
 - **Traefik's wildcard certificate** over Cloudflare DNS-01 (`D_wildcard_cert`): written, with the
   zone on Cloudflare since 2026-12-02 and its `@` and `*` records at the box; the owner's token on
   the dev box since 2026-12-02, and the order run from Let's Encrypt staging with it (`testing.md` →
   *https-rehearsal*).
 
-Rehearsed on the testbed first, last as v-herd.app at `0f25cc9` (`testing.md` → *dress-rehearsal*);
-the https half first runs on the real box, which stays disposable
-until the first colleague's project lands. Everything in the next paragraph waits until before
+Rehearsed on the testbed first, last as v-herd.app at `0f25cc9` (`testing.md` → *dress-rehearsal*).
+**Live on v-herd.app since 2026-12-04**, installed at `157d34d` (`testing.md` → *go-live*); the box
+stays disposable until the first colleague's project lands. Everything in the next paragraph waits until before
 v-herd.eu's projects move.
 
 What it must add to v2: private repos (written and run on the testbed, `D_private_repos`); Postgres as a container on the project's network

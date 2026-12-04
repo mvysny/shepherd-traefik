@@ -165,9 +165,6 @@ project declares no scopes yet, because sign-in needs none.
 
 ## Still to build
 
-- **The token's road through `install-box` and `install`**, which hand it to v-herd.app alone:
-  on the https rehearsal (`TESTBED_DOMAIN=v-herd.app`), or at go-live, `shepherd-cli test-mail`
-  then proving it.
 - **Open, the owner's call: the recovery procedure for a dead token**, once the owner has run the
   doctor and read the logs. Until then no warning in the admin's UI (the owner, 2026-12-03), though
   the doctor tells only whoever runs it.
