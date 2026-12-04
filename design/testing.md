@@ -98,6 +98,15 @@ trimmed.
 - **The web admin is driven from the dev box's headless browser**, through an SSH tunnel to the
   VM's `127.0.0.1:8080`, where the admin listens: Traefik's router wants
   `Host: admin.shepherd2.test`, which the browser does not send without an `/etc/hosts` line.
+  **Through Traefik**, the Playwright session launches a Chromium of its own
+  (`page.context().browser().browserType().launch()`, the MCP's `/snap/bin/chromium`) with
+  `--host-resolver-rules=MAP admin.shepherd2.test <VM's address>`, Chromium's `curl --resolve`,
+  and `--ignore-certificate-errors-spki-list=<pin>`, which accepts the box's self-signed
+  certificate and no other: the `--cacert` of a browser. The pin is
+  `openssl x509 -pubkey -noout -in CERT | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`.
+  The Playwright code runs sandboxed, with no `fs` and no state kept between calls, so the whole
+  check is one call that closes its browser; the admin's password reaches it as a `file://` page
+  under `~/snap/chromium/common/`, the snap's own, so it never lands in the transcript.
 - **Defaults: 4 vCPU, 8 GB, 40 GB.** 8 GB is the least `docs/operate/install.md` asks of a box, and a
   test VM gets no less (the owner, 2026-12-01): one 4 GB build beside Traefik, the admin
   and a handful of apps. `TESTBED_*` sizes the VM at `create`; `reset` keeps the size the snapshot
@@ -1136,3 +1145,25 @@ with plain `curl` and `openssl s_client`, against its system roots.
   the cloud metadata endpoint seen from an app (`D_hosting_firewall`); the wildcard's renewal, due
   about 2027-02-02; a colleague's sign-in and first project; a failed build's mail from the box; the
   admin's heap under many sessions.
+
+### push — the *Box* page following the box live over a WebSocket, through Traefik
+
+**Run 2026-12-04**, on the 8 GB VM reset to `fresh`: `testbed/testbed install` at `ee63e8f`, the
+admin signed in as `mavi@vaadin.com` with `admin-password`, in a Chromium driven through Traefik
+at `https://admin.shepherd2.test` as *The testbed* describes, the box's certificate pinned.
+
+- **The push channel is a WebSocket through Traefik**: `wss://admin.shepherd2.test/VAADIN/push` with
+  `X-Atmosphere-Transport=websocket`, opened, never closed or failed, and no long-polling request to
+  `/VAADIN/push`, so Atmosphere never fell back. Traefik passed the upgrade with no configuration
+  of its own, on the router that leaves out `/api`.
+- **The 2-second refresh arrived**: the *Host* card showed 7 distinct texts in 29 s, its memory
+  moving between 972 and 986 MB, over 30 frames received on the socket.
+- **The builder's listener arrived across sessions**: `shepherd-cli shutdown` over the control API,
+  at 29 s into the page, turned the *Builds* card to *Shepherd is shut down* within the second the
+  check polled at, with no reload.
+- **The admin's journal and Traefik's log** held no warning or error over the run.
+- **Found, not fixed**: *Shut down builds* stays enabled after a shutdown made elsewhere, since
+  only the page's own click disables it; a second click is harmless.
+- **It does not prove**: a build queued, started and ended on the page, which needs a project;
+  v-herd.app's own Traefik and its Let's Encrypt certificate; a WebSocket held past
+  Traefik's idle timeouts, the run being 30 s; many open tabs.
