@@ -20,9 +20,8 @@ is ever migrated**: the old boxes' Postgres data dies with them.
 - **The isolation it needs**: a network per project, joined by the app alone, Traefik routing from
   the host's network (`D_network_per_project`); on the
   trial neither app reached the other's (`v-herd-next.md`). A database on that network inherits it.
-- **Missing underneath**: v2 never passes the runtime env vars to `docker run`
-  (`features-to-preserve.md` → `F_runtime_env`). The app's connection settings travel that way, so
-  that fix comes first.
+- **The road for the app's connection settings**: the runtime env vars, which the admin passes to
+  `docker run` as `-e` (`testing.md` → *admin-on-host*).
 
 ## The shape, as brainstormed
 

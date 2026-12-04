@@ -31,7 +31,7 @@ and the doctor might run every project's (`Q_doctor_overlap`).
      rate limit, and once the name is paused, the link to unpause it. Translate the common ones
      into a sentence the owner can act on ("demo.example.com does not point at v-herd.app").
    - Only the viewer's projects' lines: a line naming another project's router or domain never
-     matches, by construction (`F_multi_user`).
+     matches, by construction, since a user sees only their own projects.
 2. **Each custom domain's state.**
    - Does it resolve to the box: its A records against `hostDNS`'s. A hint, not an error: a domain
      behind a proxy resolves to the proxy and works all the same.
