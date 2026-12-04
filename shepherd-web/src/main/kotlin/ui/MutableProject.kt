@@ -55,7 +55,7 @@ import java.math.BigDecimal
 data class MutableProject(
     @field:NotNull
     @field:NotBlank
-    @field:Pattern(regexp = ProjectId.idValidatorPattern, message = "The ID must contain at most 54 characters, it must contain only lowercase alphanumeric characters or '-', it must start and end with an alphanumeric character")
+    @field:Pattern(regexp = ProjectId.ID_VALIDATOR_PATTERN, message = "The ID must contain at most 54 characters, it must contain only lowercase alphanumeric characters or '-', it must start and end with an alphanumeric character")
     // additional validations in ProjectForm
     var id: String?,
     @field:NotNull

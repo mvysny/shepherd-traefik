@@ -12,7 +12,7 @@ val fakeProject = Project(
     owner = ProjectOwner("Martin Vysny", "mavi@vaadin.com"),
     runtime = ProjectRuntime(Resources.defaultRuntimeResources),
 )
-private val serializedJson = """{"id":"vaadin-boot-example-gradle","description":"Example project for Vaadin Boot built via Gradle","gitRepo":{"url":"https://github.com/mvysny/vaadin-boot-example-gradle","branch":"master"},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0}}}"""
+private const val serializedJson = """{"id":"vaadin-boot-example-gradle","description":"Example project for Vaadin Boot built via Gradle","gitRepo":{"url":"https://github.com/mvysny/vaadin-boot-example-gradle","branch":"master"},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0}}}"""
 
 val fakeProject2 = Project(
     id = ProjectId("jdbi-orm-vaadin-crud-demo"),
@@ -41,7 +41,7 @@ val fakeProject2 = Project(
     additionalServices = setOf(Service(ServiceType.Postgres)),
     additionalAdmins = setOf("someone.else@foo.eu", "foo@bar.baz")
 )
-private val serializedJson2 = """{"id":"jdbi-orm-vaadin-crud-demo","description":"JDBI-ORM example project","webpage":"https://github.com/mvysny/jdbi-orm-vaadin-crud-demo","gitRepo":{"url":"git@github.com:mvysny/jdbi-orm-vaadin-crud-demo.git","branch":"master","private":true},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0},"envVars":{"JDBC_URL":"jdbc:postgresql://postgres-service:5432/postgres","JDBC_USERNAME":"postgres","JDBC_PASSWORD":"mysecretpassword"}},"build":{"buildEnv":{"VAADIN_OFFLINE_KEY":"q3984askdjalkd9823","GREETING":"it's ok"}},"publication":{"publishOnMainDomain":false,"additionalDomains":["demo.jdbiorm.eu"]},"additionalServices":[{"type":"Postgres"}],"additionalAdmins":["someone.else@foo.eu","foo@bar.baz"]}"""
+private const val serializedJson2 = """{"id":"jdbi-orm-vaadin-crud-demo","description":"JDBI-ORM example project","webpage":"https://github.com/mvysny/jdbi-orm-vaadin-crud-demo","gitRepo":{"url":"git@github.com:mvysny/jdbi-orm-vaadin-crud-demo.git","branch":"master","private":true},"owner":{"name":"Martin Vysny","email":"mavi@vaadin.com"},"runtime":{"resources":{"memoryMb":256,"cpu":1.0},"envVars":{"JDBC_URL":"jdbc:postgresql://postgres-service:5432/postgres","JDBC_USERNAME":"postgres","JDBC_PASSWORD":"mysecretpassword"}},"build":{"buildEnv":{"VAADIN_OFFLINE_KEY":"q3984askdjalkd9823","GREETING":"it's ok"}},"publication":{"publishOnMainDomain":false,"additionalDomains":["demo.jdbiorm.eu"]},"additionalServices":[{"type":"Postgres"}],"additionalAdmins":["someone.else@foo.eu","foo@bar.baz"]}"""
 
 
 class ProjectIdTest {

@@ -1,8 +1,5 @@
-@file:OptIn(ExperimentalSerializationApi::class)
-
 package com.github.mvysny.shepherd.web.backend
 
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.descriptors.PrimitiveKind
@@ -29,8 +26,8 @@ data class ProjectId(val id: String) : Comparable<ProjectId> {
         require(isValid(id)) { "The ID must contain at most 54 characters, it must contain only lowercase alphanumeric characters or '-', it must start and end with an alphanumeric character" }
     }
     companion object {
-        const val idValidatorPattern: String = "[a-z0-9][a-z0-9\\-]{0,52}[a-z0-9]"
-        private val idValidator = idValidatorPattern.toRegex()
+        const val ID_VALIDATOR_PATTERN: String = "[a-z0-9][a-z0-9\\-]{0,52}[a-z0-9]"
+        private val idValidator = ID_VALIDATOR_PATTERN.toRegex()
         fun isValid(id: String): Boolean = idValidator.matches(id)
     }
 
