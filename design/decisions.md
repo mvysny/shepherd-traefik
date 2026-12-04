@@ -1019,7 +1019,8 @@ Every part of the box restarts itself: Docker's restart policy, the compose file
 reports it: builds left shut down after an upgrade, an app whose container is gone, a wildcard
 whose renewals fail. It checks `int_traefik` running, the admin's unit active, the admin answering
 with its builds not shut down, the admin's mail, the certificate Traefik serves for
-`admin.<hostDNS>`, and every built project's container and its app through Traefik; its header has
+`admin.<hostDNS>`, the box's swap and no container's (`D_swap`), and every built project's container
+and its app through Traefik; its header has
 each check and its threshold. It only reads, so it is safe at any hour, and it exits 1 naming what
 is wrong.
 
@@ -1314,6 +1315,51 @@ The cost. **The quota holds on the operator's path only as far as their discipli
 lapse shows only in the host's memory, since the quota counts descriptors. **The build cap is
 claimed box-wide whether a build needs it or not**: raising it for one hungry project raises it for
 all, and lowers what every project's runtime may claim.
+
+## D_swap — Why does the box swap to a 4 GB file, and no container at all?
+
+**Hetzner's Ubuntu image comes with no swap, and `install` gives the box 4 GB of it,
+`/shepherd.swap`, for the box's own processes** (the owner, 2026-12-04): the admin, Docker's
+daemons, apt, whatever runs outside a container, which nothing caps but the 1 GB that
+`memoryQuotaMb` leaves out (`D_quota`). **No container swaps**: every one, an app's, a build's and
+Traefik's, runs in `shepherd.slice`, which `install` writes with `MemorySwapMax=0` and names in
+`daemon.json` as Docker's `cgroup-parent`. So an app that outgrows its memory is killed, as the
+guide tells its owner (`docs/user/project-settings.md`), and never slowed to a crawl.
+
+- **The swap is insurance, not room.** The quota admits projects by their limits, so the box runs
+  out only when the processes outside every container outgrow their 1 GB; the kernel's OOM killer
+  then takes the largest process on the box, an app or the admin. With swap, their cold pages go
+  to disk first.
+- **4 GB, flat.** The owner's rule, half the memory up to 4 GB, gives 4 GB on any box of 8 GB or
+  more, the least `docs/operate/install.md` asks for; and what it serves, the processes outside the
+  containers, about 1 to 2 GB, grows with neither the box nor its projects. The admin peaked at
+  341 MiB (`testing.md` → *dress-rehearsal*).
+- **The slice, and not each container's own limit.** Under Docker's systemd cgroup driver,
+  `--memory-swap` equal to `-m` writes 0 into the container's cgroup but leaves systemd's record of
+  it at infinity, which systemd writes back at its next `daemon-reload`, as the upgrade of any
+  package with a systemd unit runs; `docker update` fares no better (`R_swap`). The slice's 0 is systemd's own, kept
+  across reloads, and a cgroup's swap limit binds everything under it. Docker puts a container in
+  its `cgroup-parent` at each start, so the Docker restart that a changed `daemon.json` brings
+  moves every running container there.
+- **A box with swap of its own gets no file**, so `uninstall` removes only what `install` made: the
+  file, its line in `/etc/fstab`, and the slice (`D_admin_state`).
+- **`shepherd-doctor` checks both**: swap on the box, the slice at 0, and every running container
+  in it (`D_doctor`).
+
+Why not let apps swap: the quota admits a project by its limit, not its use (`D_quota`), so a
+swapping app frees no room for another; it only hides a memory setting too small, the app slowed
+rather than killed and its disk traffic shared by every app on the box. Docker's default, `-m`
+alone, gives each container as much swap again as its memory (`R_swap`), so swap on the box would
+have doubled every app's room unasked. Why not hold each container by its own `--memory-swap`, as
+the build's was: systemd's next reload undoes it (above). Why not zram, swap compressed in memory:
+it takes its room from the memory it relieves, for a handful of processes, while the disk has
+room to spare. Why not a swap partition: Hetzner's image is one ext4 root, and a file needs no
+repartitioning.
+
+The cost. **Swap is slow**: a box that does run short gets slow before anything is killed, the
+admin's pages first. **Traefik can't swap either**, at 25 MiB. **A container started with another
+`--cgroup-parent` escapes the slice**: only the operator can start one, as `D_quota` accepts, and
+the doctor names it. **4 GB of the disk.**
 
 ## D_build_timeout — Why is every build cut at one deadline, inside its own container, rather than by the admin's own timer?
 

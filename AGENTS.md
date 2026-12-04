@@ -41,6 +41,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **Traefik runs on the host's network and joins no app network**, so a project's network is the admin's to create before each `docker run`. See `D_network_per_project`.
 - **A build never sees the Docker socket**: the admin starts each in a hardened container of its own on `build.int`, mounting its `cache-<id>` alone, so a repo's code reaches neither the box nor another project. See `D_build_sandbox`.
 - **One build at a time on the box**, the admin's one build thread: the memory quota counts the build cap once. See `D_quota`.
+- **No container swaps**: every one runs in `shepherd.slice`, Docker's `cgroup-parent`, at `MemorySwapMax=0`, so an app that runs out is killed; a container's own `--memory-swap` lasts only until systemd's next reload. The box's swap is its own processes'. See `D_swap`.
 - **The admin listens on the host's loopback alone, and Traefik's route to it leaves `/api` out**: the control API's token is root over every app. See `D_control_api`.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove, and nothing but the packages survives an uninstall. See `D_admin_state`.

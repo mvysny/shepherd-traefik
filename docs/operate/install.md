@@ -33,6 +33,10 @@ It builds the admin here, pushes it with `prod-box/` to the box, where `prod-box
 installed beforehand: `install` installs Docker itself. Both prompt for nothing and are safe to run
 again, since each step runs only when its result is missing.
 
+`install` also gives the box 4 GB of swap, `/shepherd.swap`, unless it has some already. That swap
+is for the box's own processes: no app or build swaps, so one that runs out of memory is killed
+rather than slowed to a crawl.
+
 `install` starts Traefik and installs the admin's systemd unit, and **ends by printing what is left
 by hand**: the first sign-in, and the fix for a token the box lacks. `install-box` then starts the
 admin and runs `shepherd-doctor`, which checks the box and ends with `all well`.

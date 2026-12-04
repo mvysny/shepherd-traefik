@@ -71,6 +71,11 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   operator changes a descriptor through `shepherd-cli update -f -`.
 - **`/etc/systemd/system/shepherd-admin.service`**, which `install` copies from `prod-box/` and
   enables (`D_admin_on_host`).
+- **`/etc/systemd/system/shepherd.slice`**, which `install` writes with `MemorySwapMax=0` and
+  `/etc/docker/daemon.json` names as Docker's `cgroup-parent`: every container runs in it, so no
+  app, build or Traefik swaps (`D_swap`).
+- **`/shepherd.swap`**, 4 GB, which `install` makes and lists in `/etc/fstab` on a box with no swap
+  of its own: swap for the processes outside every container, the admin's among them (`D_swap`).
 - **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: weekly, it prunes
   Docker's stopped containers, unused networks, `build.int` among them, and dangling images, and
   removes every `cache-<id>` no build is using. Then it drops from `acme.json` the certificates of custom domains no project
@@ -87,7 +92,7 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   each verb a request to the control API on `127.0.0.1:8080` (`D_control_api`).
 - **`/usr/local/bin/shepherd-doctor`**, a link to the box's health check: read-only, it checks
   Traefik, the admin's unit and API, the admin's mail as the admin reports it, the certificate
-  Traefik serves and every built project's
+  Traefik serves, the box's swap and every container in `shepherd.slice`, and every built project's
   container and app through Traefik, and exits 1 naming what is wrong; `install-box` runs it last
   (`D_doctor`).
 
@@ -183,3 +188,4 @@ nothing of this one's.
 - Zero-downtime redeploys: the old container stops before the new one starts (`D_docker_traefik`).
 - A second node (`D_docker_traefik`).
 - A firewall on the box: no ufw, no iptables or nftables rules but Docker's (`D_hosting_firewall`).
+- Swap for a container: an app that runs out of memory is killed (`D_swap`).

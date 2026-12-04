@@ -371,6 +371,38 @@ for consistency; a marker already says where a claim came from, so the prose doe
   dropped fails: `unshare failed: Operation not permitted`. **[verified 2026-12-03, Docker
   29.1.3]**
 
+## R_swap — Swap and Docker's containers, under the systemd cgroup driver
+
+Docker 29.1.3, runc 1.4.0, systemd 259 and cgroup v2, as on Ubuntu 26.04 with Ubuntu's `docker.io`,
+whose cgroup driver is systemd's.
+
+- `docker run -m` without `--memory-swap` gives the container as much swap again:
+  `HostConfig.MemorySwap` reads twice `Memory`, and the cgroup's `memory.swap.max` equals its
+  `memory.max`, on a host with no swap too, where it lies idle until the host gets some.
+  **[verified 2026-12-04, v-herd.app's 18 app containers]**
+- On a host with swap, a `tail /dev/zero` under `-m 128m` alone filled its 128 MB of swap,
+  `memory.swap.peak` 133988352, before the OOM kill, 2.4 s after `docker run`; under
+  `--memory-swap 128m` as well, it was killed with no swap in 0.5 s. **[verified 2026-12-04, the
+  testbed]**
+- A container's swap limit lives in two places: the cgroup's `memory.swap.max`, which runc writes,
+  and its scope unit's `MemorySwapMax`, which systemd writes back into the cgroup at every
+  `systemctl daemon-reload`. runc hands systemd no limit of 0. `--memory-swap` equal to `--memory`
+  starts the container at `memory.swap.max` 0 with `MemorySwapMax` `infinity`, and the next reload
+  lifts it to `max`, unlimited. `docker update` to equal values writes 0 and leaves `MemorySwapMax`
+  as it was, which the next reload restores; a non-zero swap limit reaches both. **[verified
+  2026-12-04, the testbed]**
+- `cgroup-parent` in `daemon.json`, a slice under the systemd driver, places a container in that
+  slice at each start, its `HostConfig.CgroupParent` left empty: after `systemctl restart docker`,
+  every running container, `int_traefik` included, was in `shepherd.slice`, and so was a build's.
+  **[verified 2026-12-04, the testbed]**
+- A slice with `MemorySwapMax=0` keeps its `memory.swap.max` at 0 across reloads, and nothing under
+  it swaps: the same `tail /dev/zero` under `-m 128m` alone, its own `memory.swap.max` 134217728,
+  was killed with `memory.swap.peak` 0 in 0.7 s. **[verified 2026-12-04, the testbed]**
+- A slice that a container's scope brought up stays active once empty and its unit file gone, its
+  cgroup with it, until `systemctl stop` or a reboot. **[verified 2026-12-04, the testbed]**
+- `mkswap --file --size 4G` makes the file 0600 and allocates it in full; `swapon` takes it on ext4.
+  **[verified 2026-12-04, util-linux 2.41.3, the testbed]**
+
 ## R_nested_podman — Rootless podman inside a Docker container, without the socket
 
 The trials ran podman 5.4.2 from Debian 13's archive, in an image on `shepherd-jenkins`

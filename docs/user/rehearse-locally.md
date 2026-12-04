@@ -45,8 +45,8 @@ docker run -d --name rehearsal-run --memory 256m --memory-swap 256m -e PORT=8080
 docker logs -f rehearsal-run
 ```
 
-`--memory-swap` equal to `--memory`, since v-herd.app has no swap: an app that runs out is killed
-there, not swapped.
+`--memory-swap` equal to `--memory`, since v-herd.app gives apps no swap: an app that runs out is
+killed there, not swapped.
 
 `/start web` runs your `Procfile`'s `web:` line, as v-herd.app does. Open http://localhost:8080 and
 click around. Whether the memory holds is [Size the memory](#size-the-memory), below.

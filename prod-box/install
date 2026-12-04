@@ -1,9 +1,10 @@
 #!/bin/bash
 # install
 # =======
-# Prepares an Ubuntu box for Shepherd: Docker and its address pools, the image every app runs on, the
-# admin's JRE, user and systemd unit, the box's folders and links, /etc/shepherd/config.json, TLS and
-# Traefik's routes to the admin; then starts Traefik. It installs only what is decided and built, then
+# Prepares an Ubuntu box for Shepherd: Docker, its address pools and its containers held from swap, swap
+# for the box's own processes, the image every app runs on, the admin's JRE, user and systemd unit, the box's
+# folders and links, /etc/shepherd/config.json, TLS and Traefik's routes to the admin; then starts
+# Traefik. It installs only what is decided and built, then
 # prints the steps it does not automate yet.
 #
 # USAGE
@@ -17,7 +18,7 @@
 # on the box, and does nothing if it is. Running it again is the recovery (the owner, 2026-12-01): a
 # re-run converges a live box, finishes what an interrupted run left out and leaves the rest alone; in particular it never rewrites an existing config.json, which holds whatever the
 # operator changed, rebuilds no image that is there, and restarts Docker only when it rewrites
-# /etc/docker/daemon.json. It recreates int_traefik only when the push changed its service in
+# /etc/docker/daemon.json, which restarts every app and ends a build under way. It recreates int_traefik only when the push changed its service in
 # docker-compose.yaml; every app is offline for Traefik's restart.
 #
 # ENVIRONMENT
@@ -54,7 +55,9 @@
 #   edits Traefik's acme.json with and shepherd-cli reads the admin's answers with; and the admin's,
 #   openjdk-25-jre-headless, the latest LTS (the admin is built for 21), git, and openssh-client for
 #   ssh-keygen;
+# - /etc/systemd/system/shepherd.slice, every container's parent, which no swap reaches (D_swap);
 # - /etc/docker/daemon.json;
+# - on a box with no swap, the swap file /shepherd.swap, 4 GB, and its line in /etc/fstab (D_swap);
 # - the image shepherd-runtime, on the herokuish image it is pinned to (D_buildpack);
 # - the system user shepherd, which the admin runs as, and its unit,
 #   /etc/systemd/system/shepherd-admin.service, enabled, from shepherd-admin.service here; it starts
@@ -109,19 +112,64 @@ if (( ${#missing[@]} > 0 )); then
   DEBIAN_FRONTEND=noninteractive apt-get install -y "${missing[@]}"
 fi
 
+# --- shepherd.slice, the parent of every Docker container on the box, by daemon.json below: no swap for
+# anything under it, an app's, a build's or Traefik's, whatever the container's own limit says. Written
+# before daemon.json, so that the slice holds from swap the first container Docker starts in it (D_swap) --
+readonly SLICE=/etc/systemd/system/shepherd.slice
+slice=$(cat <<'EOT'
+# Written by /opt/shepherd/install: the parent of every Docker container on the box, by daemon.json's
+# cgroup-parent. Nothing under it swaps, whatever a container's own limit says: the box's swap is for
+# its own processes, never for an app or a build (D_swap in design/decisions.md).
+[Unit]
+Description=Shepherd's Docker containers, held from swap
+
+[Slice]
+MemorySwapMax=0
+EOT
+)
+if [[ "$(cat "$SLICE" 2>/dev/null || true)" != "$slice" ]]; then
+  log "writing $SLICE"
+  printf '%s\n' "$slice" > "$SLICE"
+  systemctl daemon-reload
+fi
+
 # --- Docker's address pools: every project gets a network (D_network_per_project), and the default
-# pools run out at about 30 networks ------------------------------------------------------------------
+# pools run out at about 30 networks. Every container in shepherd.slice, above; a container started
+# before keeps its cgroup until it restarts, so Docker's own restart moves every one ------------------------
 readonly DAEMON_JSON='{
   "default-address-pools": [
     { "base": "172.17.0.0/12", "size": 16 },
     { "base": "192.168.0.0/16", "size": 20 },
     { "base": "10.99.0.0/16", "size": 24 }
-  ]
+  ],
+  "cgroup-parent": "shepherd.slice"
 }'
 if [[ "$(cat /etc/docker/daemon.json 2>/dev/null || true)" != "$DAEMON_JSON" ]]; then
   log "writing /etc/docker/daemon.json and restarting Docker"
   printf '%s\n' "$DAEMON_JSON" > /etc/docker/daemon.json
   systemctl restart docker.service
+fi
+
+# --- Swap, 4 GB, for the box's own processes, which no container limit caps: the admin, Docker's daemons,
+# apt. No container reaches it: they are all in shepherd.slice, above, by now (D_swap). A box with swap of
+# its own gets no swap file -------------------------------------------------------------------------------------
+readonly SWAP=/shepherd.swap
+if [[ ! -e $SWAP && -z "$(swapon --show --noheadings)" ]]; then
+  log "making the swap file $SWAP, 4 GB"
+  rm -f "$SWAP.new"  # an interrupted run's
+  mkswap --file --size 4G "$SWAP.new" >/dev/null  # 0600, allocated in full; renamed into place, never half-made
+  mv "$SWAP.new" "$SWAP"
+fi
+if [[ -e $SWAP ]]; then
+  if ! grep -q "^$SWAP " /etc/fstab; then
+    log "adding $SWAP to /etc/fstab"
+    printf '%s none swap sw 0 0\n' "$SWAP" >> /etc/fstab
+    systemctl daemon-reload  # systemd's swap unit, generated from fstab
+  fi
+  if ! swapon --show=NAME --noheadings | grep -qxF "$SWAP"; then
+    log "turning on $SWAP"
+    swapon "$SWAP"
+  fi
 fi
 
 # --- The admin's user. Its unit puts it in the group docker, which is root over the box anyway; a user

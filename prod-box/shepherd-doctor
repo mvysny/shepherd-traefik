@@ -33,6 +33,8 @@
 #   design/research.md), so 15 days left means two weeks of failed renewals. A Traefik started less than
 #   three minutes ago that serves no certificate or its default one is waited for, polled every 5 s,
 #   until three minutes after its start: it is ordering its first wildcard, as on a fresh install.
+# - Swap on the box, which `install` makes, and none for a container: shepherd.slice reads no swap, and
+#   every running container is in it, so an app that runs out is killed rather than thrashing (D_swap).
 # - Every project in /var/opt/shepherd/admin/projects. One with no image shepherd/<id> has never built,
 #   and has nothing to check. Otherwise its container shepherd_<id> is running, and its app answers
 #   through Traefik on the box's own :443, at https://<id>.<hostDNS>/, or at its first custom domain
@@ -199,6 +201,34 @@ else
   else
     ok "the wildcard *.$host_dns, $left_days of its $life_days days left"
   fi
+fi
+
+# --- Swap: the box's, and no app's -------------------------------------------------------------------------
+read -r swap_total swap_free < <(awk '/^SwapTotal:/ { t = $2 } /^SwapFree:/ { f = $2 } END { print int(t / 1024), int(f / 1024) }' /proc/meminfo)
+if (( swap_total == 0 )); then
+  fail "the box has no swap, so a process no container caps may be killed when memory runs out:" \
+    "/opt/shepherd/install makes /shepherd.swap"
+else
+  ok "swap on, $((swap_total - swap_free)) of $swap_total MB used"
+fi
+readonly SLICE_SWAP=/sys/fs/cgroup/shepherd.slice/memory.swap.max
+slice_swap=$(cat "$SLICE_SWAP" 2>/dev/null || echo missing)
+outside=()
+running=0
+for name in $(docker ps --format '{{.Names}}'); do
+  pid=$(docker inspect -f '{{.State.Pid}}' "$name" 2>/dev/null) || continue  # gone meanwhile
+  running=$((running + 1))
+  grep -q '^0::/shepherd\.slice/' "/proc/$pid/cgroup" 2>/dev/null || outside+=("$name")
+done
+if [[ $slice_swap != 0 ]]; then
+  fail "$SLICE_SWAP is $slice_swap, not 0, so a container may swap and thrash rather than be killed" \
+    "when out of memory: /opt/shepherd/install writes shepherd.slice"
+elif (( ${#outside[@]} > 0 )); then
+  fail "outside shepherd.slice, so may swap and thrash rather than be killed when out of memory:" \
+    "${outside[*]}. /opt/shepherd/install makes it Docker's cgroup-parent; a container started before" \
+    "moves there at its restart"
+else
+  ok "no container may swap: $running running, all in shepherd.slice"
 fi
 
 # --- Every project's app -----------------------------------------------------------------------------------

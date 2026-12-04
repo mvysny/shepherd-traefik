@@ -1167,3 +1167,37 @@ at `https://admin.shepherd2.test` as *The testbed* describes, the box's certific
 - **It does not prove**: a build queued, started and ended on the page, which needs a project;
   v-herd.app's own Traefik and its Let's Encrypt certificate; a WebSocket held past
   Traefik's idle timeouts, the run being 30 s; many open tabs.
+
+### swap — the box's swap file, and every container in a slice that holds it from swap
+
+**Run 2026-12-04**, on the 8 GB VM reset to `fresh`, at `220bbb5` with the change uncommitted:
+`testbed/testbed install`, then `hello`, `testbed/hello-maven` from `git daemon`, built. What
+Docker, runc and systemd did is research: `R_swap`.
+
+- **Found, and the reason for the slice**: the first attempt held each app by its own
+  `--memory-swap`, `-m`'s value, and the running ones by `docker update`. `hello` read
+  `memory.swap.max` 0 until `install`'s own `daemon-reload`, for the fstab line, gave it back the
+  256 MB it was started with, and a container started held read `max` after a reload (`D_swap`).
+- **A fresh install** wrote the slice, then `daemon.json`, restarting Docker, then made
+  `/shepherd.swap`, 0600 and its 4 GiB allocated in full, listed it in `/etc/fstab` and turned it
+  on, `shepherd.swap.swap` active. The doctor: "swap on, 0 of 4095 MB used", and "no container may
+  swap: 2 running, all in shepherd.slice".
+- **Production's state, then the working tree**: on the VM with `daemon.json` as at `220bbb5`, no
+  slice, no swap, and `hello` in `system.slice`, `install` ran the same three steps in that order;
+  Docker's restart brought `hello` and `int_traefik` back in `shepherd.slice`, and the doctor was
+  all well. A re-run ran none of the three.
+- **A build** of `hello` ran in the slice, passed in 47 s, and the container it deployed ran there
+  too.
+- **No swap under the slice**: its `memory.swap.max` read 0 after a `daemon-reload`, and a
+  `tail /dev/zero` under `-m 128m` alone was killed in 0.7 s with no swap. Outside the slice the
+  same filled its 128 MB of swap first, 2.4 s.
+- **A reboot**: swap on from `/etc/fstab`, the slice at 0, both containers in it, the doctor all
+  well.
+- **The doctor's failures**: a container started with `--cgroup-parent system.slice` failed
+  "outside shepherd.slice …", named; the slice set to `MemorySwapMax=1M` failed
+  "… memory.swap.max is 1048576, not 0 …".
+- **`uninstall`** left no swap, no file, no fstab line and no slice unit. The first one left the
+  empty slice active, its cgroup with it, hence its `systemctl stop`; the second left none.
+- **It does not prove**: the box under real memory pressure, the admin's cold pages swapped out;
+  v-herd.app's own move into the slice, every app restarting with Docker (level 4); whether 4 GB
+  fits, which only the box's use over weeks shows.

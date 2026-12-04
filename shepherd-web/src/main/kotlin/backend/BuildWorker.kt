@@ -274,7 +274,8 @@ class BuildWorker(
         val minutes = config.buildTimeoutMinutes
         val image = containers.getBuildImage()
         // traefik.enable=false: Traefik sees every container, and logs a portless one as an error.
-        // --memory-swap as -m: no swap, so an overrun is killed rather than thrashing.
+        // --memory-swap as -m: no swap, so an overrun is killed rather than thrashing. Only until systemd's
+        // next reload, which lifts a container's own 0; on the box shepherd.slice holds it (D_swap).
         // The repo's code runs as herokuishuser, which no setuid binary lifts back to root under
         // no-new-privileges; root, herokuish's own, keeps only what it takes to unpack the input, chown
         // the paths to herokuishuser, drop to it and, at the deadline, kill it.

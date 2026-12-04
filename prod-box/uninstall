@@ -26,12 +26,13 @@
 # state (every project's descriptor, its builds, the user registry and the admin's password), the
 # admin's build that install-box shipped, and the TLS certificates, which a reinstall issues or, on
 # the testbed, makes again. Also the admin's unit, shepherd-admin, and its user, shepherd;
-# /etc/docker/daemon.json (so the enlarged address pools revert); every image and volume
-# (shepherd-runtime and every project's build cache included); the two cron links, shepherd-clearcache
-# and shepherd-upgrade, and the shepherd-cli and shepherd-doctor links; and
+# /etc/docker/daemon.json (so the enlarged address pools revert) and shepherd.slice, the containers'
+# parent; every image and volume (shepherd-runtime and every project's build cache included); the two
+# cron links, shepherd-clearcache and shepherd-upgrade, and the shepherd-cli and shepherd-doctor links;
 # /etc/apt/apt.conf.d/51shepherd-unattended-upgrades, so that unattended-upgrades upgrades the JRE and
-# docker.io again. A later `install` starts from no state; the projects are registered again
-# (D_admin_state in design/decisions.md). The packages `install` installed stay.
+# docker.io again; and the swap file /shepherd.swap with its line in /etc/fstab. A later `install`
+# starts from no state; the projects are registered again (D_admin_state in design/decisions.md). The
+# packages `install` installed stay.
 set -euo pipefail
 
 read -r -p "Warning: this will stop and kill all running Docker containers, including non-Shepherd ones. Press ENTER to proceed."
@@ -65,6 +66,13 @@ read -r -p "Docker daemon will be restarted. Press ENTER to continue."
 # Restart the docker daemon, in order for the settings to take effect:
 systemctl restart docker.service
 
+# The slice that held every container from swap, empty now; stopped, or its cgroup stays until a reboot.
+if [[ -e /etc/systemd/system/shepherd.slice ]]; then
+  systemctl stop shepherd.slice
+  rm -f /etc/systemd/system/shepherd.slice
+  systemctl daemon-reload
+fi
+
 # The admin's state and the TLS certificates; then the box-wide settings, the API token, the Cloudflare
 # token and the Gmail token.
 rm -rf /var/opt/shepherd
@@ -83,6 +91,18 @@ rm -f /etc/apt/apt.conf.d/51shepherd-unattended-upgrades
 # Remove the shepherd-cli and shepherd-doctor links on root's PATH, installed by `install`.
 rm -rf /usr/local/bin/shepherd-cli
 rm -f /usr/local/bin/shepherd-doctor
+
+# The swap file `install` made, and its line in /etc/fstab: last, with every container gone, so that what
+# swapoff brings back fits in memory. A box's own swap stays.
+readonly SWAP=/shepherd.swap
+if swapon --show=NAME --noheadings | grep -qxF "$SWAP"; then
+  swapoff "$SWAP"
+fi
+if grep -q "^$SWAP " /etc/fstab; then
+  sed -i "\\|^$SWAP |d" /etc/fstab
+  systemctl daemon-reload
+fi
+rm -f "$SWAP" "$SWAP.new"
 
 # done
 echo "Shepherd-Traefik is now uninstalled"
