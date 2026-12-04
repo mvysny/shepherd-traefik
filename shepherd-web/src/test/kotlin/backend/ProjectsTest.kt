@@ -84,9 +84,10 @@ class ProjectsTest {
         expect(started) { containers.running[id] }
         expect(setOf()) { worker.getQueue() }
 
-        // only the owner's name changed: neither a restart nor a build
-        projects.update(descriptors.getProjectInfo(id).copy(owner = started.owner.copy(name = "Admin")))
-        expect("Admin") { descriptors.getProjectInfo(id).owner.name }
+        // a new owner: neither a restart nor a build
+        val newOwner = ProjectOwner("Admin", "admin@vaadin.com")
+        projects.update(descriptors.getProjectInfo(id).copy(owner = newOwner))
+        expect(newOwner) { descriptors.getProjectInfo(id).owner }
         expect(started) { containers.running[id] }
         expect(setOf()) { worker.getQueue() }
 
@@ -107,9 +108,7 @@ class ProjectsTest {
         expect(false) { Projects.needsProjectRebuild(fakeProject.copy(runtime = ProjectRuntime(Resources(512, 1f))), fakeProject) }
         expect(true) { Projects.needsProjectRebuild(fakeProject.copy(build = fakeProject.build.copy(buildEnv = mapOf("A" to "b"))), fakeProject) }
         expect(true) { Projects.needsProjectRebuild(fakeProject.copy(gitRepo = fakeProject.gitRepo.copy(branch = "main")), fakeProject) }
-        expect(true) { Projects.needsProjectRebuild(fakeProject.copy(owner = ProjectOwner("Foo", "foo@bar.baz")), fakeProject) }
-        expect(true) { Projects.needsProjectRebuild(fakeProject.copy(owner = fakeProject.owner.copy(email = "foo@bar.baz")), fakeProject) }
-        expect(false) { Projects.needsProjectRebuild(fakeProject.copy(owner = fakeProject.owner.copy(name = "Foo")), fakeProject) }
+        expect(false) { Projects.needsProjectRebuild(fakeProject.copy(owner = ProjectOwner("Foo", "foo@bar.baz")), fakeProject) }
     }
 
     @Test fun updateProjectCantChangeGitUrl() {

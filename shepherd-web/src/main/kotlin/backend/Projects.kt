@@ -62,9 +62,9 @@ class Projects(
     }
 
     /**
-     * Replaces [project]'s descriptor and applies it: a change to its build, repo or owner's email
-     * queues a build, as does any change while the app has never run; a runtime change restarts
-     * its container; anything else, such as the description or the owner's name, does neither.
+     * Replaces [project]'s descriptor and applies it: a change to its build or repo queues a build,
+     * as does any change while the app has never run; a runtime change restarts its container;
+     * anything else, such as the description or the owner, does neither.
      * @throws NoSuchProjectException if the project doesn't exist.
      * @throws IllegalArgumentException if [validate] refuses it, or it changes [GitRepo.url].
      */
@@ -206,9 +206,7 @@ class Projects(
         /** Whether a change of the project's descriptor needs a build, not only a restart. */
         fun needsProjectRebuild(newProject: Project, oldProject: Project): Boolean =
             newProject.build.buildEnv != oldProject.build.buildEnv ||
-                    newProject.gitRepo != oldProject.gitRepo ||
-                    // so a failing build mails the new owner
-                    newProject.owner.email != oldProject.owner.email
+                    newProject.gitRepo != oldProject.gitRepo
     }
 }
 
