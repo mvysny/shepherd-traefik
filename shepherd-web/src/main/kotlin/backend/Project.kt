@@ -344,10 +344,7 @@ data class Project(
         else -> setOf(owner.email) + additionalAdmins!!
     }
 
-    /**
-     * Whom a failed build is mailed to: the owner and [additionalAdmins], never a commit's author, whose
-     * address is whatever the committer typed.
-     */
+    /** Whom a failed build is mailed to: the owner and [additionalAdmins], never a commit's author (`D_build_mail`). */
     val emailNotificationSendTo: Set<String> get() = allAdmins
 }
 

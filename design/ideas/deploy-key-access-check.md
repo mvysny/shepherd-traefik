@@ -9,7 +9,7 @@ A *test access* button beside the public key on a private project's page, and it
 `shepherd-cli deploy-key -p <id> --check`: runs `git ls-remote <ssh-url>` with the project's key and
 answers *works* or the forge's refusal. The user learns at once that the key isn't on the forge yet,
 or went to the wrong repo, rather than from a failed build five minutes later. Until then the first
-build's failure tells, with `build-failure-notifications.md`.
+build's failure tells, and its mail (`D_build_mail`).
 
 ## What it takes
 

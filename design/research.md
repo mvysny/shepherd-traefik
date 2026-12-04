@@ -1,4 +1,4 @@
-# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys, Ubuntu's unattended-upgrades and needrestart; and the PaaS products surveyed before building on it
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys, the Gmail API and Google's refresh tokens, whom CI services mail, Ubuntu's unattended-upgrades and needrestart; and the PaaS products surveyed before building on it
 
 What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
 is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
@@ -1468,6 +1468,38 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
 - gitlab.vaadin.com answers SSH on port 22 with RSA, ECDSA and ED25519 host keys, the same three
   from the dev box and from v-herd.app, and refuses a key it doesn't hold with `Permission denied
   (publickey)`. **[verified 2026-12-03]**
+
+## R_gmail_api — The Gmail API's send-only scope, and Google's refresh tokens
+
+- A token for the scope `https://www.googleapis.com/auth/gmail.send` sends mail as its account and
+  cannot read the mailbox. **[docs]**
+- Gmail's SMTP takes OAuth only with the scope `https://mail.google.com/`, the whole mailbox; an app
+  password opens the whole mailbox too. **[docs]**
+- Google drops a refresh token unused for six months, and one that holds a Gmail scope when the
+  account's password changes. **[docs — developers.google.com/identity/protocols/oauth2, *Refresh
+  token expiration*, 2026-12-03]**
+- A refresh token issued under a consent screen that is *External* and in *Testing* lapses after
+  7 days. **[docs — the same page, 2026-12-03]**
+- Vaadin's Workspace grants `gmail.send` to the owner's Cloud project `v-herd`, whose consent screen
+  is *Internal*: with the Gmail API enabled, a *Desktop app* client and no scope declared on the
+  consent screen, the consent page asked only to send mail, and one Accept granted exactly that
+  scope, with a refresh token. **[verified 2026-12-03]**
+- A `users.messages.send` through that token, from `mavi@vaadin.com` to itself, landed in the inbox,
+  not spam; revoking the token afterwards worked. **[verified 2026-12-03]**
+- A *Desktop app* client takes a loopback redirect, `http://127.0.0.1:<port>`, registered nowhere.
+  **[verified 2026-12-03, `gmail-consent`]**
+- Google's token endpoint answers a refresh token it never issued with `400 Bad Request`,
+  `invalid_grant`. **[verified 2026-12-03]**
+
+## R_build_notifications — Whom CI services mail about a build
+
+- Travis CI mails a build's committer and author "only if they have access to the repository".
+  **[docs]**
+- Jenkins `email-ext`'s `culprits` recipient provider makes the address from the committer's id and
+  checks it against Jenkins' own user registry. **[docs]**
+- GitLab mails a pipeline's result to the user who created the pipeline. **[docs]**
+- GitHub Actions notifies of a scheduled workflow's runs "the user who initially created the
+  workflow". **[docs — GitHub, [Notifications for workflow runs](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)]**
 
 ## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
 

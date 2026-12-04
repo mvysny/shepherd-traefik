@@ -306,8 +306,7 @@ once, and builds the oldest: it clones the branch, a private repo with its deplo
 itself (`D_buildpack`). Each build is a record and a log in `builds/<id>/` (`D_admin_state`). A
 project keeps its last three builds until it goes, the numbers counting on past the pruned ones, so
 a number never names two builds (the owner, 2026-12-03). A build that fails, and one that passes
-after a failure, is mailed at its end to the project's addresses, against the record before it, so
-the mail keeps no state of its own.
+after a failure, is mailed at its end (`D_build_mail`).
 
 **The owner's yardstick, 2026-12-03: "if the amount of glue code is more than if we just wrote it
 ourselves, then it's not a glue, it's a complexity."** Jenkins did six things for the box: the poll,
@@ -367,6 +366,78 @@ polls over the interval and its git plugin carried years of edge cases. **A proj
 its clone is not stopped**: no build container exists yet to kill, so the build runs on, makes
 `cache-<id>` again and commits `shepherd/<id>` before its deploy fails; a rare window, not closed.
 **The tests of the builder need Docker** on the dev box, as the build itself does.
+
+## D_build_mail — Why does the admin mail a failed build to the project's owner and co-admins, from `mavi@vaadin.com` through the Gmail API?
+
+**The admin mails as each build ends** (the owner, 2026-12-03): a failed build as failed, and a
+passed one after a failed one as fixed, against the project's build before it, so the build records
+are the mail's only memory (`D_own_builder`). A clone that fails is a failed build, so a private
+project whose deploy key isn't on the forge yet is mailed like any other (`D_private_repos`); an
+aborted build is not mailed, since the next admin builds that commit again and mails its result. A
+send that fails is logged and dropped. The mail goes to the project's owner and its
+`additionalAdmins`, never to a commit's author; it leaves from `mavi@vaadin.com` through the Gmail
+API, with a refresh token for the `gmail.send` scope alone, which the admin holds and no build sees;
+and it carries a link to the project's page, never the build's log.
+
+**The recipients are who can act, at addresses someone vouched for** (the owner, 2026-11-18, in
+shepherd2-dokku, as v2's Jenkins jobs had it). A commit's author address is whatever the committer
+typed, so mailing it would make the box mail any address on the strength of a string in a git
+object; the CI services that mail the author first check the address against an account of their
+own (`R_build_notifications`). A poll has no actor, and GitHub, for a scheduled workflow, which has
+none either, mails the workflow's creator. The owner is who can act on a failure: raise the build
+memory, change a build setting, read the log, all in the admin. Many real commits carry an address
+nobody reads: `…@users.noreply.github.com`, dependabot, CI committers. And the box mails no address
+nobody vouched for: the owner's is the account that signed in, held to vaadin.com
+(`D_admin_login`), and only the admin hands a project to another owner or sets its co-admins. In a
+team project the owner is not who broke the build: that is what `additionalAdmins` is for.
+
+**The mail comes from an address colleagues trust, through a token that can only send.** Mail from
+`mavi@vaadin.com` passes Google's filters, colleagues trust it, and replies reach the owner. A
+stolen `gmail.send` token sends as the owner but cannot read the mailbox, where an app password, or
+SMTP's OAuth scope, opens the whole work mailbox (`R_gmail_api`). The token lives in the admin,
+never where builds run: a build runs other people's code, and a mail credential it could reach would
+let that code mail anyone as a vaadin.com address; a build's container holds its checkout and its
+cache and nothing else (`D_build_sandbox`). Vaadin's Workspace grants the scope to the owner's Cloud
+project `v-herd`, whose consent screen is *Internal*, so the 7-day lapse of a *Testing* app's tokens
+does not apply (`R_gmail_api`). The token is made once on the dev box by `gmail-consent`, a consent
+of its own, since the admin's Google sign-in yields an ID token and never an authorization code;
+`install-box` carries it to v-herd.app alone, as it does the Cloudflare token, so the testbed mails
+nobody. Google drops a refresh token unused for six months, and a box whose builds stay green sends
+nothing for that long, so the admin refreshes it as it starts and daily after, and `shepherd-doctor`
+reports the last refresh (`D_doctor`).
+
+**The mail carries a link, not the log**: build output can leak a project's settings, so it never
+enters a mailbox; the project's page lists its builds with their logs, behind the admin's sign-in.
+**A fixed mail** is one comparison, and tells the owner the fix took without opening the admin, as
+v-herd.eu's Jenkins does (the owner, 2026-12-03). A failed commit is mailed once, since it is not
+built again until the branch moves (`D_poll_scm`).
+
+Why not mail the commit's author too: the reasons above. Why not Jenkins' Mailer with the owner's
+app password, as v-herd.eu does, while Jenkins built here: a whole-mailbox credential in the
+container where other people's builds ran, and a mail carrying the console log's last 250 lines and
+a link no user could open. Why not a dedicated account, say `shepherd@vaadin.com`, whose app
+password the admin uses over SMTP: the fallback, should Vaadin's Workspace ever refuse `gmail.send`
+to `v-herd`, and still the admin's, never the build's. Its mailbox would hold nothing but
+notifications, so the whole-mailbox objection goes; but it costs a Workspace licence, a request to
+IT, 2-step verification on a shared account (whose phone?) and a `Reply-To:` the owner, since nobody
+reads its inbox, and a thief can still mail anyone as a vaadin.com address. A Google Group added as
+a "Send mail as" alias on the owner's account gives a bot-looking From without a licence, and
+changes nothing about the credential. Why not Workspace's SMTP relay with the box's IP allowed: no
+credential and no code, but then every process on the box can send, builds and apps included, since
+they reach the internet; depending on the relay's allowed-senders setting, which nobody has checked,
+they could send as any vaadin.com user, and with SMTP authentication it needs an account again, the
+fallback above. Why not a send-only mail provider on the box's own domain: the narrowest key, but
+mail from an unknown domain reads as phishing at vaadin.com, and it adds a vendor. Why not Slack
+direct messages: a Slack app approved in Vaadin's workspace. Why not ntfy: every recipient installs
+an app and subscribes to a topic, which nobody will. Why not a red build in the admin and nothing
+else: a dashboard nobody opens is not a notification.
+
+The cost. **A dead token stops the mail with no word to the users**: Google drops it when
+`mavi@vaadin.com`'s password changes or the app's access is removed (`R_gmail_api`), and a send that
+fails is only logged. The doctor tells whoever runs it, and the admin's UI shows nothing (the owner,
+2026-12-03); a new token is made by hand: `gmail-consent`, the box's copy deleted, then
+`install-box` (`docs/operate/mail.md`). **A failed send is not retried**: the next build's result is
+mailed as usual, and a fixed mail compares with the build before it alone.
 
 ## D_private_repos — Why does a private repo clone with a deploy key per project, made by the admin?
 

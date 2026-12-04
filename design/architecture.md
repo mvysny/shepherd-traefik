@@ -60,7 +60,7 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   `api-token`, the control API's (`D_control_api`); `traefik/cloudflare-token`, the DNS token on
   v-herd.app, which `install-box` brings from the dev box (`D_wildcard_cert`); and `gmail-token.json`,
   v-herd.app's Gmail token for the `gmail.send` scope alone, which `gmail-consent` makes on the dev
-  box and `install-box` brings the same way. Mail is on exactly when it is there. `config.json` and
+  box and `install-box` brings the same way (`D_build_mail`). Mail is on exactly when it is there. `config.json` and
   the two tokens the admin reads are root's and readable by the group `shepherd`; `traefik/` is
   root's alone.
 - **`/var/opt/shepherd`**: Traefik's certificates, root's alone; `shepherd-web`, the admin's build;
@@ -141,7 +141,7 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
    build's: no rollback (`D_buildpack`).
 4. The admin records the build as passed or failed, with the commit the clone checked out, keeps
    the project's last three builds, and mails a failure, or a pass after one, to the project's
-   addresses (`D_own_builder`).
+   addresses (`D_build_mail`).
 5. Traefik sees the new container and routes `<id>.v-herd.app` to it, and orders a certificate
    for each of its custom domains that has none, a failed one again at its next routing change
    (`R_traefik_acme`).

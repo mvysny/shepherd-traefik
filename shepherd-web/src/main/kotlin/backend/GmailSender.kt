@@ -37,7 +37,8 @@ import kotlin.io.path.readText
  * @param tokenUri Google's token endpoint, and [sendUri] Gmail's `users.messages.send`; a test points
  * both at a fake.
  * @param timeout how long one call to Google may take, from connecting until the response arrives;
- * past it, [send] and [refresh] fail with [HttpTimeoutException].
+ * past it, [send] and [refresh] fail with [HttpTimeoutException]. Keep it short: the box's one build
+ * thread sends the mail, and a call left hanging would stop every build for good.
  */
 class GmailSender(
     private val tokenFile: Path,

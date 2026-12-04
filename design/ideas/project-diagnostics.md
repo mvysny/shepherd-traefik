@@ -56,5 +56,5 @@ and the doctor might run every project's (`Q_doctor_overlap`).
   bounds both, and every app's log with them: a decision of its own, with `install` and `uninstall`
   symmetric about it.
 - `Q_diag_push`: should a domain failing for days reach its owner unasked, by mail? That rides on
-  `build-failure-notifications.md`'s transport.
+  the build mail's transport (`D_build_mail`).
 - `Q_doctor_overlap`: does the doctor run every project's diagnostics, or only its own box checks?
