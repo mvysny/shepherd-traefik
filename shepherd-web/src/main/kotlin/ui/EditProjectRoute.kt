@@ -107,7 +107,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
     override val binder: Binder<MutableProject> = beanValidationBinder()
 
     private val config = Services.get().config
-    private lateinit var deployKeyPanel: DeployKeyPanel
+    private val deployKeyPanel: DeployKeyPanel
 
     /**
      * The deploy key made when *private* was ticked, for [Projects.create]; null while
@@ -129,12 +129,12 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
     private fun mainUrlOf(id: String?): String =
         ProjectId(if (id != null && ProjectId.isValid(id)) id else "project-id").mainDomainURL(host)
 
-    private lateinit var publishOnMainDomain: Checkbox
-    private lateinit var branch: TextField
-    private lateinit var gitRepoPrivate: Checkbox
-    private lateinit var projectId: TextField
-    private lateinit var description: TextField
-    private lateinit var webPage: TextField
+    private val publishOnMainDomain: Checkbox
+    private val branch: TextField
+    private val gitRepoPrivate: Checkbox
+    private val projectId: TextField
+    private val description: TextField
+    private val webPage: TextField
 
     /** The value [fillInFrom] last put in each field, which the next URL replaces. */
     private val filledIn = mutableMapOf<TextField, String>()

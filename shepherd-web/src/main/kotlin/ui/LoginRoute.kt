@@ -63,7 +63,7 @@ class LoginRoute : VerticalLayout(), ComponentEventListener<AbstractLogin.LoginE
             val googleSSOButton = GoogleSignInButton(googleSSOClientId)
             googleSSOButton.buttonTheme = GoogleSignInButton.Theme.Filled_Black
             if (config.ssoOnlyAllowEmailsEndingWith != null) {
-                googleSSOButton.hd = config.ssoOnlyAllowEmailsEndingWith!!.dropWhile { it == '@' }
+                googleSSOButton.hd = config.ssoOnlyAllowEmailsEndingWith.dropWhile { it == '@' }
             }
             googleSSOButton.addSignInListener { e ->
                 try {
@@ -71,7 +71,7 @@ class LoginRoute : VerticalLayout(), ComponentEventListener<AbstractLogin.LoginE
                         throw e.failure!!
                     }
                     val userInfo = e.userInfo!!
-                    if (config.ssoOnlyAllowEmailsEndingWith != null && !userInfo.email.endsWith(config.ssoOnlyAllowEmailsEndingWith!!, true)) {
+                    if (config.ssoOnlyAllowEmailsEndingWith != null && !userInfo.email.endsWith(config.ssoOnlyAllowEmailsEndingWith, true)) {
                         throw FailedLoginException("Only ${config.ssoOnlyAllowEmailsEndingWith} e-mails accepted")
                     }
                     UserLoginService.get().loginViaGoogleSSO(userInfo.email, userInfo.name)
