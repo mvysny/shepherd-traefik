@@ -12,11 +12,11 @@ The admin reads `/etc/shepherd/config.json`, which `install` writes once and nev
 it is yours to edit, and the admin only reads it. The admin's own state, every project's descriptor,
 each private project's deploy key and the user registry, lives in `/var/opt/shepherd/admin`; that is
 the admin's, not for editing by hand (see [shepherd-cli](shepherd-cli.md#updating-a-project)). As
-`install` writes it for v-herd.app:
+`install` writes it for v-herd.app, on a machine with 32 GB:
 
 ```json
 {
-  "memoryQuotaMb": 14102,
+  "memoryQuotaMb": 31744,
   "maxProjectRuntimeResources": {
     "memoryMb": 512,
     "cpu": 1
@@ -37,8 +37,9 @@ The admin refuses an unknown key and won't start.
 
 - `memoryQuotaMb`: the memory for every project's runtime and one build together. Shepherd guarantees
   every project's runtime memory plus one build's `buildResources` memory, and refuses to create a
-  project that would overflow the quota. To work it out, take the machine's total memory, then
-  subtract the memory for Traefik and the admin, and about 200 MB for the OS.
+  project that would overflow the quota. `install` works it out from the machine's memory, less
+  256 MB for the OS, 256 MB for Traefik and 512 MB for the admin: on 32 GB that is 31 GB, and the
+  projects' runtimes share 27 GB of it beside the build's 4 GB.
 - `maxProjectRuntimeResources`: the most memory and CPU a project may ask for.
 - `buildResources`: every build's memory and CPUs, the same for every project;
   a project can't ask for more or less. Each build reads it afresh, so an edit applies at the next

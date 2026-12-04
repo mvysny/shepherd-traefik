@@ -1204,6 +1204,11 @@ Docker sums the promises or refuses the one that doesn't fit.
   own memory.
 - **`memoryQuotaMb`, the runtime maxima and the build cap are in `config.json`**, written by the
   installer for the one box (`D_java_admin`).
+- **`install` works the quota out from the host's `MemTotal`** (the owner, 2026-12-04): less 256 MB
+  for the OS, 256 MB for Traefik and 512 MB for the admin, so 31 GB on a 32 GB box, of which the
+  projects' runtimes share 27 GB beside the build's 4 GB. The build isn't taken off in `install`
+  too, since the admin adds it to the sum itself. Not a fixed number: v2's 14102 was its 16 GB
+  box's, and `config.json` is written once, so a wrong figure would outlive the install.
 
 **Everyone but the operator goes through the admin** (`D_single_operator`), so the admin is an
 enforcement point that leaves out only the one person trusted with the box. **Counting descriptors

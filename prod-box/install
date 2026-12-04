@@ -69,7 +69,8 @@
 # - dynamic/admin.yaml there on every box, from config.json's domain: Traefik's routes to the admin on
 #   the host's 127.0.0.1:8080, and the bare domain's redirect to the guide;
 # - on v-herd.app, when ../install-box hands one over, the Gmail token, /etc/shepherd/gmail-token.json;
-# - /etc/shepherd/config.json, the box-wide settings (D_admin_state);
+# - /etc/shepherd/config.json, the box-wide settings (D_admin_state), its memory quota worked out
+#   from the host's memory (D_quota);
 # - /etc/shepherd/api-token, random, which shepherd-cli and shepherd-doctor show the admin's control API;
 # - config.json and the two tokens readable by the group shepherd, the admin's, and by nobody else but
 #   root;
@@ -214,6 +215,8 @@ if ! systemctl is-enabled --quiet shepherd-admin; then
 fi
 
 # --- config.json, the box-wide settings: written once, root's, and never rewritten.
+# memoryQuotaMb is the host's memory less 1 GB, kept for the OS, Traefik and the admin; the admin adds
+# the one build's buildResources into the sum itself, so it is not taken off here (D_quota).
 # buildResources and buildTimeoutMinutes are every build's caps,
 # the same for every project (D_quota, D_build_timeout); adminEmail is the one ADMIN, whom the admin
 # creates at its first start with a random password, and ssoOnlyAllowEmailsEndingWith is what holds
@@ -223,13 +226,16 @@ fi
 # passwords alone -------------------------------------------------------------------------------------------
 readonly GOOGLE_CLIENT_ID=433590615467-vfnvcetfq04lk3o78itf153j21jrocvm.apps.googleusercontent.com
 if [[ ! -e /etc/shepherd/config.json ]]; then
+  mem_mb=$(awk '/^MemTotal:/ { print int($2 / 1024) }' /proc/meminfo)  # kB in meminfo, MiB as docker run -m takes
+  quota_mb=$((mem_mb - 1024))
+  ((quota_mb > 4096)) || die "the host has ${mem_mb} MB of memory, no room for a project beside one 4 GB build"
   google=''
   [[ "$DOMAIN" != v-herd.app ]] || google="\"googleSSOClientId\": \"$GOOGLE_CLIENT_ID\","
   log "writing /etc/shepherd/config.json for $DOMAIN"
   tmp=$(mktemp /etc/shepherd/.config.json.XXXXXX)  # mode 0600; renamed into place, never half-written
   cat > "$tmp" <<EOT
 {
-  "memoryQuotaMb": 14102,
+  "memoryQuotaMb": $quota_mb,
   "maxProjectRuntimeResources": {
     "memoryMb": 512,
     "cpu": 1

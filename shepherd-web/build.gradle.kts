@@ -39,7 +39,8 @@ dependencies {
 
 application {
     mainClass = "com.github.mvysny.shepherd.web.MainKt"
-    applicationDefaultJvmArgs = listOf("-Xmx200m")
+    // The heap within the 512 MB the box keeps for the admin (D_quota); the rest is the JVM's own.
+    applicationDefaultJvmArgs = listOf("-Xmx450m")
 }
 
 // The admin shows which build it runs: install-box passes `git describe` as -PshepherdVersion.

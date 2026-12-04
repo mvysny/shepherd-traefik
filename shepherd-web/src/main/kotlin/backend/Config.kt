@@ -10,8 +10,9 @@ import java.nio.file.Path
 import kotlin.io.path.inputStream
 
 /**
- * @property memoryQuotaMb The max memory for running projects and their builds: the machine memory minus
- * Traefik and the web admin, minus the OS (say 200mb).
+ * @property memoryQuotaMb what every project's runtime memory plus [buildResources] once must fit in
+ * ([ProjectMemoryStats.totalQuota]): the machine's memory less the OS, Traefik and the admin, as
+ * `install` works it out (D_quota in design/decisions.md).
  * @property maxProjectRuntimeResources how much memory+cpu a project can ask for its runtime.
  * @property buildResources the memory and CPUs of every build, the same for every project: a project
  * can't ask for more or less. [BuildWorker] caps each build's container at it, read as the build
