@@ -1164,15 +1164,22 @@ project's page, and a log link that saved a file rather than showing it.
   log, and its search works on it.
 - **The box's figures are a page of the admin's, *Box***; the project list keeps one line of them,
   the quota and the builder, which tell a user whether a project fits and when it builds.
+- **The *Box* page follows the box live, through push** (`@Push` on `AppShell`): while it's open,
+  the quota and the host's figures are read anew every two seconds (`refreshEvery`), and the builds
+  follow the builder's own listener (`BuildWorker.addChangeListener`). Each panel starts its timer or
+  listener on attach and stops it on detach.
 
 Why not keep the actions in the grid as well: one action in two places is what the owner named as
 the fault, and the project's page, one click away, shows what the action changed. Why not a row
 that expands into the project's details, as before: a second, smaller project page. Why not Lumo
 with its compact variants: a variant on each component, which every new component must remember.
-Why not a log viewer of our own: it would page and search worse than the browser does.
+Why not a log viewer of our own: it would page and search worse than the browser does. Why push
+rather than the browser polling (`UI.setPollInterval`): a poll is a round trip from every open tab
+on every tick, changed or not, and a build would show up to a tick late.
 
 The cost. **Restarting or deleting several projects takes a page visit for each.** **Aura is the
-less familiar theme**: most Vaadin examples and add-ons still style for Lumo.
+less familiar theme**: most Vaadin examples and add-ons still style for Lumo. **Every open tab holds
+a WebSocket through Traefik**, which passes the upgrade with no configuration of its own.
 
 ## D_quota — Why does the admin enforce the memory quota, and nothing enforce it on the operator?
 

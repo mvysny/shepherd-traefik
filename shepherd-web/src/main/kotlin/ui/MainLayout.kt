@@ -56,7 +56,7 @@ class MainLayout : AppLayout() {
                     }
                     if (getCurrentUser().isAdmin) {
                         route(UsersRoute::class, VaadinIcon.USERS, "Users")
-                        route(AdminRoute::class, VaadinIcon.SERVER, "Box")
+                        route(BoxRoute::class, VaadinIcon.SERVER, "Box")
                     }
                     navItem("Help", GUIDE_URL) {
                         prefixComponent = VaadinIcon.QUESTION_CIRCLE_O.create()

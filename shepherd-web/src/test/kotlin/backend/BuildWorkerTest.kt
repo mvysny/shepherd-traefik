@@ -108,6 +108,25 @@ class BuildWorkerTest {
         return exec("tar", "-xOf", tar.toString(), "app/$file")
     }
 
+    @Test fun changeListener() {
+        var changes = 0
+        val registration = worker.addChangeListener { changes++ }
+        worker.build(id)
+        expect(1) { changes }
+        worker.build(id)
+        expect(1, "already queued") { changes }
+        worker.cancel(id)
+        expect(2) { changes }
+        worker.runBuild(id)
+        expect(4, "its start and its end") { changes }
+        worker.initiateShutdown()
+        expect(5) { changes }
+
+        registration.close()
+        worker.build(id)
+        expect(5) { changes }
+    }
+
     @Test fun buildDeployFailFix() {
         worker.runBuild(id)
         val first = builds.records(id).single()

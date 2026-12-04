@@ -10,6 +10,7 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import kotlin.concurrent.thread
@@ -28,6 +29,8 @@ import kotlin.io.path.*
  * ```
  *
  * One never started only queues, and touches no Docker: the web admin's dev mode runs one so.
+ *
+ * [addChangeListener] follows the builder: the queue, the build under way, a shutdown.
  *
  * A build clones the branch, runs herokuish's `/build` in a fresh container [container], capped at
  * [Config.buildResources] and cut at [Config.buildTimeoutMinutes], with the project's `cache-<id>`
@@ -55,6 +58,32 @@ class BuildWorker(
     private val queue = LinkedHashSet<ProjectId>()
     @Volatile private var current: ProjectId? = null
     @Volatile private var shuttingDown = false
+    private val listeners = CopyOnWriteArrayList<() -> Unit>()
+
+    /**
+     * Calls [listener] after each change of [getQueue], [getCurrentlyBeingBuilt] or [isShuttingDown],
+     * on the thread that made it: the build thread, or a caller of [build]. It must not block, as
+     * the build waits for it. Close the result to remove it:
+     *
+     * ```
+     * val registration = builder.addChangeListener { ui.access { refresh() } }
+     * registration.close()
+     * ```
+     */
+    fun addChangeListener(listener: () -> Unit): AutoCloseable {
+        listeners += listener
+        return AutoCloseable { listeners -= listener }
+    }
+
+    private fun fireChanged() {
+        for (listener in listeners) {
+            try {
+                listener()
+            } catch (e: Exception) {
+                log.warn("A builder listener failed", e)
+            }
+        }
+    }
 
     /** Clears what a previous run left ([recover]), then starts the thread. */
     fun start(): BuildWorker = apply {
@@ -99,7 +128,7 @@ class BuildWorker(
      */
     fun build(id: ProjectId) {
         projects.requireProjectExists(id)
-        synchronized(queue) { queue.add(id) }
+        if (synchronized(queue) { queue.add(id) }) fireChanged()
     }
 
     /**
@@ -120,7 +149,7 @@ class BuildWorker(
      * which then records nothing.
      */
     fun cancel(id: ProjectId) {
-        synchronized(queue) { queue.remove(id) }
+        if (synchronized(queue) { queue.remove(id) }) fireChanged()
         if (current == id) cmd(listOf("docker", "rm", "-f", container), 1)
     }
 
@@ -136,6 +165,7 @@ class BuildWorker(
     /** Lets no further build start, until the process ends; the build under way runs to its end. */
     fun initiateShutdown() {
         synchronized(queue) { shuttingDown = true }
+        fireChanged()
     }
 
     /** Queues a build of every project whose branch moved past its last finished build. */
@@ -160,10 +190,12 @@ class BuildWorker(
      */
     internal fun runBuild(id: ProjectId) {
         current = id
+        fireChanged()
         try {
             buildAndDeploy(projects.getProjectInfo(id))
         } finally {
             current = null
+            fireChanged()
         }
     }
 

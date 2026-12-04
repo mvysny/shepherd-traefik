@@ -10,6 +10,7 @@ import com.vaadin.flow.component.dependency.StyleSheet
 import com.vaadin.flow.component.notification.Notification
 import com.vaadin.flow.component.notification.NotificationVariant
 import com.vaadin.flow.component.page.AppShellConfigurator
+import com.vaadin.flow.component.page.Push
 import com.vaadin.flow.server.PWA
 import com.vaadin.flow.server.ServiceInitEvent
 import com.vaadin.flow.server.VaadinServiceInitListener
@@ -42,8 +43,9 @@ class Bootstrap : ServletContextListener {
     }
 }
 
-/** Aura, made denser in `styles.css`: `D_admin_ui`. */
+/** Aura, made denser in `styles.css`; push, so that a page follows the box live: `D_admin_ui`. */
 @PWA(name = "Shepherd", shortName = "Shepherd")
+@Push
 @StyleSheet(Aura.STYLESHEET)
 @StyleSheet("styles.css")
 class AppShell : AppShellConfigurator

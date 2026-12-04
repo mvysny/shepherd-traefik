@@ -5,6 +5,7 @@ import com.github.mvysny.karibudsl.v10.button
 import com.github.mvysny.karibudsl.v10.componentColumn
 import com.github.mvysny.karibudsl.v10.onClick
 import com.github.mvysny.shepherd.web.backend.containsWhitespaces
+import com.vaadin.flow.component.Component
 import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog
 import com.vaadin.flow.component.grid.ColumnTextAlign
@@ -16,6 +17,11 @@ import com.vaadin.flow.data.binder.Binder
 import com.vaadin.flow.data.binder.ValidationResult
 import com.vaadin.flow.data.binder.Validator
 import com.vaadin.flow.data.binder.ValueContext
+import java.time.Duration
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.TimeUnit
 
 /**
  * Adds a column of small icon buttons, each calling [onClick] with its row's item. The column's key is
@@ -38,6 +44,28 @@ fun <T> (@VaadinDsl Grid<T>).iconButtonColumn(
     width = "48px"
     flexGrow = 0
     textAlign = ColumnTextAlign.END
+}
+
+/** The one thread every [refreshEvery] ticks on; a tick only queues a [com.vaadin.flow.component.UI.access]. */
+private val refresher: ScheduledExecutorService =
+    Executors.newSingleThreadScheduledExecutor { Thread(it, "ui-refresher").apply { isDaemon = true } }
+
+/**
+ * Calls [refresh] when this component attaches, then every [period] until it detaches, through
+ * [com.vaadin.flow.component.UI.access]: with push, the browser shows the change at once.
+ *
+ * ```
+ * refreshEvery(Duration.ofSeconds(2)) { disk.show(Services.get().projects.getStats().diskUsage) }
+ * ```
+ */
+fun Component.refreshEvery(period: Duration, refresh: () -> Unit) {
+    var task: ScheduledFuture<*>? = null
+    addAttachListener { e ->
+        refresh()
+        val ui = e.ui
+        task = refresher.scheduleWithFixedDelay({ ui.access { refresh() } }, period.toMillis(), period.toMillis(), TimeUnit.MILLISECONDS)
+    }
+    addDetachListener { task?.cancel(false) }
 }
 
 /**

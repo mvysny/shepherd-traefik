@@ -138,6 +138,12 @@ vaadin-app-layout:not([overlay])::part(navbar) {
     gap: var(--vaadin-gap-l);
     width: 100%;
 }
+/* A card's contents one under another (the box page's panels). */
+.column {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vaadin-gap-m);
+}
 .meter {
     display: flex;
     flex-direction: column;

@@ -82,5 +82,9 @@ abstract class AbstractAppTest {
         // (the UI, the VaadinSession, VaadinRequest, VaadinResponse, ...) and navigates to the root route.
         MockVaadin.setup(routes)
     }
-    @AfterEach fun teardownVaadin() { MockVaadin.tearDown() }
+    @AfterEach fun teardownVaadin() {
+        // detaches the UI, as a closed tab does, so that its components' timers and listeners stop
+        MockVaadin.closeCurrentUI(true)
+        MockVaadin.tearDown()
+    }
 }
