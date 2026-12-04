@@ -1,7 +1,7 @@
 ---
 title: shepherd-cli
 parent: Run the box
-nav_order: 5
+nav_order: 6
 ---
 
 # shepherd-cli

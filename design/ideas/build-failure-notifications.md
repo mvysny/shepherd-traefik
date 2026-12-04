@@ -168,14 +168,12 @@ project declares no scopes yet, because sign-in needs none.
 - **Open, the owner's call: the recovery procedure for a dead token**, once the owner has run the
   doctor and read the logs. Until then no warning in the admin's UI (the owner, 2026-12-03), though
   the doctor tells only whoever runs it.
-- **`docs/operate/`**: the consent step and `shepherd-cli test-mail`, held back until mail goes out,
-  since the guide leaves out what isn't built.
 
 ## Where this graduates to
 
 The transport, why its credential stays out of the build and sends only, the mail at the build's
 end, and the rejected roads, the relay among them → a `D_` in `design/decisions.md`, the recipient
 rule with it. The token file and the consent step → the installer's header (done) and
-`docs/operate/install.md`. The token's path → `LocalFS`'s doc comment (done). "How do I check mail
-still works", `shepherd-cli test-mail` → `docs/operate/shepherd-cli.md`. If the fallback is taken,
+`docs/operate/mail.md` (done, with `shepherd-cli test-mail` and replacing a token). The token's path →
+`LocalFS`'s doc comment (done). If the fallback is taken,
 its account and why → the same `D_`.

@@ -27,7 +27,9 @@ build may take 15 minutes at most, and is then stopped.
 
 ## When a build fails
 
-The previous version keeps running. Read the build's log from the bottom up. The usual suspects:
+The previous version keeps running, and the project's owner and co-admins get a mail from
+`mavi@vaadin.com` with a link to the project; another follows when a build passes again. Read the
+build's log from the bottom up. The usual suspects:
 
 | The log says | What to do |
 |---|---|

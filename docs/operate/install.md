@@ -14,6 +14,8 @@ nav_order: 1
 - **The domain's DNS zone at Cloudflare**, with two `A` records pointing at the VM, `@` and `*`, both
   **DNS only**, not proxied, so that `v-herd.app` and every `<id>.v-herd.app` reach the box.
 - **A Cloudflare API token**, saved on your own machine: see [Certificates](certificates.md).
+- **A Gmail token**, saved on your own machine, for the failed-build mail: see [Mail](mail.md).
+  Without it the box installs all the same, and mails nobody.
 - **The hosting provider's firewall** open on :22, :80 and :443. The box runs no firewall of its own.
 - **On your own machine**, a checkout of the repo and JDK 21.
 
