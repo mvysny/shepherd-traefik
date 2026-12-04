@@ -147,6 +147,17 @@ vaadin-app-layout:not([overlay])::part(navbar) {
     margin: 0;
 }
 
+/* A build under way: its badge's arrow turns (BuildBadge). */
+.spinning {
+    animation: spin 1.5s linear infinite;
+}
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .spinning { animation: none; }
+}
+
 /* Forms: a readable width, sections under a small heading, the buttons at the foot. */
 .form-page {
     max-width: 880px;
