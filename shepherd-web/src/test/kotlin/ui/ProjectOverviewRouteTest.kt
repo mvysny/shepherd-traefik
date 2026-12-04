@@ -1,5 +1,6 @@
 package com.github.mvysny.shepherd.web.ui
 
+import com.github.mvysny.kaributesting.v10.MockVaadin
 import com.github.mvysny.kaributesting.v10.NotFoundError
 import com.github.mvysny.kaributesting.v10._click
 import com.github.mvysny.kaributesting.v10._download
@@ -13,6 +14,8 @@ import com.github.mvysny.kaributesting.v10.expectNotifications
 import com.github.mvysny.kaributesting.v10.expectRows
 import com.github.mvysny.kaributesting.v10.pro._fireConfirm
 import com.github.mvysny.kaributools.navigateTo
+import com.github.mvysny.shepherd.web.backend.BuildRecord
+import com.github.mvysny.shepherd.web.backend.BuildResult
 import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.github.mvysny.shepherd.web.backend.Project
 import com.github.mvysny.shepherd.web.backend.ProjectId
@@ -30,6 +33,7 @@ import com.vaadin.flow.component.textfield.TextArea
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import java.time.Instant
 import kotlin.test.expect
 
 class ProjectOverviewRouteTest : AbstractAppTest() {
@@ -106,10 +110,37 @@ class ProjectOverviewRouteTest : AbstractAppTest() {
             _get<Button> { text = "Build now" }._click()
             expectNotifications("Build of zz-build-now queued")
             expect(true) { id in Services.get().builder.getQueue() }
+            MockVaadin.clientRoundtrip()  // the push the builder's listener queues
             expect("Queued") { _get<PageHeader>()._get<BuildBadge>().text }
         } finally {
             Services.get().projects.delete(id)
         }
+    }
+
+    @Test fun theBuildsFollowTheBuilder() {
+        val id = ProjectId("zz-follow")
+        Services.get().projects.create(adminsProject.copy(id = id))
+        try {
+            navigateTo(ProjectOverviewRoute::class, id.id)
+            expect("Queued") { _get<PageHeader>()._get<BuildBadge>().text }
+            _get<BuildsGrid>().expectRows(0)
+
+            // as the build thread does: the build's first record, then the change
+            Services.get().builds.write(id, BuildRecord(1, Instant.now().toEpochMilli(), BuildResult.BUILDING))
+            Services.get().builder.cancel(id)
+            MockVaadin.clientRoundtrip()
+            expect("Building") { _get<PageHeader>()._get<BuildBadge>().text }
+            _get<BuildsGrid>().expectRows(1)
+        } finally {
+            Services.get().projects.delete(id)
+        }
+    }
+
+    @Test fun theRuntimeShowsWhatTheAppUses() {
+        // the fake's every app takes 128 MB and half a core
+        val runtime = _get<RuntimePanel>()
+        runtime._expectOne<Span> { text = "128 of 256 MB" }
+        runtime._expectOne<Span> { text = "0.5 of 1.0 cores" }
     }
 
     @Test fun restart() {

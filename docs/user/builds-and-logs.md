@@ -20,7 +20,8 @@ build may take 15 minutes at most, and is then stopped.
 ## Where to look
 
 - **The last build**: in *Projects*, the badge by each project shows how its last build went:
-  *Passed*, *Failed*, *Building*, or *Queued* while it waits its turn.
+  *Passed*, *Failed*, *Building*, or *Queued* while it waits its turn. It changes as the build
+  goes, with no reload, as does the project's page.
 - **Its log, and the builds before it**: open the project; under *Builds*, each build's *Log* opens
   in a tab of its own. The project keeps its last three builds.
 - **What your app printed**: open the project, then *Runtime log*.

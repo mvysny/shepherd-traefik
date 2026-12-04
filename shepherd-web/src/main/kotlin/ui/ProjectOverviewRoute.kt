@@ -1,27 +1,25 @@
 package com.github.mvysny.shepherd.web.ui
 
 import com.github.mvysny.karibudsl.v10.KComposite
-import com.github.mvysny.karibudsl.v10.anchor
 import com.github.mvysny.karibudsl.v10.button
 import com.github.mvysny.karibudsl.v10.div
 import com.github.mvysny.karibudsl.v10.onClick
-import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.karibudsl.v10.verticalLayout
 import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.web.Services
+import com.github.mvysny.shepherd.web.backend.Build
 import com.github.mvysny.shepherd.web.backend.Project
+import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.host
 import com.github.mvysny.shepherd.web.security.checkProjectId
 import com.github.mvysny.shepherd.web.ui.components.BuildBadge
 import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
-import com.github.mvysny.shepherd.web.ui.components.Logs
 import com.github.mvysny.shepherd.web.ui.components.PageHeader
 import com.github.mvysny.shepherd.web.ui.components.card
 import com.github.mvysny.shepherd.web.ui.components.confirmDialog
 import com.github.mvysny.shepherd.web.ui.components.deployKeyPanel
-import com.github.mvysny.shepherd.web.ui.components.logLink
-import com.github.mvysny.shepherd.web.ui.components.meter
 import com.github.mvysny.shepherd.web.ui.components.pageHeader
+import com.github.mvysny.shepherd.web.ui.components.refreshOnChange
 import com.github.mvysny.shepherd.web.ui.components.showInfoNotification
 import com.github.mvysny.shepherd.web.ui.components.simpleKeyValueTable
 import com.vaadin.flow.component.Component
@@ -41,7 +39,8 @@ import jakarta.annotation.security.PermitAll
 /**
  * One project, and the one place for its actions (`D_admin_ui`): its build and where it runs in the
  * header, beside *Build now*, *Restart*, *Edit* and *Delete*; then its details, what its app uses
- * now, its kept builds with their logs, and a private repo's deploy key.
+ * now ([RuntimePanel]), its kept builds with their logs, and a private repo's deploy key. The last
+ * build's badge and the builds follow the builder while the page is open.
  */
 @Route("project/overview", layout = MainLayout::class)
 @PermitAll
@@ -53,6 +52,9 @@ class ProjectOverviewRoute : KComposite(), HasUrlParameter<String>, HasDynamicTi
     private lateinit var builds: BuildsGrid
     private lateinit var deployKey: Card
     private lateinit var deployKeyPanel: DeployKeyPanel
+
+    /** What [showBuilds] shows: the project, its builds, whether it's queued. */
+    private var shownBuilds: Triple<ProjectId, List<Build>, Boolean>? = null
 
     private val layout = ui {
         verticalLayout(padding = false) {
@@ -78,7 +80,7 @@ class ProjectOverviewRoute : KComposite(), HasUrlParameter<String>, HasDynamicTi
             div {
                 addClassName("cards")
                 card("Details") { details = div() }
-                card("Runtime") { runtime = div { style.set("display", "flex").set("flex-direction", "column").set("gap", "var(--vaadin-gap-m)") } }
+                card("Runtime") { runtime = div() }
             }
             card("Builds") {
                 setWidthFull()
@@ -95,6 +97,10 @@ class ProjectOverviewRoute : KComposite(), HasUrlParameter<String>, HasDynamicTi
         }
     }
 
+    init {
+        refreshOnChange({ Services.get().builder.addChangeListener(it) }) { showBuilds() }
+    }
+
     override fun setParameter(event: BeforeEvent, parameter: String) {
         project = checkProjectId(parameter)
         refresh()
@@ -104,10 +110,7 @@ class ProjectOverviewRoute : KComposite(), HasUrlParameter<String>, HasDynamicTi
 
     private fun refresh() {
         val id = project.id
-        val lastBuild = Services.get().builds.getLastBuilds(id).lastOrNull()
         header.title = id.id
-        header.beside.removeAll()
-        header.beside.add(BuildBadge(lastBuild, id in Services.get().builder.getQueue()))
         header.below.removeAll()
         header.below.add(Span(project.description).apply { addClassName("secondary") })
         header.below.add(Div().apply {
@@ -125,17 +128,11 @@ class ProjectOverviewRoute : KComposite(), HasUrlParameter<String>, HasDynamicTi
             addRow("Co-admins", project.additionalAdmins.orEmpty().joinToString().ifEmpty { "—" })
         }
 
+        // a panel per project: the router reuses this page for another project's URL
         runtime.removeAll()
-        val limits = project.runtime.resources
-        val usage = Services.get().projects.getRunMetrics(id)
-        runtime.meter("Memory", usage.memoryMb.toDouble(), limits.memoryMb.toDouble(), "${usage.memoryMb} of ${limits.memoryMb} MB")
-        runtime.meter("CPU", usage.cpu.toDouble(), limits.cpu.toDouble(), "${usage.cpu} of ${limits.cpu} cores")
-        runtime.div {
-            logLink("Runtime log", Logs.runLog(id))
-            span(" · what the app printed") { addClassName("secondary") }
-        }
+        runtime.add(RuntimePanel(project))
 
-        builds.showBuildsOf(id)
+        showBuilds()
 
         deployKey.isVisible = project.gitRepo.private
         if (project.gitRepo.private) {
@@ -144,16 +141,27 @@ class ProjectOverviewRoute : KComposite(), HasUrlParameter<String>, HasDynamicTi
         }
     }
 
+    /** The last build's badge in the header, and the builds; leaves them be when nothing changed. */
+    private fun showBuilds() {
+        val id = project.id
+        if (!Services.get().descriptors.existsProject(id)) return  // deleted in another tab
+        val builds = Services.get().builds.getLastBuilds(id)
+        val shown = Triple(id, builds, id in Services.get().builder.getQueue())
+        if (shown == shownBuilds) return
+        shownBuilds = shown
+        header.beside.removeAll()
+        header.beside.add(BuildBadge(builds.lastOrNull(), shown.third))
+        this.builds.show(id, builds)
+    }
+
     private fun buildNow() {
         Services.get().builder.build(project.id)
         showInfoNotification("Build of ${project.id.id} queued")
-        refresh()
     }
 
     private fun restart() {
         Services.get().projects.restart(project.id)
         showInfoNotification("Project ${project.id.id} restarted")
-        refresh()
     }
 
     private fun rotateDeployKey() {

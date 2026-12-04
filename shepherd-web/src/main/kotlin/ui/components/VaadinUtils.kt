@@ -17,11 +17,14 @@ import com.vaadin.flow.data.binder.Binder
 import com.vaadin.flow.data.binder.ValidationResult
 import com.vaadin.flow.data.binder.Validator
 import com.vaadin.flow.data.binder.ValueContext
+import org.slf4j.LoggerFactory
 import java.time.Duration
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ThreadFactory
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Adds a column of small icon buttons, each calling [onClick] with its row's item. The column's key is
@@ -46,9 +49,16 @@ fun <T> (@VaadinDsl Grid<T>).iconButtonColumn(
     textAlign = ColumnTextAlign.END
 }
 
-/** The one thread every [refreshEvery] ticks on; a tick only queues a [com.vaadin.flow.component.UI.access]. */
-private val refresher: ScheduledExecutorService =
-    Executors.newSingleThreadScheduledExecutor { Thread(it, "ui-refresher").apply { isDaemon = true } }
+/**
+ * The threads [refreshEvery] ticks on. A few, since a tick may wait a second for `docker stats`,
+ * and one open page mustn't hold back another's.
+ */
+private val refresher: ScheduledExecutorService = Executors.newScheduledThreadPool(4, object : ThreadFactory {
+    private val count = AtomicInteger()
+    override fun newThread(r: Runnable) = Thread(r, "ui-refresher-${count.incrementAndGet()}").apply { isDaemon = true }
+})
+
+private val log = LoggerFactory.getLogger("com.github.mvysny.shepherd.web.ui.components.VaadinUtils")
 
 /**
  * Calls [refresh] when this component attaches, then every [period] until it detaches, through
@@ -59,13 +69,62 @@ private val refresher: ScheduledExecutorService =
  * ```
  */
 fun Component.refreshEvery(period: Duration, refresh: () -> Unit) {
+    refreshEvery(period, {}) { refresh() }
+}
+
+/**
+ * [refreshEvery] for figures slow to read: each tick calls [read] off the session's lock, which
+ * only [show] holds, so a page stays responsive while Docker answers.
+ *
+ * ```
+ * refreshEvery(Duration.ofSeconds(2), { projects.getRunMetrics(id) }) { usage -> memory.show(...) }
+ * ```
+ *
+ * A tick whose [read] throws is logged and skipped; the next one tries again. On attach both run
+ * at once, under the lock, so the page shows its figures as it opens.
+ */
+fun <T> Component.refreshEvery(period: Duration, read: () -> T, show: (T) -> Unit) {
     var task: ScheduledFuture<*>? = null
+    addAttachListener { e ->
+        show(read())
+        val ui = e.ui
+        task = refresher.scheduleWithFixedDelay({
+            try {
+                val value = read()
+                ui.access { if (isAttached) show(value) }
+            } catch (ex: Exception) {
+                // thrown out of here, it would cancel every later tick
+                log.warn("A periodic refresh of a ${javaClass.simpleName} failed", ex)
+            }
+        }, period.toMillis(), period.toMillis(), TimeUnit.MILLISECONDS)
+    }
+    addDetachListener { task?.cancel(false) }
+}
+
+/**
+ * Calls [refresh] when this component attaches, then after each change that [addChangeListener]'s
+ * source reports until it detaches, through [com.vaadin.flow.component.UI.access]:
+ *
+ * ```
+ * refreshOnChange({ Services.get().builder.addChangeListener(it) }) { showBuilds() }
+ * ```
+ *
+ * @param addChangeListener registers the listener it's handed, and returns what removes it.
+ */
+fun Component.refreshOnChange(addChangeListener: (() -> Unit) -> AutoCloseable, refresh: () -> Unit) {
+    var registration: AutoCloseable? = null
     addAttachListener { e ->
         refresh()
         val ui = e.ui
-        task = refresher.scheduleWithFixedDelay({ ui.access { refresh() } }, period.toMillis(), period.toMillis(), TimeUnit.MILLISECONDS)
+        // access, never accessSynchronously: the change comes on the build thread or in another
+        // session's request, and neither may wait for this session's lock. The check skips a change
+        // queued just before the detach, say by the delete that leaves the project's page.
+        registration = addChangeListener { ui.access { if (isAttached) refresh() } }
     }
-    addDetachListener { task?.cancel(false) }
+    addDetachListener {
+        registration?.close()
+        registration = null
+    }
 }
 
 /**

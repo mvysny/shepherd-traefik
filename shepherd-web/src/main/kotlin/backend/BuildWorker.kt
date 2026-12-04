@@ -30,7 +30,7 @@ import kotlin.io.path.*
  *
  * One never started only queues, and touches no Docker: the web admin's dev mode runs one so.
  *
- * [addChangeListener] follows the builder: the queue, the build under way, a shutdown.
+ * [addChangeListener] follows the builder: the queue, the build under way and its record, a shutdown.
  *
  * A build clones the branch, runs herokuish's `/build` in a fresh container [container], capped at
  * [Config.buildResources] and cut at [Config.buildTimeoutMinutes], with the project's `cache-<id>`
@@ -62,8 +62,9 @@ class BuildWorker(
 
     /**
      * Calls [listener] after each change of [getQueue], [getCurrentlyBeingBuilt] or [isShuttingDown],
-     * on the thread that made it: the build thread, or a caller of [build]. It must not block, as
-     * the build waits for it. Close the result to remove it:
+     * and after a build's record ([BuildFolder.records]) is written as it starts and as it ends; on
+     * the thread that made it: the build thread, or a caller of [build]. It must not block, as the
+     * build waits for it. Close the result to remove it:
      *
      * ```
      * val registration = builder.addChangeListener { ui.access { refresh() } }
@@ -189,8 +190,9 @@ class BuildWorker(
      * then.
      */
     internal fun runBuild(id: ProjectId) {
+        // No fireChanged() yet: a listener would see the build under way beside its last build's
+        // outcome. buildAndDeploy fires once it has written the build's first record.
         current = id
-        fireChanged()
         try {
             buildAndDeploy(projects.getProjectInfo(id))
         } finally {
@@ -205,6 +207,7 @@ class BuildWorker(
         val previous = builds.records(id).lastOrNull { it.isFinished }
         var record = BuildRecord(builds.nextNumber(id), Instant.now().toEpochMilli(), BuildResult.BUILDING)
         builds.write(id, record)
+        fireChanged()
         val logFile = builds.logFile(id, record.number)
         val tmp = createTempDirectory("build-${id.id}")
         try {
@@ -241,6 +244,7 @@ class BuildWorker(
         }
         builds.write(id, record)
         builds.prune(id)
+        fireChanged()  // before the mail, which can take a while
         notify(project, config, record, previous)
     }
 

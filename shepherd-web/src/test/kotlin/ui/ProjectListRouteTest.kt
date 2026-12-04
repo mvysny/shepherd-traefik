@@ -11,9 +11,12 @@ import com.github.mvysny.kaributesting.v10._getFormatted
 import com.github.mvysny.kaributesting.v10._value
 import com.github.mvysny.kaributesting.v10.expectNotifications
 import com.github.mvysny.kaributesting.v10.expectRows
+import com.github.mvysny.kaributesting.v10.MockVaadin
 import com.github.mvysny.kaributools.navigateTo
+import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.backend.ProjectView
 import com.github.mvysny.shepherd.web.AbstractAppTest
+import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.components.BoxSummary
 import com.github.mvysny.shepherd.web.ui.components.BuildBadge
 import com.vaadin.flow.component.button.Button
@@ -46,6 +49,20 @@ class ProjectListRouteTest : AbstractAppTest() {
     @Test fun theBuildColumnShowsTheLastBuild() {
         // my-fake-project2 waits for its first build, which the fake's builder never runs
         expect("Queued") { (grid()._getCellComponent(0, "build") as BuildBadge).text }
+        expect("Passed") { (grid()._getCellComponent(1, "build") as BuildBadge).text }
+    }
+
+    @Test fun theBuildColumnAndTheSummaryFollowTheBuilder() {
+        val id = ProjectId("vaadin-boot-example-gradle")
+        try {
+            Services.get().builder.build(id)
+            MockVaadin.clientRoundtrip()
+            expect("Queued") { (grid()._getCellComponent(1, "build") as BuildBadge).text }
+            expect("2 projects · apps take 512 of 6144 MB · 2 queued") { _get<BoxSummary>().text }
+        } finally {
+            Services.get().builder.cancel(id)
+        }
+        MockVaadin.clientRoundtrip()
         expect("Passed") { (grid()._getCellComponent(1, "build") as BuildBadge).text }
     }
 

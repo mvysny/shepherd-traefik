@@ -5,6 +5,7 @@ import com.github.mvysny.karibudsl.v10.init
 import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.backend.BuildWorker
 import com.github.mvysny.shepherd.web.ui.components.SimpleKeyValueTable
+import com.github.mvysny.shepherd.web.ui.components.refreshOnChange
 import com.vaadin.flow.component.Composite
 import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.html.Div
@@ -18,22 +19,11 @@ import com.vaadin.flow.component.html.Span
 class BuildsPanel : Composite<Div>() {
     private val status = Span()
     private val table = SimpleKeyValueTable()
-    private var registration: AutoCloseable? = null
 
     init {
         content.addClassName("column")
         content.add(status, table)
-        addAttachListener { e ->
-            refresh()
-            val ui = e.ui
-            // access, never accessSynchronously: this runs on the build thread or in another session's
-            // request, and neither may wait for this session's lock
-            registration = Services.get().builder.addChangeListener { ui.access { refresh() } }
-        }
-        addDetachListener {
-            registration?.close()
-            registration = null
-        }
+        refreshOnChange({ Services.get().builder.addChangeListener(it) }) { refresh() }
     }
 
     private fun refresh() {

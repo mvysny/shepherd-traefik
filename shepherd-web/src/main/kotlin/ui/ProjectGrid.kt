@@ -35,11 +35,16 @@ class ProjectGrid : Grid<ProjectView>() {
     private var dataView: GridListDataView<ProjectView> = setItems(listOf())
     private var queued: Set<ProjectId> = setOf()
 
-    /** The projects shown, filtered by [filter]; the build queue is read anew with them. */
+    /**
+     * The projects shown, filtered by [filter]; the build queue is read anew with them. The same
+     * projects with the same queue leave the rows be, so a page may set them on every builder change.
+     */
     var projects: List<ProjectView> = listOf()
         set(value) {
+            val queue = Services.get().builder.getQueue()
+            if (value == field && queue == queued) return
             field = value
-            queued = Services.get().builder.getQueue()
+            queued = queue
             dataView = setItems(value)
             applyFilter()
         }

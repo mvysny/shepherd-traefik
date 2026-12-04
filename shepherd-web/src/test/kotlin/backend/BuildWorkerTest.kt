@@ -118,13 +118,22 @@ class BuildWorkerTest {
         worker.cancel(id)
         expect(2) { changes }
         worker.runBuild(id)
-        expect(4, "its start and its end") { changes }
+        expect(5, "its first record, its last, and its end") { changes }
         worker.initiateShutdown()
-        expect(5) { changes }
+        expect(6) { changes }
 
         registration.close()
         worker.build(id)
-        expect(5) { changes }
+        expect(6) { changes }
+    }
+
+    @Test fun aListenerSeesTheBuildWithItsRecord() {
+        val seen = mutableListOf<String>()
+        worker.addChangeListener {
+            seen += "${worker.getCurrentlyBeingBuilt().joinToString { it.id }}: ${builds.records(id).lastOrNull()?.result}"
+        }
+        worker.runBuild(id)
+        expect(listOf("${id.id}: BUILDING", "${id.id}: SUCCESS", ": SUCCESS")) { seen }
     }
 
     @Test fun buildDeployFailFix() {

@@ -1164,10 +1164,13 @@ project's page, and a log link that saved a file rather than showing it.
   log, and its search works on it.
 - **The box's figures are a page of the admin's, *Box***; the project list keeps one line of them,
   the quota and the builder, which tell a user whether a project fits and when it builds.
-- **The *Box* page follows the box live, through push** (`@Push` on `AppShell`): while it's open,
-  the quota and the host's figures are read anew every two seconds (`refreshEvery`), and the builds
-  follow the builder's own listener (`BuildWorker.addChangeListener`). Each panel starts its timer or
-  listener on attach and stops it on detach.
+- **The pages follow the box live, through push** (`@Push` on `AppShell`): while one is open, the
+  figures are read anew every two seconds (`refreshEvery`): the *Box* page's quota and host, a
+  project's *Runtime* card. What the builder does follows its own listener
+  (`BuildWorker.addChangeListener`, `refreshOnChange`): the *Box* page's builds, a project's badge
+  and builds, the project list's *Build* column and summary. Each starts its timer or listener on
+  attach and stops it on detach. A slow read, `docker stats`'s second, runs off the session's lock,
+  so the page stays responsive while Docker answers.
 
 Why not keep the actions in the grid as well: one action in two places is what the owner named as
 the fault, and the project's page, one click away, shows what the action changed. Why not a row
