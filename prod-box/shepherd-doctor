@@ -30,7 +30,9 @@
 # - The certificate Traefik serves for admin.<hostDNS>: not Traefik's own default certificate, which it
 #   falls back to when it holds no wildcard; naming *.<hostDNS>; and with more than a sixth of its
 #   lifetime left. Traefik renews a 90-day certificate with 30 days left (R_traefik_acme in
-#   design/research.md), so 15 days left means two weeks of failed renewals.
+#   design/research.md), so 15 days left means two weeks of failed renewals. A Traefik started less than
+#   three minutes ago that serves no certificate or its default one is waited for, polled every 5 s,
+#   until three minutes after its start: it is ordering its first wildcard, as on a fresh install.
 # - Every project in /var/opt/shepherd/admin/projects. One with no image shepherd/<id> has never built,
 #   and has nothing to check. Otherwise its container shepherd_<id> is running, and its app answers
 #   through Traefik on the box's own :443, at https://<id>.<hostDNS>/, or at its first custom domain
@@ -159,12 +161,27 @@ else
 fi
 
 # --- The wildcard certificate ------------------------------------------------------------------------------
-if ! cert=$(timeout 15 openssl s_client -connect 127.0.0.1:443 -servername "admin.$host_dns" </dev/null 2>/dev/null |
-    openssl x509 2>/dev/null); then
+# The certificate Traefik serves for admin.<hostDNS>, into $cert; false when it serves none.
+served_cert() {
+  cert=$(timeout 15 openssl s_client -connect 127.0.0.1:443 -servername "admin.$host_dns" </dev/null 2>/dev/null |
+    openssl x509 2>/dev/null)
+}
+default_cert() { openssl x509 -noout -subject <<<"$cert" | grep -q 'TRAEFIK DEFAULT CERT'; }
+# A Traefik started moments ago may still be ordering its first wildcard, which took 30 to 40 s in the https
+# rehearsals: install-box runs this seconds after Traefik starts. So no certificate, or the default one, is
+# waited out until FIRST_ORDER_S after Traefik's start, and only then a FAIL.
+readonly FIRST_ORDER_S=180
+traefik_started=$(date -d "$(docker inspect -f '{{.State.StartedAt}}' int_traefik 2>/dev/null || echo @0)" +%s)
+waited=false
+until served_cert && ! default_cert || (( $(date +%s) >= traefik_started + FIRST_ORDER_S )); do
+  waited=true
+  sleep 5
+done
+if [[ -z $cert ]]; then
   fail "Traefik serves no certificate on :443 for admin.$host_dns"
-elif openssl x509 -noout -subject <<<"$cert" | grep -q 'TRAEFIK DEFAULT CERT'; then
-  fail "Traefik serves its default certificate for admin.$host_dns: it holds no wildcard, not yet" \
-    "or not at all (docker logs int_traefik)"
+elif default_cert; then
+  fail "Traefik serves its default certificate for admin.$host_dns: it holds no wildcard, though it" \
+    "started over $((FIRST_ORDER_S / 60)) minutes ago (docker logs int_traefik)"
 elif ! openssl x509 -noout -ext subjectAltName <<<"$cert" | tr ',' '\n' | sed 's/^ *//' |
     grep -q -x -F "DNS:*.$host_dns"; then
   fail "the certificate Traefik serves for admin.$host_dns does not name *.$host_dns"
@@ -177,6 +194,8 @@ else
   if (( (end - now) * 6 < end - start )); then
     fail "the wildcard *.$host_dns expires in $left_days day(s), of its $life_days: Traefik has not" \
       "renewed it (docker logs int_traefik)"
+  elif [[ $waited == true ]]; then
+    ok "the wildcard *.$host_dns, just ordered: Traefik started $(( $(date +%s) - traefik_started )) s ago"
   else
     ok "the wildcard *.$host_dns, $left_days of its $life_days days left"
   fi
