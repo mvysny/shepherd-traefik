@@ -84,6 +84,12 @@ class ProjectsTest {
         expect(started) { containers.running[id] }
         expect(setOf()) { worker.getQueue() }
 
+        // only the owner's name changed: neither a restart nor a build
+        projects.update(descriptors.getProjectInfo(id).copy(owner = started.owner.copy(name = "Admin")))
+        expect("Admin") { descriptors.getProjectInfo(id).owner.name }
+        expect(started) { containers.running[id] }
+        expect(setOf()) { worker.getQueue() }
+
         // a runtime change restarts the container, without a build
         val moreMemory = started.copy(runtime = ProjectRuntime(Resources(512, 1f)))
         projects.update(moreMemory)
@@ -102,6 +108,8 @@ class ProjectsTest {
         expect(true) { Projects.needsProjectRebuild(fakeProject.copy(build = fakeProject.build.copy(buildEnv = mapOf("A" to "b"))), fakeProject) }
         expect(true) { Projects.needsProjectRebuild(fakeProject.copy(gitRepo = fakeProject.gitRepo.copy(branch = "main")), fakeProject) }
         expect(true) { Projects.needsProjectRebuild(fakeProject.copy(owner = ProjectOwner("Foo", "foo@bar.baz")), fakeProject) }
+        expect(true) { Projects.needsProjectRebuild(fakeProject.copy(owner = fakeProject.owner.copy(email = "foo@bar.baz")), fakeProject) }
+        expect(false) { Projects.needsProjectRebuild(fakeProject.copy(owner = fakeProject.owner.copy(name = "Foo")), fakeProject) }
     }
 
     @Test fun updateProjectCantChangeGitUrl() {

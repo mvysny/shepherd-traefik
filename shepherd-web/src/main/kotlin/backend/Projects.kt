@@ -62,9 +62,9 @@ class Projects(
     }
 
     /**
-     * Replaces [project]'s descriptor and applies it: a change to its build, repo or owner queues a
-     * build, as does any change while the app has never run; a runtime change restarts its
-     * container; anything else, such as the description, does neither.
+     * Replaces [project]'s descriptor and applies it: a change to its build, repo or owner's email
+     * queues a build, as does any change while the app has never run; a runtime change restarts
+     * its container; anything else, such as the description or the owner's name, does neither.
      * @throws NoSuchProjectException if the project doesn't exist.
      * @throws IllegalArgumentException if [validate] refuses it, or it changes [GitRepo.url].
      */
@@ -207,8 +207,8 @@ class Projects(
         fun needsProjectRebuild(newProject: Project, oldProject: Project): Boolean =
             newProject.build.buildEnv != oldProject.build.buildEnv ||
                     newProject.gitRepo != oldProject.gitRepo ||
-                    // if the project fails to build, new owner needs to know.
-                    newProject.owner != oldProject.owner
+                    // so a failing build mails the new owner
+                    newProject.owner.email != oldProject.owner.email
     }
 }
 
