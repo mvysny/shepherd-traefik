@@ -22,3 +22,4 @@ shepherd-web/src/main/bundles/
 .settings/
 bin/
 .playwright-mcp/
+.vscode
