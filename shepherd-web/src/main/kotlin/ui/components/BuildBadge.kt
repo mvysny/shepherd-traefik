@@ -23,10 +23,9 @@ class BuildBadge(build: Build?, queued: Boolean = false) : Badge() {
             else -> when (build.outcome) {
                 BuildResult.SUCCESS -> Triple("Passed", BadgeVariant.SUCCESS, VaadinIcon.CHECK.create())
                 BuildResult.FAILURE -> Triple("Failed", BadgeVariant.ERROR, null)
-                BuildResult.BUILDING, BuildResult.REBUILDING -> Triple("Building", BadgeVariant.WARNING,
+                BuildResult.BUILDING -> Triple("Building", BadgeVariant.WARNING,
                     VaadinIcon.REFRESH.create().apply { addClassName("spinning") })
-                BuildResult.ABORTED, BuildResult.CANCELLED -> Triple("Aborted", BadgeVariant.WARNING, null)
-                else -> Triple(build.outcome.name.lowercase().replaceFirstChar { it.uppercase() }, null, null)
+                BuildResult.ABORTED -> Triple("Aborted", BadgeVariant.WARNING, null)
             }
         }
         text = label

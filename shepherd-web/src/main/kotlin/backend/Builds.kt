@@ -8,39 +8,20 @@ import java.time.Instant
 import kotlin.io.path.*
 
 /**
- * A build status.
+ * Where a build stands: under way, or how it ended. A [BuildRecord] stores it by name.
  */
 enum class BuildResult {
-    FAILURE,
-    UNSTABLE,
-    REBUILDING,
+    /** Under way: [BuildWorker] runs one build at a time. */
     BUILDING,
 
-    /**
-     * This means a job was already running and has been aborted.
-     */
-    ABORTED,
-
-    /**
-     *
-     */
+    /** Built and deployed: the app runs on it. */
     SUCCESS,
 
-    /**
-     * ?
-     */
-    UNKNOWN,
+    /** The clone, the buildpack or the deploy failed; mailed to [Project.emailNotificationSendTo]. */
+    FAILURE,
 
-    /**
-     * This is returned if a job has never been built.
-     */
-    NOT_BUILT,
-
-    /**
-     * This will be the result of a job in cases where it has been cancelled
-     * during the time in the queue.
-     */
-    CANCELLED
+    /** Cut off by a restart of the admin ([BuildWorker.recover]): the next poll builds the commit again. */
+    ABORTED,
 }
 
 /**
