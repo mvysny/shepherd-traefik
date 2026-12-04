@@ -137,12 +137,12 @@ operator.
 ### builder-spikes — the slug on a run image, and CNB's phases without `pack`
 
 **Run 2026-12-01**, on the fresh 8 GB VM with only `docker.io` installed, no installer: the two
-alternatives to committing herokuish's build container (`ideas/v-herd-next.md`,
-`ideas/cnb-builder.md`). The scripts were `ideas/v-herd-next/nx-build` with `NX_RUNTIME` and
+alternatives to committing herokuish's build container (the slug, since `D_buildpack`, and
+`ideas/cnb-builder.md`). The scripts were `nx-build` with `NX_RUNTIME` and
 `nx-runtime.Dockerfile`, since become `prod-box/jenkins/shepherd-build` and `prod-box/runtime/Dockerfile`,
-and `nx-build-cnb`; the apps `testbed/hello-maven`,
+and `ideas/cnb-builder/nx-build-cnb`; the apps `testbed/hello-maven`,
 karibu-helloworld-application (Gradle) and vaadin-boot-example-maven (Maven, its repo files
-recreated from `v-herd-next.md`'s recipe). What the stack did is research: `R_run_image`,
+recreated from the recipe now in `docs/user/prepare-your-repo.md`). What the stack did is research: `R_run_image`,
 `R_cnb_lifecycle`, and new bullets in `R_herokuish` and `R_install`.
 
 - **The slug runs on Heroku's run image**: all three apps, built by herokuish and moved onto
@@ -1117,8 +1117,8 @@ the admin moved onto the host and before the facelift, and the Gmail token's roa
 
 ### go-live — v-herd.app installed on the real box, at `157d34d`
 
-**Run 2026-12-04** by the owner, level 4: the Hetzner VM for v-herd.app (`ideas/v-herd-next.md` has
-the box), its packages upgraded and rebooted first, then `./install-box ssh root@v-herd.app` from the
+**Run 2026-12-04** by the owner, level 4: the Hetzner VM for v-herd.app, x86-64, 16 vCPU, 30 GB RAM,
+Ubuntu 26.04.1 (read 2026-12-01), its packages upgraded and rebooted first, then `./install-box ssh root@v-herd.app` from the
 dev box at `157d34d`, with the Cloudflare and Gmail tokens from `~/.config/shepherd`, ordering from
 Let's Encrypt production. The Hetzner firewall admitting :22, :80 and :443 and the OAuth client's
 origin `https://admin.v-herd.app` were set in their consoles beforehand. Checks from the dev box

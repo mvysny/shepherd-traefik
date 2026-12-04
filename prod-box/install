@@ -14,8 +14,8 @@
 # ships the admin's build and starts it; run alone, it installs everything but the admin's build.
 #
 # Prompts for nothing, and is safe to run again: each step first checks whether its result is already
-# on the box, and does nothing if it is. A re-run finishes what an interrupted run left out and leaves
-# the rest alone; in particular it never rewrites an existing config.json, which holds whatever the
+# on the box, and does nothing if it is. Running it again is the recovery (the owner, 2026-12-01): a
+# re-run converges a live box, finishes what an interrupted run left out and leaves the rest alone; in particular it never rewrites an existing config.json, which holds whatever the
 # operator changed, rebuilds no image that is there, and restarts Docker only when it rewrites
 # /etc/docker/daemon.json. It recreates int_traefik only when the push changed its service in
 # docker-compose.yaml; every app is offline for Traefik's restart.

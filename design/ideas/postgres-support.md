@@ -1,10 +1,11 @@
 # Postgres for projects, as a container the admin starts
 
 Ported 2026-12-01 from shepherd2-dokku's `design/ideas/postgres-support.md`, written for the
-`dokku-postgres` plugin. v-herd-next has no plugin to lean on: **Postgres is ours to run**, a
-container on the project's own network that the admin starts (`v-herd-next.md`).
+`dokku-postgres` plugin. Shepherd has no plugin to lean on: **Postgres is ours to run**, a
+container on the project's own network that the admin starts (`D_docker_traefik`).
 
-**Deferred until after v-herd.app is live** (the owner, 2026-11-18). Five of v-herd.eu's projects
+**Deferred until after v-herd.app is live** (the owner, 2026-11-18), which it is since 2026-12-04;
+**needed before v-herd.eu's projects move**, the one thing they need that is still unwritten. Five of v-herd.eu's projects
 use Postgres; the owner's own `jdbi-orm-vaadin-crud-demo` moves to embedded H2 instead. **No data
 is ever migrated**: the old boxes' Postgres data dies with them.
 
@@ -19,7 +20,7 @@ is ever migrated**: the old boxes' Postgres data dies with them.
   restarts its Postgres.
 - **The isolation it needs**: a network per project, joined by the app alone, Traefik routing from
   the host's network (`D_network_per_project`); on the
-  trial neither app reached the other's (`v-herd-next.md`). A database on that network inherits it.
+  testbed no app reached another's (`testing.md` → *isolation*). A database on that network inherits it.
 - **The road for the app's connection settings**: the runtime env vars, which the admin passes to
   `docker run` as `-e` (`testing.md` → *admin-on-host*).
 

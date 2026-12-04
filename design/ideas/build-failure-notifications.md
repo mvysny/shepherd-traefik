@@ -1,8 +1,8 @@
 # Build-failure mail: the admin sends it from `mavi@vaadin.com`, through the Gmail API
 
 Ported 2026-12-01 from shepherd2-dokku's `design/ideas/build-failure-notifications.md`, where it was
-written for a cron poll in front of Dokku. `v-herd-next.md` lists build-failure mail as something
-v-herd-next must add. **Decided with the owner on 2026-12-03, and mostly built**: the recipients
+written for a cron poll in front of Dokku. v-herd.app needs build-failure mail before v-herd.eu's
+projects move. **Decided with the owner on 2026-12-03, and mostly built**: the recipients
 are the ones v2's code already has, and the admin sends the mail. A spike on 2026-12-03 proved the
 Gmail route works for `v-herd`.
 

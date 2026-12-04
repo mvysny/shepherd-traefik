@@ -1,6 +1,6 @@
 # Cloud Native Buildpacks in place of herokuish
 
-Opened 2026-12-01, when herokuish became v-herd-next's one builder and CNB was left for later, not
+Opened 2026-12-01, when herokuish became Shepherd's one builder and CNB was left for later, not
 refused (`D_buildpack`). Reopened the same day: taking the build tools out of the app images
 means a run image either way, and the slug route looked like half of CNB rebuilt by hand. Both
 were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the owner chose the slug
@@ -10,7 +10,8 @@ were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the o
 
 - **One JDK on disk.** Two apps on the same JDK share its 222 MB layer (`R_cnb_lifecycle`), where
   herokuish puts it in every app's `/app`, about 10 GB across 46 apps (`R_herokuish`). An app's own
-  layer: 85 MB for vaadin-boot-example-maven, against its 292 MB `/app` (`R_run_image`).
+  layer: 85 MB for vaadin-boot-example-maven, against its 292 MB `/app` (`R_run_image`). v2's
+  `Dockerfile` images, about 780 MB each, shared `eclipse-temurin`'s layers the same way.
 - **A run image without build tools**, with the app as the container's only process.
 - **Where Heroku went**: its own platform builds with CNB on `heroku/builder:24`. herokuish rides
   Heroku's classic buildpacks, so its future is theirs.
@@ -21,7 +22,7 @@ were spiked on the testbed (`design/testing.md` → *builder-spikes*), and the o
 - **The 3 GB cap: solved.** The lifecycle's phases run as five `docker run`s from the pinned
   builder, no `pack`; the builder phase alone runs the build, and it is capped and has no socket.
   The analyzer and the exporter, the lifecycle's own code, get the socket (`R_cnb_lifecycle`). That
-  is `v-herd-next/nx-build-cnb`, about twice the slug route's glue.
+  is `cnb-builder/nx-build-cnb`, about twice the slug route's glue.
 - **Jenkins' missing socket: gone with Jenkins.** The admin starts each build through its own
   socket (`D_build_sandbox`), so the five `docker run`s would be the admin's, the analyzer and the
   exporter given the socket as the spike had them; the builder phase, the one that runs the repo's

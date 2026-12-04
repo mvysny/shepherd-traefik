@@ -1,5 +1,5 @@
 #!/bin/bash
-# nx-build-cnb — spike: v-herd-next's build step on Cloud Native Buildpacks without `pack`. The
+# nx-build-cnb — spike: Shepherd's build step on Cloud Native Buildpacks without `pack`. The
 # lifecycle's phases run one `docker run` each, from the pinned builder image, as CNB's platform
 # spec lays them out.
 #
