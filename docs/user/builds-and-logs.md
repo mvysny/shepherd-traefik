@@ -44,7 +44,7 @@ build's log from the bottom up. The usual suspects:
 
 | What you see | What to do |
 |---|---|
-| The app restarts over and over, and its log just stops | It ran out of memory and was killed: set `-Xmx` ([Memory](project-settings.md#memory)) |
+| The app restarts over and over, and its log just stops | It ran out of memory and was killed: keep `-Xmx` about 170 MB under the project's memory ([Memory](project-settings.md#memory)) |
 | The build succeeded, but the app never starts | The `Procfile` is missing or has no `web:` line: [The Procfile](prepare-your-repo.md#the-procfile) |
 | The log says Vaadin runs in development mode, or looks for Vite | The build wasn't a production build: [Recipes](prepare-your-repo.md#recipes) |
 | `Bad Gateway`, or a 404 from v-herd.app | The app isn't listening on `$PORT`, or hasn't started yet |

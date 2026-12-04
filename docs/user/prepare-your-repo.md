@@ -31,7 +31,7 @@ All of them committed: v-herd.app builds your commit, not your working tree.
 One line, naming the command that starts your app:
 
 ```
-web: env SERVER_PORT=$PORT java -Xmx200m -jar target/my-app.jar
+web: env SERVER_PORT=$PORT java -Xmx128m -jar target/my-app.jar
 ```
 
 - **The process type must be `web`.** That is the one v-herd.app starts.
@@ -41,7 +41,8 @@ web: env SERVER_PORT=$PORT java -Xmx200m -jar target/my-app.jar
   runs as it is: no pipes, no `&&`, no `*.jar`. A leading `VAR=value` makes the app fail to start, so
   put `env` in front of a command that needs a variable. Java's own classpath wildcard,
   `-cp target/*`, does work, since `java` expands it itself.
-- **Set `-Xmx`** a little under your project's memory: see [Memory](project-settings.md#memory).
+- **Set `-Xmx`** about 170 MB under your project's memory, since Java takes that much besides its
+  heap: see [Memory](project-settings.md#memory).
 
 ### system.properties
 
@@ -99,7 +100,7 @@ MAVEN_CUSTOM_GOALS=clean package dependency:copy-dependencies
 MAVEN_CUSTOM_OPTS=-DskipTests -DincludeScope=runtime -DexcludeArtifactIds=vaadin-dev,vaadin-dev-server,vaadin-dev-bundle,flow-devloop-daemon,copilot
 
 # Procfile
-web: env SERVER_PORT=$PORT java -Xmx200m -cp target/*:target/dependency/* com.vaadin.starter.skeleton.Main
+web: env SERVER_PORT=$PORT java -Xmx128m -cp target/*:target/dependency/* com.vaadin.starter.skeleton.Main
 
 # system.properties
 java.runtime.version=21
@@ -116,7 +117,8 @@ Put your own main class in place of `com.vaadin.starter.skeleton.Main`. Why each
 
 If your `pom.xml` has a `production` profile, as Vaadin 24 projects do (check with
 `grep '<id>production</id>' pom.xml`), add `-Pproduction` to `MAVEN_CUSTOM_OPTS`. Vaadin 25 projects
-have no such profile and need nothing more. The Vaadin 24 variant hasn't been tried on v-herd.app yet.
+have no such profile and need nothing more. The profile has run on v-herd.app in a Spring Boot app
+([Spring Boot](#spring-boot)), not yet in a Vaadin Boot one.
 
 ### Vaadin Boot, Gradle
 
@@ -142,7 +144,7 @@ Production mode keyed on the task's name keeps your own `./gradlew run` a develo
 rootProject.name = "my-app"
 
 # Procfile
-web: env SERVER_PORT=$PORT JAVA_OPTS=-Xmx200m build/install/my-app/bin/my-app
+web: env SERVER_PORT=$PORT JAVA_OPTS=-Xmx128m build/install/my-app/bin/my-app
 
 # system.properties
 java.runtime.version=21
@@ -154,11 +156,60 @@ java.runtime.version=21
   `build/install/<name>/bin/<name>`, which takes the JVM's options from `JAVA_OPTS`.
 - Commit `gradlew` and `gradle/wrapper/`.
 
+### One module of a multi-module Gradle build
+
+When the app is one module of a bigger build, such as a library's demo, the `Procfile`,
+`system.properties` and `gradlew` still sit at the repo's root, and so does `stage`, since the
+buildpack runs `./gradlew stage` there. Have it install the app's module, here one called `demo`, as
+[vaadin-tab-scope](https://github.com/mvysny/vaadin-tab-scope) does for its `testapp` module and
+[vaadin-on-kotlin](https://github.com/mvysny/vaadin-on-kotlin) for `vok-example-crud`:
+
+```kotlin
+// build.gradle.kts, the root's
+tasks.register("stage") {
+    group = "build"
+    dependsOn(":demo:installDist")
+}
+
+// demo/build.gradle.kts
+vaadin {
+    productionMode = gradle.startParameter.taskNames.contains("stage")
+}
+```
+
+```
+# Procfile
+web: env SERVER_PORT=$PORT JAVA_OPTS=-Xmx128m demo/build/install/demo/bin/demo
+```
+
+- The module reads the task names the whole build started with, so the root's `stage` still switches
+  it to production mode.
+- The install folder and the start script are named after the module, not the root project, so here
+  `rootProject.name` doesn't change the Procfile's path.
+
 ### Spring Boot
 
-Not tried on v-herd.app yet. The Java buildpack builds the jar that Spring Boot's Maven plugin makes.
-Name it in full in the Procfile, since the line has no wildcards:
-`web: env SERVER_PORT=$PORT java -Xmx300m -jar target/my-app-1.0-SNAPSHOT.jar`.
+As [vaadin-spring-karibu-testing](https://github.com/mvysny/vaadin-spring-karibu-testing), a Spring
+Boot app on Vaadin 24, builds with Maven:
+
+```
+# .env
+MAVEN_CUSTOM_OPTS=-DskipTests -Pproduction
+
+# Procfile
+web: env SERVER_PORT=$PORT java -Xmx200m -jar target/my-app-1.0-SNAPSHOT.jar
+
+# system.properties
+java.runtime.version=21
+```
+
+- The buildpack's own `install` builds the jar, which Spring Boot's Maven plugin repackages with every
+  dependency inside, so `-jar` is all the Procfile needs. Name the jar in full: the line has no
+  wildcards.
+- `-Pproduction` switches on Vaadin 24's production profile. `MAVEN_CUSTOM_OPTS` replaces the
+  buildpack's default, `-DskipTests`, so keep that in. Vaadin 25's Spring Boot projects have no such
+  profile; they haven't been tried on v-herd.app yet.
+- Give the project 400 MB of memory ([Memory](project-settings.md#memory)).
 
 ### Vaadin add-ons
 

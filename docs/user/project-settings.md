@@ -13,13 +13,25 @@ the app.
 
 ## Memory
 
-The memory you give a project, at most 512 MB, is a hard limit. **If the JVM asks for more, the
-Linux OOM killer kills it**, with no warning and no line in your app's log. So start Java with
-`-Xmx` a little under the limit, about 50 MB less, leaving room for the JVM itself. The app then
-fails with an `OutOfMemoryError` that shows up in its log instead.
+The memory you give a project, at most 512 MB, is a hard limit. **If the app takes more, the Linux
+OOM killer kills it**, with no warning and no line in your app's log.
 
-256 MB with `-Xmx200m` is a good start for a Vaadin app; a Spring Boot app may need 350 MB or more.
+**Java takes up to about 170 MB besides its heap**, and `-Xmx` caps the heap alone. In a Vaadin 25
+CRUD demo on Java 21, class metadata, compiled code and the JVM's own tables came to about 130 MB,
+and glibc's `malloc` added 15 to 30 MB on top. So set `-Xmx` about 170 MB under the project's
+memory. A heap that fills up then fails with an `OutOfMemoryError`, which your app's log shows,
+before the kernel kills anything.
+
+A demo's heap stays small: that CRUD demo kept about 25 MB of live data. **320 MB with `-Xmx128m` is
+a good start for a Vaadin app**, and demos on v-herd.app run on it. If the log shows an
+`OutOfMemoryError`, raise both by the same amount. A Spring Boot app loads more classes; give it
+400 MB with `-Xmx200m`.
+
+`env MALLOC_ARENA_MAX=2` in front of the command keeps `malloc`'s share down: it saved 14 MB in that
+demo.
+
 Keep it as low as your app allows: every megabyte you take is one that nobody else's demo can use.
+[Rehearse locally](rehearse-locally.md) shows what your app takes.
 
 ## Runtime environment variables
 

@@ -41,7 +41,7 @@ and a `BUILDPACK_URL` in your `.env` wins over either.
 
 ```bash
 docker commit rehearsal rehearsal-app
-docker run -d --name rehearsal-run --memory 256m -e PORT=8080 -p 8080:8080 rehearsal-app /start web
+docker run -d --name rehearsal-run --memory 320m -e PORT=8080 -p 8080:8080 rehearsal-app /start web
 docker logs -f rehearsal-run
 ```
 
