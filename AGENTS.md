@@ -45,7 +45,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **`config.json` takes only keys `Config` declares.** The admin rejects an unknown key and won't start, so a key the installer writes lands in `Config.kt` in the same change.
 - **`install` and `uninstall` stay symmetric** about what they create and remove, and nothing but the packages survives an uninstall. See `D_admin_state`.
 - **The box's `/opt/shepherd` is `install-box`'s**: every push replaces it whole with `prod-box/`, so a change lands in this repo, never on the box. See `D_admin_on_host`.
-- **5678912.xyz is never `git pull`ed.** It runs v2's old layout until it is deleted; a pull breaks every build there.
+- **v-herd.app is production since 2026-12-04**, hosting colleagues' projects: inspect it read-only; an `install-box` run or a `shepherd-cli` change waits for the owner's go-ahead in the session.
 - **No secrets in this repo; it is public.** Not an API token, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
 
 ## Module map
@@ -58,7 +58,7 @@ Every fact lives in exactly one of these; the others link to it.
 
 ## Conventions
 
-- **Pre-release, rebuilt from the ground up: break anything.** Nothing stays compatible with v2's box; the docs describe the target and the code catches up.
+- **Rebuilt from the ground up since 2026-12-01, in production since 2026-12-04**: a change keeps every hosted project running across `install-box`, its descriptor and its repo's files included. The docs describe the target and the code catches up.
 - **It assumes its one deployment**: v-herd.app, `mavi@vaadin.com` the admin, Google sign-in held to `vaadin.com`. The installer writes them into `config.json`, never Kotlin literals; the testbed's `shepherd2.test`, under a self-signed certificate, is the one exception.
 - **Bash with `set -euo pipefail`, shellcheck-clean**; a script's comment header stands alone: usage, env knobs, prerequisites, and a `WHY THIS IS NEEDED` block where the what isn't self-evident.
 - **`docs/` is public once pushed**, built by GitHub Pages from `main` with no workflow: it describes the target but leaves out what isn't built yet, hard-codes v-herd.app, `@vaadin.com` and `mavi@vaadin.com`, has no screenshots until the admin's facelift, and hides any `{{` from Liquid (`docs/_config.yml`).
