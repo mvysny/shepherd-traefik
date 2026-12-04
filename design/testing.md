@@ -1198,6 +1198,9 @@ Docker, runc and systemd did is research: `R_swap`.
   "… memory.swap.max is 1048576, not 0 …".
 - **`uninstall`** left no swap, no file, no fstab line and no slice unit. The first one left the
   empty slice active, its cgroup with it, hence its `systemctl stop`; the second left none.
+- **v-herd.app, 2026-12-04**, level 4: `./install-box ssh root@v-herd.app` at `2c89ea5`, no build
+  under way or queued. `install` ran the same three steps in that order; after Docker's restart
+  the doctor was all well, "19 running, all in shepherd.slice", swap 0 of 4095 MB used, and all 18
+  apps answered through Traefik.
 - **It does not prove**: the box under real memory pressure, the admin's cold pages swapped out;
-  v-herd.app's own move into the slice, every app restarting with Docker (level 4); whether 4 GB
-  fits, which only the box's use over weeks shows.
+  whether 4 GB fits, which only the box's use over weeks shows.
