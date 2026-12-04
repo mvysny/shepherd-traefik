@@ -273,7 +273,8 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         integerField("Memory (MB)") {
             setId("runtimeMemoryMb")
             helperText = "A hard limit, at most $maxMemory MB: past it the app is killed without a word in its log. " +
-                    "Start Java with -Xmx about 50 MB lower. 256 MB suits a Vaadin app."
+                    "Set -Xmx well below it, since Java takes 100 MB or more besides its heap: " +
+                    "256 MB with -Xmx128m suits a small Vaadin demo, 400 MB with -Xmx200m a Spring Boot app."
             bind(binder)
                 .withValidator(SerializablePredicate { it == null || it <= maxMemory }, "Can not be larger than $maxMemory")
                 .bind(MutableProject::runtimeMemoryMb)

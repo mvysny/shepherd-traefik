@@ -38,7 +38,7 @@ import java.math.BigDecimal
  * @property projectOwnerName The project owner name.
  * @property projectOwnerEmail How to reach the project owner in case the project needs to be modified/misbehaves.
  * Shepherd mails the failed builds here.
- * @property runtimeMemoryMb how much memory the project needs for running, in MB. Please try to keep the memory requirements as low as possible, so that we can host as many projects as possible. 256MB is a good default.
+ * @property runtimeMemoryMb how much memory the project needs for running, in MB. Please try to keep the memory requirements as low as possible, so that we can host as many projects as possible. 256 MB with `-Xmx128m` suits a small Vaadin demo; the user guide's *Memory* (`docs/user/project-settings.md`) has the rest.
  * @property runtimeCpu max CPU cores to use. 1 means 1 CPU core to be used.
  * @property envVars runtime environment variables, e.g. `SPRING_DATASOURCE_URL` to `jdbc:postgresql://liukuri-postgres:5432/postgres`
  * @property buildEnv build-time config vars the repo must not commit, such as the Vaadin licence key `VAADIN_OFFLINE_KEY`; see [BuildSpec.buildEnv].
