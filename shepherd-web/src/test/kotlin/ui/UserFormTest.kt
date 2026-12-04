@@ -18,12 +18,12 @@ import kotlin.test.expect
 
 class UserFormTest : AbstractAppTest() {
     @Test fun smoke() {
-        FormDialog(UserForm(true), User("", "", setOf(UserRoles.USER))) { } .open()
+        FormDialog("User", UserForm(true), User("", "", setOf(UserRoles.USER))) { } .open()
     }
 
     @Test fun createSimpleUser() {
         lateinit var createdUser: User
-        FormDialog(UserForm(true), User("", "", setOf(UserRoles.USER))) { user ->
+        FormDialog("User", UserForm(true), User("", "", setOf(UserRoles.USER))) { user ->
             createdUser = user
         } .open()
 
@@ -42,7 +42,7 @@ class UserFormTest : AbstractAppTest() {
 
     @Test fun createPasswordlessUser() {
         lateinit var createdUser: User
-        FormDialog(UserForm(true), User("", "", setOf(UserRoles.USER))) { user ->
+        FormDialog("User", UserForm(true), User("", "", setOf(UserRoles.USER))) { user ->
             createdUser = user
         } .open()
 

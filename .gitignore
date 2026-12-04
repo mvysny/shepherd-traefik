@@ -9,10 +9,11 @@ prod-box/.env
 # Maven: testbed/hello-maven
 target
 
-# Vaadin's generated frontend
+# Vaadin's generated frontend, the dev and production bundles included: each build makes its own
 **/frontend/generated
 shepherd-web/vite.generated.ts
 **/node_modules
+shepherd-web/src/main/bundles/
 
 # IDE metadata: IntelliJ IDEA, and Eclipse's files, which jdtls writes too
 .idea

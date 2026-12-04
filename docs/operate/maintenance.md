@@ -35,7 +35,7 @@ is not working.
 **It never reboots.** When an upgrade needs a reboot, a new kernel say, it says so, and so does the
 login banner, `*** System restart required ***`. Reboot when it suits you:
 
-1. Sign in to the admin, go to *Admin* and click *Shutdown*, or run `sudo shepherd-cli shutdown`,
+1. Sign in to the admin, go to *Box* and click *Shut down builds*, or run `sudo shepherd-cli shutdown`,
    which returns once no build runs. No further build starts until the admin restarts.
 2. Run `sudo reboot`.
 3. Once the box is back and its apps have had half a minute to start, run `shepherd-doctor`: it

@@ -1,41 +1,26 @@
 package com.github.mvysny.shepherd.web.ui.components
 
-import com.github.mvysny.karibudsl.v10.button
-import com.github.mvysny.karibudsl.v10.content
-import com.github.mvysny.karibudsl.v10.horizontalLayout
-import com.github.mvysny.karibudsl.v10.onClick
-import com.github.mvysny.karibudsl.v10.verticalLayout
-import com.github.mvysny.kaributools.setPrimary
 import com.vaadin.flow.component.Component
 import com.vaadin.flow.component.ModalityMode
+import com.vaadin.flow.component.button.Button
+import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.dialog.Dialog
 
 /**
- * A dialog, editing given [form].
+ * A dialog titled [title], editing given [form]; *Save* and *Cancel* at its foot.
  * @param bean the bean to edit.
  * @param onSave when Save is pressed and validation passes. When this doesn't throw, the dialog is closed automatically.
  */
-class FormDialog<B: Any>(val form: Form<B>, private val bean: B, val onSave: (B) -> Unit) : Dialog() {
+class FormDialog<B: Any>(title: String, val form: Form<B>, private val bean: B, val onSave: (B) -> Unit) : Dialog() {
     init {
+        headerTitle = title
         modality = ModalityMode.VISUAL
         isCloseOnEsc = false
         isCloseOnOutsideClick = false
 
-        verticalLayout {
-            content { align(right, middle) }
-
-            add(form as Component)
-            horizontalLayout {
-
-                button("Cancel") {
-                    onClick { close() }
-                }
-                button("Save") {
-                    setPrimary()
-                    onClick { save() }
-                }
-            }
-        }
+        add(form as Component)
+        footer.add(Button("Cancel") { close() }.apply { addThemeVariants(ButtonVariant.TERTIARY) })
+        footer.add(Button("Save") { save() }.apply { addThemeVariants(ButtonVariant.PRIMARY) })
 
         form.read(bean)
     }

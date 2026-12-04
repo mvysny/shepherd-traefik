@@ -5,9 +5,9 @@ import com.github.mvysny.karibudsl.v10.button
 import com.github.mvysny.karibudsl.v10.componentColumn
 import com.github.mvysny.karibudsl.v10.onClick
 import com.github.mvysny.shepherd.web.backend.containsWhitespaces
-import com.vaadin.flow.component.button.Button
 import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.confirmdialog.ConfirmDialog
+import com.vaadin.flow.component.grid.ColumnTextAlign
 import com.vaadin.flow.component.grid.Grid
 import com.vaadin.flow.component.icon.VaadinIcon
 import com.vaadin.flow.component.notification.Notification
@@ -20,6 +20,7 @@ import com.vaadin.flow.data.binder.ValueContext
 /**
  * Adds a column of small icon buttons, each calling [onClick] with its row's item. The column's key is
  * the icon's name in lowercase, so a grid holds an icon once: `grid._clickRenderer(0, "trash")`.
+ * Add such columns last, so that a row's actions sit at its end.
  */
 fun <T> (@VaadinDsl Grid<T>).iconButtonColumn(
     icon: VaadinIcon,
@@ -28,26 +29,30 @@ fun <T> (@VaadinDsl Grid<T>).iconButtonColumn(
 ): Grid.Column<T> = componentColumn({ item ->
     button(icon = icon.create()) {
         this.onClick { onClick(item) }
-        addThemeVariants(
-            ButtonVariant.LUMO_TERTIARY_INLINE,
-            ButtonVariant.LUMO_SMALL,
-            ButtonVariant.LUMO_ICON
-        )
+        addThemeVariants(ButtonVariant.TERTIARY, ButtonVariant.SMALL)
         setTooltipText(tooltip)
+        setAriaLabel(tooltip)
     }
 }) {
     key = icon.name.lowercase()
-    width = "40px"
+    width = "48px"
     flexGrow = 0
+    textAlign = ColumnTextAlign.END
 }
 
-fun confirmDialog(question: String, onYes: () -> Unit) {
-    ConfirmDialog("", question, "Yes", { onYes() }, "No", { it.source.close() }) .open()
+/**
+ * Asks [question] and calls [onYes] once the user confirms with [confirmText]. A [destructive] action,
+ * one that can't be undone, gets a red button.
+ */
+fun confirmDialog(question: String, confirmText: String = "Yes", destructive: Boolean = false, onYes: () -> Unit) {
+    val dialog = ConfirmDialog("", question, confirmText, { onYes() }, "Cancel", { it.source.close() })
+    if (destructive) dialog.setConfirmButtonTheme("error primary")
+    dialog.open()
 }
 
 fun showErrorNotification(message: String) {
     val n = Notification(message)
-    n.addThemeVariants(NotificationVariant.LUMO_ERROR)
+    n.addThemeVariants(NotificationVariant.ERROR)
     n.position = Notification.Position.TOP_CENTER
     n.duration = 5000
     n.open()
@@ -55,9 +60,9 @@ fun showErrorNotification(message: String) {
 
 fun showInfoNotification(message: String) {
     val n = Notification(message)
-    n.addThemeVariants(NotificationVariant.LUMO_SUCCESS)
-    n.position = Notification.Position.TOP_CENTER
-    n.duration = 5000
+    n.addThemeVariants(NotificationVariant.SUCCESS)
+    n.position = Notification.Position.BOTTOM_START
+    n.duration = 4000
     n.open()
 }
 

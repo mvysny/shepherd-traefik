@@ -11,16 +11,19 @@ nav_order: 6
 - When you create the project, and when you change its branch or its build-time variables.
 - Within five minutes of a new commit on the branch: v-herd.app checks every project's branch for new
   commits every five minutes.
+- When you press *Build now* on the project's page, say to pick up a dependency that moved while
+  the branch didn't.
 
 Builds run one at a time on the box, so yours may wait a few minutes behind another project's. Each
 build may take 15 minutes at most, and is then stopped.
 
 ## Where to look
 
-- **The last build**: in the *Project List*, the icon by each project shows how its last build went,
-  and links that build's log.
-- **Earlier builds**: open the project, then *Last Builds*; each build has its *Log*.
-- **What your app printed**: open the project, then *Runtime Logs*.
+- **The last build**: in *Projects*, the badge by each project shows how its last build went:
+  *Passed*, *Failed*, *Building*, or *Queued* while it waits its turn.
+- **Its log, and the builds before it**: open the project; under *Builds*, each build's *Log* opens
+  in a tab of its own. The project keeps its last three builds.
+- **What your app printed**: open the project, then *Runtime log*.
 
 ## When a build fails
 

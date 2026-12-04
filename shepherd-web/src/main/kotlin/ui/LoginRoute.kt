@@ -6,6 +6,9 @@ import com.github.mvysny.shepherd.web.security.UserLoginService
 import com.github.mvysny.shepherd.web.ui.components.showErrorNotification
 import com.github.mvysny.vaadinsimplesecurity.externalauth.google.GoogleSignInButton
 import com.vaadin.flow.component.ComponentEventListener
+import com.vaadin.flow.component.html.Div
+import com.vaadin.flow.component.html.H1
+import com.vaadin.flow.component.html.Span
 import com.vaadin.flow.component.login.AbstractLogin
 import com.vaadin.flow.component.login.LoginForm
 import com.vaadin.flow.component.login.LoginI18n
@@ -36,8 +39,13 @@ class LoginRoute : VerticalLayout(), ComponentEventListener<AbstractLogin.LoginE
         justifyContentMode = FlexComponent.JustifyContentMode.CENTER
         alignItems = FlexComponent.Alignment.CENTER
 
+        add(Div(H1("Shepherd"), Span("Vaadin demos at ${Services.get().config.hostDNS}").apply { addClassName("secondary") })
+            .apply { addClassName("login-brand") })
+
         login.addLoginListener(this)
         login.setI18n(LoginI18n().apply { form = LoginI18n.Form().apply { username = "E-mail" } })
+        // Nothing would answer it: a Google account signs in through Google, and the admin sets the other passwords.
+        login.isForgotPasswordButtonVisible = false
         add(login)
 
         maybeAddGoogleSignInButton()

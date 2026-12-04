@@ -38,6 +38,14 @@ class EditProjectRouteTest : AbstractAppTest() {
 
     @Test fun smoke() {
         _expect<EditProjectRoute>()
+        _expectOne<Checkbox> { label = "Publish at ${fakeProject.id.mainDomainURL("v-herd.app")}" }
+    }
+
+    @Test fun cancel() {
+        _get<TextField> { id = "gitRepoBranch" } ._setValue("foobar")
+        _get<Button> { text = "Cancel" } ._click()
+        _expectOne<ProjectOverviewRoute>()
+        expect(fakeProject.gitRepo.branch) { Services.get().projects.list()[0].project.gitRepo.branch }
     }
 
     @Test fun cantChangeStuffWhenEditingProject() {
@@ -53,14 +61,14 @@ class EditProjectRouteTest : AbstractAppTest() {
 
         _get<ProjectForm>().binder._expectValid()
         _get<Button> { text = "Save & Apply" } ._click()
-        _expectNone<Dialog>()
+        _expectOne<ProjectOverviewRoute>()
         val project = Services.get().projects.list()[0].project
         expect("foobar") { project.gitRepo.branch }
     }
 
     @Test fun createProjectAllFieldsEnabled() {
         navigateTo<ProjectListRoute>()
-        _get<Button> { text = "Create New Project" } ._click()
+        _get<Button> { text = "New project" } ._click()
         _get<TextField> { id = "projectid" } ._expectEnabled()
         _get<TextField> { id = "gitRepoURL" } ._expectEnabled()
         _get<TextField> { id = "gitRepoBranch" } ._expectEnabled()
@@ -70,7 +78,7 @@ class EditProjectRouteTest : AbstractAppTest() {
     @Test fun createBasicProject() {
         navigateTo<ProjectListRoute>()
         _expectNone<Dialog>()
-        _get<Button> { text = "Create New Project" } ._click()
+        _get<Button> { text = "New project" } ._click()
         _expectOne<Dialog>()
         _get<TextField> { id = "projectid" } ._setValue("my-project")
         _get<TextField> { id = "description" } ._setValue("A cool project")
@@ -81,6 +89,8 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<ProjectForm>().binder._expectValid()
         _get<Button> { text = "Save" } ._click()
         _expectNone<Dialog>()
+        // the new project's page, which shows its first build queued
+        _expectOne<ProjectOverviewRoute>()
 
         val allProjects = Services.get().projects.list()
         expect(true) {
@@ -95,7 +105,7 @@ class EditProjectRouteTest : AbstractAppTest() {
 
     @Test fun createPrivateProject() {
         navigateTo<ProjectListRoute>()
-        _get<Button> { text = "Create New Project" } ._click()
+        _get<Button> { text = "New project" } ._click()
         _get<TextField> { id = "projectid" } ._setValue("my-private-project")
         _get<TextField> { id = "description" } ._setValue("A cool project")
         _get<TextField> { id = "gitRepoURL" } ._setValue("git@github.com:mvysny/shepherd-java-client.git")
@@ -122,7 +132,7 @@ class EditProjectRouteTest : AbstractAppTest() {
 
     @Test fun anSshUrlTakesAPrivateRepo() {
         navigateTo<ProjectListRoute>()
-        _get<Button> { text = "Create New Project" } ._click()
+        _get<Button> { text = "New project" } ._click()
         _get<TextField> { id = "projectid" } ._setValue("my-unticked-project")
         _get<TextField> { id = "description" } ._setValue("A cool project")
         _get<TextField> { id = "gitRepoURL" } ._setValue("git@github.com:mvysny/shepherd-java-client.git")

@@ -15,7 +15,7 @@ one of the Vaadin Boot examples, which already have them:
 
 1. **Sign in** at [admin.v-herd.app](https://admin.v-herd.app) with your `@vaadin.com` Google account.
    Your first sign-in creates your account.
-2. **Create the project**: *Project List* → *Create New Project*. Fill in:
+2. **Create the project**: *Projects* → *New project*. Fill in:
    - **The project ID**: your app's name in its address, `https://<id>.v-herd.app`. Lowercase letters,
      digits and `-`, at most 54 characters. Ids that start with `admin` or end in `-admin` are
      reserved. You can't change the id later.
@@ -27,7 +27,7 @@ one of the Vaadin Boot examples, which already have them:
    Leave the rest as it is, and save.
 3. **Wait for the first build.** It starts right away. The first build of a project takes about five
    minutes, since it downloads a JDK and all of your dependencies; later builds reuse them and take one
-   or two. The project list shows how each project's last build went, and links its log.
+   or two. The project list shows how each project's last build went; the project's page has its log.
 4. **Open `https://<id>.v-herd.app`.**
 
 From then on, a commit to that branch is live within about ten minutes. If something goes wrong,

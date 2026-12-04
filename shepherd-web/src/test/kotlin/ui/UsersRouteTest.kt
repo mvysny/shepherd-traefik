@@ -51,7 +51,7 @@ class UsersRouteTest : AbstractAppTest() {
     @Test fun createUser() {
         login()
         navigateTo<UsersRoute>()
-        _get<Button> { text = "Create User" }._click()
+        _get<Button> { text = "New user" }._click()
         _get<EmailField> { label = "E-mail" }._value = "new@vaadin.com"
         _get<TextField> { label = "Name" }._value = "New User"
         _get<PasswordField> { label = "Password" }._value = "secret"
@@ -65,7 +65,7 @@ class UsersRouteTest : AbstractAppTest() {
     @Test fun createInvalidUserKeepsTheDialogOpen() {
         login()
         navigateTo<UsersRoute>()
-        _get<Button> { text = "Create User" }._click()
+        _get<Button> { text = "New user" }._click()
         _get<EmailField> { label = "E-mail" }._value = "not an e-mail"
         _get<Button> { text = "Save" }._click()
 
@@ -96,7 +96,7 @@ class UsersRouteTest : AbstractAppTest() {
         usersGrid()._clickRenderer(rowOf("doomed@vaadin.com"), "trash")
         _get<ConfirmDialog>()._fireConfirm()
 
-        expectNotifications("User doomed@vaadin.com deleted successfully")
+        expectNotifications("User doomed@vaadin.com deleted")
         expect(null) { UserRegistry.get().findByEmail("doomed@vaadin.com") }
         expect(-1) { rowOf("doomed@vaadin.com") }
     }

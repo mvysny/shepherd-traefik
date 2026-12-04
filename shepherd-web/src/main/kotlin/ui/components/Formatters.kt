@@ -2,8 +2,6 @@ package com.github.mvysny.shepherd.web.ui.components
 
 import com.github.mvysny.kaributools.BrowserTimeZone
 import com.vaadin.flow.data.renderer.BasicRenderer
-import com.vaadin.flow.data.renderer.LocalDateTimeRenderer
-import com.vaadin.flow.function.SerializableSupplier
 import com.vaadin.flow.function.ValueProvider
 import java.time.Duration
 import java.time.Instant
@@ -36,5 +34,16 @@ class InstantRenderer<T>(
 
     override fun getFormattedValue(instant: Instant?): String {
         return instant?.let { formatter.format(it) } ?: ""
+    }
+}
+
+/** How long ago this was, coarsely: `just now`, `5 min ago`, `3 h ago`, `2 d ago`. */
+fun Instant.ago(now: Instant = Instant.now()): String {
+    val d = Duration.between(this, now)
+    return when {
+        d.toMinutes() < 1 -> "just now"
+        d.toHours() < 1 -> "${d.toMinutes()} min ago"
+        d.toDays() < 1 -> "${d.toHours()} h ago"
+        else -> "${d.toDays()} d ago"
     }
 }

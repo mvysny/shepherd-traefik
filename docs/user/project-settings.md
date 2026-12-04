@@ -6,8 +6,8 @@ nav_order: 4
 
 # Project settings
 
-Everything you can set on a project lives in the admin: *Project List* → your project →
-*Edit Project*. *Save & Apply* takes effect right away. A change to the branch or the build-time
+Everything you can set on a project lives in the admin: *Projects* → your project →
+*Edit*. *Save & Apply* takes effect right away. A change to the branch or the build-time
 variables starts a new build; a change to the memory, the runtime variables or the domains restarts
 the app.
 

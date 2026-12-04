@@ -13,7 +13,7 @@ repo at any time.
 
 ## Creating a private project
 
-1. *Project List* → *Create New Project*, as in the [Quickstart](quickstart.md).
+1. *Projects* → *New project*, as in the [Quickstart](quickstart.md).
 2. **The git repository URL is the repo's SSH clone URL**, such as
    `git@github.com:vaadin/my-demo.git`. On GitHub: the repo's green **Code** button → **Local** →
    **SSH**. On GitLab: **Code** → **Clone with SSH**.
@@ -45,11 +45,11 @@ permissions to this key* unticked, and add it.
 
 ## Later
 
-- **Your project's page shows the key**, under *Deploy Key*: *Project List* → your project.
+- **Your project's page shows the key**, under *Deploy key*: *Projects* → your project.
 - **If the build log says `Permission denied (publickey)`**, the key isn't on the repo, or was
   removed from it. Add it again; the next check for commits, within five minutes, builds the
   project.
-- **A new key**: *New Key* on your project's page. The old key stops working on v-herd.app at once,
+- **A new key**: *New key* on your project's page. The old key stops working on v-herd.app at once,
   so replace it on the repo: delete the old deploy key, add the new one.
 - **To shut v-herd.app out of the repo**, delete the deploy key on the repo. Deleting the project
   deletes the key on v-herd.app too.

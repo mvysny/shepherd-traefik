@@ -4,6 +4,7 @@ import com.github.mvysny.karibudsl.v10.KComposite
 import com.github.mvysny.karibudsl.v10.VaadinDsl
 import com.github.mvysny.karibudsl.v10.anchor
 import com.github.mvysny.karibudsl.v10.button
+import com.github.mvysny.karibudsl.v10.div
 import com.github.mvysny.karibudsl.v10.init
 import com.github.mvysny.karibudsl.v10.onClick
 import com.github.mvysny.karibudsl.v10.span
@@ -12,7 +13,9 @@ import com.github.mvysny.karibudsl.v10.verticalLayout
 import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.UI
+import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.html.Anchor
+import com.vaadin.flow.component.icon.VaadinIcon
 import com.vaadin.flow.component.textfield.TextArea
 
 /**
@@ -30,24 +33,31 @@ class DeployKeyPanel : KComposite() {
     private lateinit var page: Anchor
 
     private val root = ui {
-        verticalLayout {
-            isPadding = false
+        verticalLayout(padding = false, spacing = false) {
+            style.set("gap", "var(--vaadin-gap-s)")
             span("Add this key to the repo as a deploy key, with write access off: on GitHub, the repo's " +
                     "Settings → Deploy keys → Add deploy key; on GitLab, Settings → Repository → Deploy keys → " +
-                    "Add new key. Until it's there, every build fails to clone.")
-            page = anchor(text = "The repo's deploy keys") {
-                setTarget("_blank")
-                isVisible = false
+                    "Add new key. Until it's there, every build fails to clone.") {
+                addClassName("secondary")
             }
             key = textArea {
                 setId("deployKey")
+                addClassName("mono")
                 isReadOnly = true
                 setWidthFull()
             }
-            button("Copy") {
-                onClick {
-                    UI.getCurrent().page.executeJs("navigator.clipboard.writeText($0)", key.value)
-                    showInfoNotification("Copied")
+            div {
+                style.set("display", "flex").set("gap", "var(--vaadin-gap-m)").set("align-items", "baseline")
+                button("Copy", VaadinIcon.COPY.create()) {
+                    addThemeVariants(ButtonVariant.SMALL)
+                    onClick {
+                        UI.getCurrent().page.executeJs("navigator.clipboard.writeText($0)", key.value)
+                        showInfoNotification("Copied")
+                    }
+                }
+                page = anchor(text = "The repo's deploy keys") {
+                    setTarget("_blank")
+                    isVisible = false
                 }
             }
         }

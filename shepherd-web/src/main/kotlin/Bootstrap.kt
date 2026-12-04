@@ -14,8 +14,7 @@ import com.vaadin.flow.server.PWA
 import com.vaadin.flow.server.ServiceInitEvent
 import com.vaadin.flow.server.VaadinServiceInitListener
 import com.vaadin.flow.server.VaadinSession
-import com.vaadin.flow.theme.Theme
-import com.vaadin.flow.theme.lumo.Lumo
+import com.vaadin.flow.theme.aura.Aura
 import jakarta.servlet.ServletContextEvent
 import jakarta.servlet.ServletContextListener
 import jakarta.servlet.annotation.WebListener
@@ -43,8 +42,9 @@ class Bootstrap : ServletContextListener {
     }
 }
 
-@PWA(name = "Project Base for Vaadin", shortName = "Project Base")
-@StyleSheet(Lumo.STYLESHEET)
+/** Aura, made denser in `styles.css`: `D_admin_ui`. */
+@PWA(name = "Shepherd", shortName = "Shepherd")
+@StyleSheet(Aura.STYLESHEET)
 @StyleSheet("styles.css")
 class AppShell : AppShellConfigurator
 
@@ -80,7 +80,7 @@ class MyServiceInitListener : VaadinServiceInitListener {
                     3000,
                     Notification.Position.TOP_CENTER
                 )
-                n.addThemeVariants(NotificationVariant.LUMO_ERROR)
+                n.addThemeVariants(NotificationVariant.ERROR)
                 n.open()
             }
         }

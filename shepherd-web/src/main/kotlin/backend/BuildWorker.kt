@@ -300,7 +300,8 @@ class BuildWorker(
             else -> return
         }
         val id = project.id.id
-        val link = "https://admin.${config.hostDNS}/project/builds/$id"
+        // The project's page, which lists its builds with their logs.
+        val link = "https://admin.${config.hostDNS}/project/overview/$id"
         try {
             sender.send(Mail(project.emailNotificationSendTo, "[${config.hostDNS}] $id: build #${record.number} $what",
                 "Build #${record.number} of $id $what.\n\nIts log: $link\n"))

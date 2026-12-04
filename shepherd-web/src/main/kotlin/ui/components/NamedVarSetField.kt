@@ -13,10 +13,10 @@ import com.github.mvysny.karibudsl.v10.textField
 import com.github.mvysny.karibudsl.v10.trimmingConverter
 import com.github.mvysny.shepherd.web.ui.NamedVar
 import com.vaadin.flow.component.HasComponents
+import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.customfield.CustomField
 import com.vaadin.flow.component.formlayout.FormLayout
 import com.vaadin.flow.component.grid.Grid
-import com.vaadin.flow.component.grid.GridVariant
 import com.vaadin.flow.component.icon.VaadinIcon
 import com.vaadin.flow.function.SerializablePredicate
 import jakarta.validation.constraints.NotBlank
@@ -36,18 +36,24 @@ class NamedVarSetField(label: String? = null) : CustomField<Set<NamedVar>>() {
 
     private val layout = content {
         varGrid = grid {
-            height = "100px"
-            addThemeVariants(GridVariant.LUMO_COMPACT)
+            isAllRowsVisible = true
+            setEmptyStateText("None.")
 
             column(NamedVar::name) {
+                setHeader("Name")
                 isAutoWidth = true
                 flexGrow = 0
+                setPartNameGenerator { "mono" }
             }
-            column(NamedVar::value)
+            column(NamedVar::value) {
+                setHeader("Value")
+                setTooltipGenerator { it.value }
+            }
             iconButtonColumn(VaadinIcon.EDIT, "Edit variable") { edit(it) }
             iconButtonColumn(VaadinIcon.TRASH, "Delete variable") { delete(it) }
         }
-        button("Add") {
+        button("Add variable", VaadinIcon.PLUS.create()) {
+            addThemeVariants(ButtonVariant.TERTIARY, ButtonVariant.SMALL)
             onClick { createNew() }
         }
     }
@@ -57,7 +63,7 @@ class NamedVarSetField(label: String? = null) : CustomField<Set<NamedVar>>() {
     }
 
     private fun edit(v: NamedVar) {
-        FormDialog(NamedVarForm(value.map { it.name } .toSet() - v.name, false), MutableNamedVar(v.name, v.value)) {
+        FormDialog("Edit variable", NamedVarForm(value.map { it.name } .toSet() - v.name, false), MutableNamedVar(v.name, v.value)) {
             delete(v)
             add(it)
         } .open()
@@ -69,7 +75,7 @@ class NamedVarSetField(label: String? = null) : CustomField<Set<NamedVar>>() {
     }
 
     private fun createNew() {
-        FormDialog(NamedVarForm(value.map { it.name } .toSet(), true), MutableNamedVar()) {
+        FormDialog("New variable", NamedVarForm(value.map { it.name } .toSet(), true), MutableNamedVar()) {
             add(it)
         } .open()
     }

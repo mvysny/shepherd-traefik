@@ -35,7 +35,7 @@ class NamedVarSetFieldTest {
     }
 
     private fun add(name: String, value: String) {
-        _get<Button> { text = "Add" }._click()
+        _get<Button> { text = "Add variable" }._click()
         _expectOne<FormDialog<*>>()
 
         _get<TextField> { label = "Name" } ._value = name

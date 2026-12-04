@@ -279,7 +279,7 @@ Every five minutes the admin asks each project's forge for the head of its branc
 and queues a build where that is not the commit of the project's last finished build
 (`D_own_builder`). A failed build counts as finished, so a broken commit is not built again until
 the branch moves. Nothing is triggered by pushing, and nothing needs access to the repo beyond
-reading it. A rebuild without a change is the admin's *Build* button, or `shepherd-cli build`.
+reading it. A rebuild without a change is *Build now* on the project's page, or `shepherd-cli build`.
 
 **Shepherd hosts repos its operator does not own**: colleagues' demos, example projects and addons.
 A webhook needs admin rights on every hosted repo to install it, which a farm of other people's
@@ -1139,6 +1139,40 @@ a throwaway VM behind the dev box's NAT. **An unset allowlist lets every Google 
 `ssoOnlyAllowEmailsEndingWith` missing or empty, any address may sign in, register a project and run
 its code. The installer writing it is load-bearing, and nothing in the admin refuses a Google client
 configured without it.
+
+## D_admin_ui — Why does the admin look as it does: Aura made dense, and a project's actions on its own page alone?
+
+The admin is a few tables and one long form, used now and then by colleagues on a laptop. Its first
+look was Vaadin's defaults, and the owner named what was wrong with it (2026-12-04): components too
+big, a project grid that scrolled sideways, row buttons placed at random and repeated on the
+project's page, and a log link that saved a file rather than showing it.
+
+- **Aura, Vaadin 25's default theme, made denser with `--aura-base-size: 14`** (`styles.css`): one
+  property shrinks every field, button and grid row. Only `--aura-*` and `--vaadin-*` properties
+  and the theme-neutral variants (`ButtonVariant.PRIMARY`, not `LUMO_PRIMARY`): Lumo isn't loaded,
+  so a `--lumo-*` property is silently undefined and a `LUMO_*` variant does nothing.
+- **Every page has one header** (`PageHeader`): its title on the left, its actions on the right.
+  A page's buttons are there and nowhere else.
+- **The project list finds, the project's page acts.** The grid has five columns that fit beside
+  the drawer (the id over the description, the last build's badge, where the app runs, the owner,
+  the memory) and not one button; a click on a row opens the project, whose header holds *Build
+  now*, *Restart*, *Edit* and *Delete*.
+- **A project's builds are on its page**, not on a page of their own: it keeps three
+  (`BuildFolder.KEEP`). The build mail links that page.
+- **A log opens in a tab of its own, as text** (`Logs`): the handler answers
+  `Content-Disposition: inline` and the link has no `download` attribute, so the browser shows the
+  log, and its search works on it.
+- **The box's figures are a page of the admin's, *Box***; the project list keeps one line of them,
+  the quota and the builder, which tell a user whether a project fits and when it builds.
+
+Why not keep the actions in the grid as well: one action in two places is what the owner named as
+the fault, and the project's page, one click away, shows what the action changed. Why not a row
+that expands into the project's details, as before: a second, smaller project page. Why not Lumo
+with its compact variants: a variant on each component, which every new component must remember.
+Why not a log viewer of our own: it would page and search worse than the browser does.
+
+The cost. **Restarting or deleting several projects takes a page visit for each.** **Aura is the
+less familiar theme**: most Vaadin examples and add-ons still style for Lumo.
 
 ## D_quota — Why does the admin enforce the memory quota, and nothing enforce it on the operator?
 

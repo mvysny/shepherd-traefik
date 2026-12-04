@@ -21,8 +21,8 @@ a failed build's mail and a fixed one's landing (`design/testing.md`, *build-mai
 - **No transport.** The installer configured no SMTP server in Jenkins, so on v2 the publisher
   fired and nothing left the box. v-herd.eu's Jenkins mails through Gmail's SMTP with an app
   password; that ends when the box retires.
-- **A link to send.** The web admin shows each build's log (`ProjectBuildsRoute`), behind the same
-  login as everything else.
+- **A link to send.** The web admin shows each build's log on the project's page
+  (`ProjectOverviewRoute`), behind the same login as everything else.
 
 ## Recipients
 
@@ -127,7 +127,8 @@ project's build before it: a failed build, a "failed" mail; a passed one after a
 "fixed" mail, which the owner agreed to (2026-12-03): one comparison, and it tells the owner the fix
 took without opening the admin, as v-herd.eu's Mailer did. The mail keeps no state of its own: the
 build records are the memory. The subject is "[v-herd.app] `<id>`: build #12 failed" or "is fixed",
-the body a link to `https://admin.<hostDNS>/project/builds/<id>`.
+the body a link to the project's page, `https://admin.<hostDNS>/project/overview/<id>`, which lists
+its builds with their logs.
 
 - **A clone that fails is a failed build**, mailed like any: a new private project whose deploy key
   isn't on the forge yet fails exactly so, and `deploy-key-access-check.md` counts on this mail.

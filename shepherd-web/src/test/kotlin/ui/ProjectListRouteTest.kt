@@ -1,89 +1,86 @@
 package com.github.mvysny.shepherd.web.ui
 
 import com.github.mvysny.kaributesting.v10._click
-import com.github.mvysny.kaributesting.v10._clickRenderer
+import com.github.mvysny.kaributesting.v10._clickItem
 import com.github.mvysny.kaributesting.v10._expect
+import com.github.mvysny.kaributesting.v10._expectNone
 import com.github.mvysny.kaributesting.v10._expectOne
 import com.github.mvysny.kaributesting.v10._get
+import com.github.mvysny.kaributesting.v10._getCellComponent
+import com.github.mvysny.kaributesting.v10._getFormatted
 import com.github.mvysny.kaributesting.v10._value
 import com.github.mvysny.kaributesting.v10.expectNotifications
-import com.github.mvysny.kaributesting.v10.expectRow
 import com.github.mvysny.kaributesting.v10.expectRows
-import com.github.mvysny.kaributesting.v10.pro._fireConfirm
-import com.github.mvysny.kaributesting.v10.pro._getText
 import com.github.mvysny.kaributools.navigateTo
-import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.backend.ProjectView
 import com.github.mvysny.shepherd.web.AbstractAppTest
-import com.github.mvysny.shepherd.web.Services
-import com.github.mvysny.shepherd.web.ui.components.ShepherdStatsTable
-import com.vaadin.flow.component.UI
+import com.github.mvysny.shepherd.web.ui.components.BoxSummary
+import com.github.mvysny.shepherd.web.ui.components.BuildBadge
 import com.vaadin.flow.component.button.Button
-import com.vaadin.flow.component.confirmdialog.ConfirmDialog
 import com.vaadin.flow.component.dialog.Dialog
 import com.vaadin.flow.component.grid.Grid
+import com.vaadin.flow.component.html.Anchor
 import com.vaadin.flow.component.textfield.TextField
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import kotlin.test.expect
 
 class ProjectListRouteTest : AbstractAppTest() {
-    private val fakeProject = Services.get().descriptors.getProjectInfo(ProjectId("vaadin-boot-example-gradle"))
-
     @BeforeEach fun navigate() {
         login()
         navigateTo<ProjectListRoute>()
     }
 
+    private fun grid(): Grid<ProjectView> = _get<Grid<ProjectView>>()
+
     @Test fun smoke() {
         _expect<ProjectListRoute>()
-        val grid = _get<Grid<ProjectView>>()
+        val grid = grid()
         grid.expectRows(2)
-        grid.expectRow(0,  "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='my-fake-project2']", "Martin Vysny <mavi@vaadin.com>", "Anchor[text='https://github.com/mvysny/vaadin-boot-example-gradle', href='https://github.com/mvysny/vaadin-boot-example-gradle']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
-        grid.expectRow(1,  "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='vaadin-boot-example-gradle']", "Martin Vysny <mavi@vaadin.com>", "Anchor[text='https://github.com/mvysny/vaadin-boot-example-gradle', href='https://github.com/mvysny/vaadin-boot-example-gradle']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
+        expect("my-fake-project2") { grid._get(0).project.id.id }
+        expect("vaadin-boot-example-gradle") { grid._get(1).project.id.id }
+        expect("Martin Vysny") { grid._getFormatted(0, "owner") }
+        expect("256 MB") { grid._getFormatted(0, "memory") }
     }
 
-    @Test fun homePageThatIsNoWebAddressIsText() {
-        val gitDaemon = ProjectId("zz-git-daemon")
-        Services.get().projects.create(fakeProject.copy(id = gitDaemon, gitRepo = fakeProject.gitRepo.copy(url = "git://10.99.1.1/hello")))
-        try {
-            UI.getCurrent().page.reload()
-            _get<Grid<ProjectView>>().expectRow(2, "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='zz-git-daemon']", "Martin Vysny <mavi@vaadin.com>", "Span[text='git://10.99.1.1/hello']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
-        } finally {
-            Services.get().projects.delete(gitDaemon)
-        }
+    @Test fun theBuildColumnShowsTheLastBuild() {
+        // my-fake-project2 waits for its first build, which the fake's builder never runs
+        expect("Queued") { (grid()._getCellComponent(0, "build") as BuildBadge).text }
+        expect("Passed") { (grid()._getCellComponent(1, "build") as BuildBadge).text }
     }
 
-    @Test fun restart() {
-        _get<Grid<ProjectView>>()._clickRenderer(0, "refresh")
-        expectNotifications("Project my-fake-project2 restarted successfully")
+    @Test fun theAppLinkOpensInANewTab() {
+        val link = grid()._getCellComponent(1, "url")._get<Anchor>()
+        expect("https://vaadin-boot-example-gradle.v-herd.app") { link.href }
+        expect("vaadin-boot-example-gradle.v-herd.app") { link.text }
+        expect("_blank") { link.target.get() }
     }
 
-    @Test fun delete() {
-        val doomed = ProjectId("zz-doomed")
-        Services.get().projects.create(fakeProject.copy(id = doomed))
-        try {
-            UI.getCurrent().page.reload()
-            val grid = _get<Grid<ProjectView>>()
-            grid.expectRows(3)
-            val stats = { _get<ShepherdStatsTable>().element.textRecursively }
-            expect(true, stats()) { stats().contains("Project Count3") }
-            grid._clickRenderer(2, "trash")
-            expect(true, _get<ConfirmDialog>()._getText()) { _get<ConfirmDialog>()._getText().contains("Delete project zz-doomed?") }
-            _get<ConfirmDialog>()._fireConfirm()
+    @Test fun aRowOpensItsProject() {
+        grid()._clickItem(1)
+        _expectOne<ProjectOverviewRoute>()
+    }
 
-            expectNotifications("Project zz-doomed deleted successfully")
-            expect(false) { Services.get().descriptors.existsProject(doomed) }
-            _get<Grid<ProjectView>>().expectRows(2)
-            // the stats as well as the grid: the route is reused, not rebuilt
-            expect(true, stats()) { stats().contains("Project Count2") }
-        } finally {
-            Services.get().projects.delete(doomed)
-        }
+    @Test fun theGridHoldsNoActions() {
+        _expectNone<Button> { text = "Restart" }
+        _expectNone<Button> { text = "Delete" }
+    }
+
+    @Test fun summary() {
+        // my-fake-project2 waits in the queue of the fake's builder, which never runs
+        expect("2 projects · apps take 512 of 6144 MB · 1 queued") { _get<BoxSummary>().text }
+    }
+
+    @Test fun filter() {
+        _get<TextField> { id = "filter" }._value = "BOOT-EXAMPLE"
+        grid().expectRows(1)
+        expect("vaadin-boot-example-gradle") { grid()._get(0).project.id.id }
+        _get<TextField> { id = "filter" }._value = ""
+        grid().expectRows(2)
     }
 
     @Test fun createProjectWithTakenIdFails() {
-        _get<Button> { text = "Create New Project" }._click()
+        _get<Button> { text = "New project" }._click()
         _get<TextField> { id = "projectid" }._value = "my-fake-project2"
         _get<TextField> { id = "description" }._value = "A clash"
         _get<TextField> { id = "gitRepoURL" }._value = "https://github.com/mvysny/foo"
@@ -97,8 +94,8 @@ class ProjectListRouteTest : AbstractAppTest() {
     @Test fun userSeesProjectForWhichItIsAdditionalAdmin() {
         loginUser()
         _expect<ProjectListRoute>()
-        val grid = _get<Grid<ProjectView>>()
+        val grid = grid()
         grid.expectRows(1)
-        grid.expectRow(0,  "HorizontalLayout[@style='justify-content:flex-start;align-items:baseline']", "RouterLink[text='my-fake-project2']", "Martin Vysny <mavi@vaadin.com>", "Anchor[text='https://github.com/mvysny/vaadin-boot-example-gradle', href='https://github.com/mvysny/vaadin-boot-example-gradle']", "VerticalLayout[@style='width:100%;justify-content:flex-start;align-items:flex-start']", "Button[icon='vaadin:refresh', @theme='icon small tertiary-inline']", "Button[icon='vaadin:trash', @theme='icon small tertiary-inline']")
+        expect("my-fake-project2") { grid._get(0).project.id.id }
     }
 }

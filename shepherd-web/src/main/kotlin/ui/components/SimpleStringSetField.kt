@@ -15,9 +15,9 @@ import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.combobox.MultiSelectComboBox
 import com.vaadin.flow.component.customfield.CustomField
 import com.vaadin.flow.component.icon.VaadinIcon
+import com.vaadin.flow.component.orderedlayout.FlexComponent
 import com.vaadin.flow.component.orderedlayout.HorizontalLayout
 import com.vaadin.flow.component.textfield.TextField
-import com.vaadin.flow.component.textfield.TextFieldVariant
 import com.vaadin.flow.data.binder.Validator
 
 /**
@@ -37,17 +37,19 @@ class SimpleStringSetField(label: String? = null) : CustomField<Set<String>>() {
     init {
         this.label = label
         add(HorizontalLayout().apply {
+            isPadding = false
+            defaultVerticalComponentAlignment = FlexComponent.Alignment.BASELINE
             comboBox = multiSelectComboBox {
                 setId("stringSetComboBox")
                 isExpand = true
+                placeholder = "None"
             }
             addItemTextField = textField {
                 setId("addItemTextField")
-                addThemeVariants(TextFieldVariant.LUMO_SMALL)
             }
-            addItemButton = button(icon = VaadinIcon.PLUS_CIRCLE.create()) {
+            addItemButton = button("Add", VaadinIcon.PLUS.create()) {
                 setId("addItemButton")
-                addThemeVariants(ButtonVariant.LUMO_TERTIARY, ButtonVariant.LUMO_ICON)
+                addThemeVariants(ButtonVariant.TERTIARY)
             }
         })
 

@@ -8,8 +8,8 @@ import com.github.mvysny.karibudsl.v10.bigDecimalField
 import com.github.mvysny.karibudsl.v10.bind
 import com.github.mvysny.karibudsl.v10.button
 import com.github.mvysny.karibudsl.v10.checkBox
+import com.github.mvysny.karibudsl.v10.div
 import com.github.mvysny.karibudsl.v10.emailField
-import com.github.mvysny.karibudsl.v10.h2
 import com.github.mvysny.karibudsl.v10.h3
 import com.github.mvysny.karibudsl.v10.init
 import com.github.mvysny.karibudsl.v10.integerField
@@ -30,45 +30,59 @@ import com.github.mvysny.shepherd.web.security.checkProjectId
 import com.github.mvysny.shepherd.web.security.getCurrentUser
 import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.Form
+import com.github.mvysny.shepherd.web.ui.components.PageHeader
 import com.github.mvysny.shepherd.web.ui.components.deployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.StringContainsNoWhitespacesValidator
 import com.github.mvysny.shepherd.web.ui.components.namedVarSetField
+import com.github.mvysny.shepherd.web.ui.components.pageHeader
 import com.github.mvysny.shepherd.web.ui.components.simpleStringSetField
 import com.github.mvysny.shepherd.web.ui.components.validateNoWhitespaces
 import com.vaadin.flow.component.HasComponents
-import com.vaadin.flow.component.html.H2
+import com.vaadin.flow.component.button.ButtonVariant
+import com.vaadin.flow.component.checkbox.Checkbox
 import com.vaadin.flow.data.binder.Binder
 import com.vaadin.flow.data.validator.EmailValidator
 import com.vaadin.flow.function.SerializablePredicate
 import com.vaadin.flow.router.BeforeEvent
+import com.vaadin.flow.router.HasDynamicTitle
 import com.vaadin.flow.router.HasUrlParameter
-import com.vaadin.flow.router.PageTitle
 import com.vaadin.flow.router.Route
 import jakarta.annotation.security.PermitAll
 
+/** Edits a project; *Save & apply* applies it at once and goes back to the project's page. */
 @Route("project/edit", layout = MainLayout::class)
-@PageTitle("Edit Project")
 @PermitAll
-class EditProjectRoute : KComposite(), HasUrlParameter<String> {
-    private lateinit var captionComponent: H2
+class EditProjectRoute : KComposite(), HasUrlParameter<String>, HasDynamicTitle {
+    private lateinit var header: PageHeader
     private lateinit var form: ProjectForm
     private lateinit var project: MutableProject
     private val layout = ui {
-        verticalLayout {
-            captionComponent = h2()
+        verticalLayout(padding = false) {
+            addClassNames("page", "form-page")
+            header = pageHeader()
             form = projectForm(false)
-            button("Save & Apply") {
-                onClick { save() }
+            div {
+                addClassName("form-buttons")
+                button("Cancel") {
+                    addThemeVariants(ButtonVariant.TERTIARY)
+                    onClick { navigateTo(ProjectOverviewRoute::class, project.id!!) }
+                }
+                button("Save & Apply") {
+                    addThemeVariants(ButtonVariant.PRIMARY)
+                    onClick { save() }
+                }
             }
         }
     }
 
     override fun setParameter(event: BeforeEvent, parameter: String) {
         val project = checkProjectId(parameter)
-        captionComponent.text = project.id.id
+        header.title = "Edit ${project.id.id}"
         this.project = project.toMutable()
         form.read(this.project)
     }
+
+    override fun getPageTitle(): String = header.title
 
     private fun save() {
         if (!form.writeIfValid(project)) {
@@ -77,12 +91,14 @@ class EditProjectRoute : KComposite(), HasUrlParameter<String> {
 
         val projects = Services.get().projects
         projects.update(project.toProject(projects))
-        navigateTo<ProjectListRoute>()
+        navigateTo(ProjectOverviewRoute::class, project.id!!)
     }
 }
 
 /**
- * Edits [MutableProject] in unbuffered mode. Unbuffered because of nested mutable sets.
+ * Edits [MutableProject] in unbuffered mode. Unbuffered because of nested mutable sets. Each field has
+ * a short label, and its helper text says what the guide's `docs/user/project-settings.md` says at
+ * length.
  */
 class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject> {
     override val binder: Binder<MutableProject> = beanValidationBinder()
@@ -106,31 +122,48 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         deployKeyPanel.isVisible = private
     }
 
+    /** Where the project runs on the main domain: `https://project-id.v-herd.app` until [id] is a valid one. */
+    private fun mainUrlOf(id: String?): String =
+        ProjectId(if (id != null && ProjectId.isValid(id)) id else "project-id").mainDomainURL(host)
+
+    private lateinit var publishOnMainDomain: Checkbox
+
     init {
         val isAdmin = getCurrentUser().isAdmin
+        val maxMemory = config.maxProjectRuntimeResources.memoryMb
+        val maxCpu = config.maxProjectRuntimeResources.cpu
 
-        textField("The project ID, must be unique. The project will be published and running at '${ProjectId("project-id").mainDomainURL(host)}'") {
+        h3("Project") { colspan = 2 }
+        textField("Project ID") {
             setId("projectid")
+            if (creatingNew) {
+                helperText = "The app runs at ${mainUrlOf(null)}. Lowercase letters, digits and '-'. Can't be changed later."
+            }
             isEnabled = creatingNew // can't change project ID
             bind(binder)
                 .trimmingConverter()
                 .withValidator(ProjectIdValidator)
                 .bind(MutableProject::id)
+            addValueChangeListener { publishOnMainDomain.label = "Publish at ${mainUrlOf(it.value)}" }
         }
-        textField("Description: Any additional vital information about the project") {
+        textField("Description") {
             setId("description")
+            helperText = "What the project is, in a line."
             bind(binder).trimmingConverter().bind(MutableProject::description)
         }
-        textField("WebPage: the project home page. May be empty, in such case GitRepo URL is considered the home page.") {
+        textField("Home page") {
             setId("webpage")
+            helperText = "Where to read about the project. Empty: its git repository."
+            colspan = 2
             bind(binder).trimmingConverter().bind(MutableProject::webpage)
         }
-        h3("Git Repository") {
-            colspan = 2
-        }
-        textField("GIT Repository URL: the git repository from where the project comes from, e.g. https://github.com/mvysny/vaadin-boot-example-gradle . " +
-                "A private repo takes its SSH clone URL, e.g. git@github.com:mvysny/shepherd-java-client.git (on GitHub: the green Code button, then SSH). WARN: this can not be changed later.") {
+
+        h3("Git repository") { colspan = 2 }
+        textField("Repository URL") {
             setId("gitRepoURL")
+            helperText = "The https:// URL you'd git clone, e.g. https://github.com/mvysny/vaadin-boot-example-gradle. " +
+                    "A private repo takes its SSH URL instead, e.g. git@github.com:owner/repo.git. Can't be changed later."
+            colspan = 2
             isEnabled = creatingNew // can't change git repo URL atm
             bind(binder)
                 .trimmingConverter()
@@ -139,15 +172,17 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
                 .bind(MutableProject::gitRepoURL)
             addValueChangeListener { deployKeyPanel.gitRepoUrl = it.value }
         }
-        textField("GIT Repository branch: usually `master` or `main`") {
+        textField("Branch") {
             setId("gitRepoBranch")
+            helperText = "Usually main or master. Each new commit on it is built within five minutes."
             bind(binder)
                 .trimmingConverter()
                 .validateNoWhitespaces()
                 .bind(MutableProject::gitRepoBranch)
         }
-        checkBox("Private repo: Shepherd clones it with a deploy key of the project's own, which you add to the repo. WARN: this can not be changed later.") {
+        checkBox("Private repository") {
             setId("gitRepoPrivate")
+            helperText = "Shepherd clones it with a deploy key of the project's own, which you add to the repo. Can't be changed later."
             isEnabled = creatingNew
             bind(binder).bind(MutableProject::gitRepoPrivate)
             if (creatingNew) {
@@ -158,79 +193,90 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
             colspan = 2
             isVisible = false
         }
-        h3("Owner & Project Admins") {
-            colspan = 2
-        }
-        textField("Project Owner Name. Note: Only Shepherd admin can create projects for someone else.") {
+
+        h3("People") { colspan = 2 }
+        textField("Owner") {
             setId("projectOwnerName")
+            helperText = "Only the Shepherd admin hands a project to someone else."
             isEnabled = isAdmin
             bind(binder).trimmingConverter().bind(MutableProject::projectOwnerName)
         }
-        emailField("How to reach the project owner in case the project needs to be modified/misbehaves. Shepherd mails the failed builds here.") {
+        emailField("Owner's e-mail") {
             setId("projectOwnerEmail")
+            helperText = "Failed builds are mailed here."
             isEnabled = isAdmin
             bind(binder).trimmingConverter().bind(MutableProject::projectOwnerEmail)
         }
-        simpleStringSetField("Additional project admins; will also receive notifications in case of failed builds") {
+        simpleStringSetField("Co-admins") {
             setId("additionalAdmins")
+            helperText = "E-mails of who else manages the project; they get the failed-build mails too."
+            hint = "name@vaadin.com"
+            colspan = 2
             newValueValidator = EmailValidator("Must be a valid e-mail address")
             isEnabled = isAdmin
             bind(binder).bind(MutableProject::projectAdmins)
+            isRequiredIndicatorVisible = false // never null, often empty
         }
-        h3("Build") {
+
+        h3("Build") { colspan = 2 }
+        span("Every build gets ${config.buildResources} and at most ${config.buildTimeoutMinutes} minutes.") {
+            addClassName("form-note")
             colspan = 2
         }
-        span("Every build gets ${config.buildResources} and at most ${config.buildTimeoutMinutes} minutes, the same for every project.") {
-            colspan = 2
-        }
-        namedVarSetField("Optional build-time environment variables, for what the repo must not commit, such as the Vaadin licence key VAADIN_OFFLINE_KEY. The buildpack sees them during the build; the app's image never holds them. Settings the repo can commit belong in its own .env file.") {
+        namedVarSetField("Build-time variables") {
             setId("buildEnv")
-            bind(binder).bind(MutableProject::buildEnv)
-        }
-        h3("Runtime") {
+            helperText = "For what the repo must not commit, such as the Vaadin licence key VAADIN_OFFLINE_KEY: " +
+                    "the build sees them, the app's image never holds them. What can be public goes in the repo's .env."
             colspan = 2
+            bind(binder).bind(MutableProject::buildEnv)
+            isRequiredIndicatorVisible = false // never null, often empty
         }
-        integerField("How much memory the project needs for running, in MB. Please try to keep the memory requirements as low as possible, " +
-                "so that we can host as many projects as possible. 256MB is a good default, but Spring Boot project may require 350MB or more. " +
-                "WARNING: This is a HARD limit for the app. If JVM asks for more, it will be hard-killed by the Linux OOM-killer, " +
-                "without any warning or any log message (only host OS dmesg will log this). Make sure your Procfile runs Java with the -Xmx???m VM argument; that way the app will crash with OutOfMemoryException which should be visible in the logs. " +
-                "The -Xmx value should be a bit lower value than the hard limit, to give a bit of room for JVM itself.") {
+
+        h3("Runtime") { colspan = 2 }
+        integerField("Memory (MB)") {
             setId("runtimeMemoryMb")
+            helperText = "A hard limit, at most $maxMemory MB: past it the app is killed without a word in its log. " +
+                    "Start Java with -Xmx about 50 MB lower. 256 MB suits a Vaadin app."
             bind(binder)
-                .withValidator(SerializablePredicate { it == null || it <= config.maxProjectRuntimeResources.memoryMb }, "Can not be larger than ${config.maxProjectRuntimeResources.memoryMb}")
+                .withValidator(SerializablePredicate { it == null || it <= maxMemory }, "Can not be larger than $maxMemory")
                 .bind(MutableProject::runtimeMemoryMb)
         }
-        bigDecimalField("Max CPU cores to use. 1 means 1 CPU core to be used. 1.0 is a good default.") {
+        bigDecimalField("CPU cores") {
             setId("runtimeCpu")
+            helperText = "At most $maxCpu; 1.0 is one core." + if (isAdmin) "" else " The admin sets it."
             isEnabled = isAdmin
             bind(binder)
-                .withValidator(SerializablePredicate { it == null || it <= config.maxProjectRuntimeResources.cpu.toBigDecimal() }, "Can not be larger than ${config.maxProjectRuntimeResources.cpu}")
+                .withValidator(SerializablePredicate { it == null || it <= maxCpu.toBigDecimal() }, "Can not be larger than $maxCpu")
                 .bind(MutableProject::runtimeCpu)
         }
-        namedVarSetField("Runtime environment variables, e.g. `SPRING_DATASOURCE_URL` to `jdbc:postgresql://postgres-service:5432/postgres`") {
+        namedVarSetField("Runtime variables") {
             setId("envVars")
-            bind(binder).bind(MutableProject::envVars)
-        }
-        h3("Publishing") {
+            helperText = "What the app sees when it runs, e.g. SPRING_PROFILES_ACTIVE. Shepherd sets PORT itself."
             colspan = 2
+            bind(binder).bind(MutableProject::envVars)
+            isRequiredIndicatorVisible = false // never null, often empty
         }
-        checkBox("Publish the project on the main domain, at `${ProjectId("project-id").mainDomainURL(host)}`.") {
+
+        h3("Publishing") { colspan = 2 }
+        publishOnMainDomain = checkBox("Publish at ${mainUrlOf(null)}") {
             setId("publishOnMainDomain")
+            colspan = 2
             bind(binder).bind(MutableProject::publishOnMainDomain)
         }
-        simpleStringSetField("Additional domains to publish to project at. Must not contain the main domain $host. E.g. `yourproject.com`. You need to configure your domain DNS record to point to $host IP address first!") {
+        simpleStringSetField("Additional domains") {
             setId("publishAdditionalDomains")
-            hint = "Enter your domain and press the PLUS button"
+            helperText = "E.g. yourproject.com, whose DNS points at $host first; never $host nor a subdomain of it."
+            hint = "yourproject.com"
+            colspan = 2
             newValueValidator = StringContainsNoWhitespacesValidator()
             bind(binder).bind(MutableProject::publishAdditionalDomains)
+            isRequiredIndicatorVisible = false // never null, often empty
         }
-        checkBox(
-            "Use https for additional domains. Only affects additional domains: if the project is published on the main domain ($host) then it always uses https. " +
-                    "If checked, the project is exposed on port 443 as https, and plain http on port 80 redirects there; each domain's https certificate is obtained automatically from Let's Encrypt. Make sure to configure your domain DNS record to point to $host IP address first! " +
-                    "If unchecked, the project is exposed on port 80 as plain http. This is " +
-                    "useful e.g. when CloudFlare unwraps https for us. Ignored if there are no additional domains."
-        ) {
+        checkBox("HTTPS on additional domains") {
             setId("publishAdditionalDomainsHttps")
+            helperText = "Each domain gets its Let's Encrypt certificate, and plain http redirects to https. " +
+                    "Untick it where something in front, such as Cloudflare, terminates https. The main domain is always https."
+            colspan = 2
             bind(binder).bind(MutableProject::publishAdditionalDomainsHttps)
         }
     }

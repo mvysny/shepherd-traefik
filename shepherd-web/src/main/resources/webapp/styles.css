@@ -1,12 +1,176 @@
-label[slot="label"] {
-    overflow-wrap: break-word;
-    white-space: break-spaces;
+/*
+ * The admin's look on top of Aura (AppShell): denser than Aura's default, since every page is a
+ * table or a form (D_admin_ui). Only --aura-* and --vaadin-* properties: Lumo's aren't loaded.
+ */
+html {
+    --aura-base-size: 14;
+    --aura-base-font-size: 14;
+    --aura-base-radius: 4;
 }
 
-/* The admin's build, at the foot of the menu (MainLayout). */
-.shepherd-version {
+/* The drawer (MainLayout): the brand on top, the signed-in user and the admin's build at the foot. */
+.drawer {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    box-sizing: border-box;
+    padding: var(--vaadin-padding-s);
+    gap: var(--vaadin-gap-s);
+}
+.brand {
+    display: flex;
+    align-items: center;
+    gap: var(--vaadin-gap-s);
+    padding: var(--vaadin-padding-s);
+}
+.brand-name {
+    font-weight: var(--aura-font-weight-semibold);
+    font-size: var(--aura-font-size-l);
+    line-height: var(--aura-line-height-s);
+}
+.drawer-user {
     margin-top: auto;
-    padding: var(--lumo-space-m);
-    font-size: var(--lumo-font-size-xs);
-    color: var(--lumo-secondary-text-color);
+    display: flex;
+    align-items: center;
+    gap: var(--vaadin-gap-s);
+    padding: var(--vaadin-padding-s);
+    min-width: 0;
+}
+.drawer-user .who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+}
+.shepherd-version {
+    padding: 0 var(--vaadin-padding-s) var(--vaadin-padding-s);
+    font-size: var(--aura-font-size-xs);
+    color: var(--vaadin-text-color-secondary);
+}
+/* Wide screens show the drawer for good, so the navbar has nothing left to hold. */
+vaadin-app-layout:not([overlay])::part(navbar) {
+    display: none;
+}
+
+/* Every page: a header with its title on the left and its actions on the right (PageHeader). */
+.page {
+    box-sizing: border-box;
+    padding: var(--vaadin-padding-l);
+    gap: var(--vaadin-gap-l);
+}
+.page-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--vaadin-gap-m);
+    width: 100%;
+}
+.page-header .heading {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vaadin-gap-xs);
+    flex: 1;
+    min-width: 0;
+}
+.page-header .title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--vaadin-gap-s);
+}
+.page-header h2 {
+    margin: 0;
+    font-size: var(--aura-font-size-xl);
+    line-height: var(--aura-line-height-xl);
+    overflow-wrap: anywhere;
+}
+.page-header .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--vaadin-gap-s);
+}
+
+.secondary {
+    color: var(--vaadin-text-color-secondary);
+    font-size: var(--aura-font-size-s);
+}
+.ellipsis {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mono, vaadin-grid::part(mono) {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: var(--aura-font-size-s);
+}
+
+/* The project grid's two-line cell: the id over the description (ProjectGrid). */
+.project-cell {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: var(--aura-line-height-s);
+}
+.project-cell .id {
+    font-weight: var(--aura-font-weight-semibold);
+    color: inherit;
+    text-decoration: none;
+}
+
+/* A two-column list of labels and values (SimpleKeyValueTable). */
+.kv {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: var(--vaadin-gap-s) var(--vaadin-gap-l);
+    align-items: baseline;
+}
+.kv > .key {
+    color: var(--vaadin-text-color-secondary);
+}
+.kv > .value {
+    overflow-wrap: anywhere;
+}
+
+/* Cards in a row that wraps on a narrow screen (the project page, the box page). */
+.cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: var(--vaadin-gap-l);
+    width: 100%;
+}
+.meter {
+    display: flex;
+    flex-direction: column;
+    gap: var(--vaadin-gap-xs);
+}
+.meter vaadin-progress-bar {
+    margin: 0;
+}
+
+/* Forms: a readable width, sections under a small heading, the buttons at the foot. */
+.form-page {
+    max-width: 880px;
+}
+vaadin-form-layout h3 {
+    margin: var(--vaadin-gap-m) 0 0;
+    font-size: var(--aura-font-size-l);
+}
+.form-note {
+    color: var(--vaadin-text-color-secondary);
+    font-size: var(--aura-font-size-s);
+}
+.form-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--vaadin-gap-s);
+    width: 100%;
+}
+
+/* The login page: the brand above the form. */
+.login-brand {
+    text-align: center;
+}
+.login-brand h1 {
+    margin: 0;
+    font-size: var(--aura-font-size-xl);
 }
