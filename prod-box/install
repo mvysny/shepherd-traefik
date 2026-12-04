@@ -37,6 +37,9 @@
 #                    the ACME directory both of Traefik's resolvers order from, written into .env at
 #                    every run. Default Let's Encrypt's production directory; the testbed passes
 #                    staging's, so that a test box never orders from production (D_wildcard_cert).
+#   SHEPHERD_INSTALL_BOX
+#                    set by ../install-box, which ships and starts the admin right after this script,
+#                    then runs shepherd-doctor: the steps printed at the end then leave both out.
 #
 # PREREQUISITES
 # -------------
@@ -382,17 +385,34 @@ fi
 # build is in place -----------------------------------------------------------------------------------------
 docker compose -f "$OPT_DIR/docker-compose.yaml" up -d traefik
 
-# --- What is left to the operator ----------------------------------------------------------------------------
-cat <<EOT
-
-Installed. Still by hand, until the installer does it:
-
-1. The admin, built on the dev box: from a checkout of this repo there, ./install-box ssh root@<this
-   box>. When it was ./install-box that ran this, the admin is next, with nothing to do. Its log:
-   journalctl -u shepherd-admin
-2. Sign in at https://admin.$host_dns as $(jq -r .adminEmail /etc/shepherd/config.json), with the password the admin
-   wrote at its first start: sudo cat /var/opt/shepherd/admin/admin-password
+# --- What is left to the operator: the admin's build and the doctor only when ../install-box isn't the one
+# running this, since it does both next; the sign-in through Google where config.json names its client,
+# with the password otherwise ---------------------------------------------------------------------------------
+admin_email=$(jq -r .adminEmail /etc/shepherd/config.json)
+echo
+if [[ -n "${SHEPHERD_INSTALL_BOX:-}" ]]; then
+  echo "Installed. The admin is next, then shepherd-doctor."
+else
+  cat <<EOT
+Installed, all but the admin, which is built on the dev box: from a checkout of this repo there,
+./install-box ssh root@<this box>. It starts the admin, whose log is journalctl -u shepherd-admin, and
+runs shepherd-doctor, which checks the box.
 EOT
+fi
+if [[ -n "$(jq -r '.googleSSOClientId // empty' /etc/shepherd/config.json)" ]]; then
+  cat <<EOT
+
+Sign in at https://admin.$host_dns through Google, as $admin_email. Should Google sign-in ever
+break, the password the admin wrote at its first start still lets you in:
+  sudo cat /var/opt/shepherd/admin/admin-password
+EOT
+else
+  cat <<EOT
+
+Sign in at https://admin.$host_dns as $admin_email, with the password the admin wrote at its
+first start: sudo cat /var/opt/shepherd/admin/admin-password
+EOT
+fi
 if [[ "$host_dns" == v-herd.app && ! -s "$TOKEN" ]]; then
   cat <<EOT
 
@@ -411,4 +431,3 @@ proves that mail leaves the box.
 EOT
 fi
 echo
-echo "Then try: shepherd-doctor, which checks the box, and shepherd-cli stats"

@@ -119,7 +119,7 @@ rm -rf "$dir.old"
 if [ -d "$dir" ]; then mv "$dir" "$dir.old"; fi
 mv "$in/prod-box" "$dir"
 rm -rf "$dir.old"
-'"$install_env"' SHEPHERD_CLOUDFLARE_TOKEN_FILE="$in/cloudflare-token" SHEPHERD_GMAIL_TOKEN_FILE="$in/gmail-token.json" "$dir/install" </dev/null
+'"$install_env"' SHEPHERD_INSTALL_BOX=1 SHEPHERD_CLOUDFLARE_TOKEN_FILE="$in/cloudflare-token" SHEPHERD_GMAIL_TOKEN_FILE="$in/gmail-token.json" "$dir/install" </dev/null
 rm -rf "$dist.old"
 if [ -d "$dist" ]; then mv "$dist" "$dist.old"; fi
 mv "$in/shepherd-web" "$dist"

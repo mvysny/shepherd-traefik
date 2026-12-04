@@ -26,14 +26,14 @@ machine:
 $ ./install-box ssh root@v-herd.app
 ```
 
-It pushes `prod-box/` to `/opt/shepherd` on the box and runs `install` there, then
-builds the admin here and starts it there. The box needs no checkout of the repo, and nothing
+It builds the admin here, pushes it with `prod-box/` to the box, where `prod-box/` becomes
+`/opt/shepherd`, and runs `install` there. The box needs no checkout of the repo, and nothing
 installed beforehand: `install` installs Docker itself. Both prompt for nothing and are safe to run
 again, since each step runs only when its result is missing.
 
-`install` starts Traefik and installs the admin's systemd unit, which `install-box` then starts,
-and **ends by printing a numbered list of manual follow-up steps**, the first sign-in among them.
-They are not optional, and not repeated here: work through them from the terminal.
+`install` starts Traefik and installs the admin's systemd unit, and **ends by printing what is left
+by hand**: the first sign-in, and the fix for a token the box lacks. `install-box` then starts the
+admin and runs `shepherd-doctor`, which checks the box and ends with `all well`.
 
 ## The first sign-in
 
