@@ -1057,3 +1057,51 @@ bullet in `R_traefik`.
   the images' total fell to 2.737 GB.
 - **It does not prove**: a deploy that lands during the doctor's run rather than before it; an app
   slow to listen, which a 5 s retry may not wait out (`D_doctor`).
+
+### dress-rehearsal — v-herd.app's first install at HEAD, against Let's Encrypt staging
+
+**Run 2026-12-04**, on the 8 GB VM reset to `fresh`, at `0f25cc9`, the doctor's wait for the first
+order added uncommitted mid-run: `TESTBED_DOMAIN=v-herd.app testbed/testbed install` with the dev
+box's Cloudflare and Gmail tokens. v-herd.app's branch had not run since *https-rehearsal*, before
+the admin moved onto the host and before the facelift, and the Gmail token's road through
+`install-box` never had. Checks from the dev box with `curl --resolve` and staging's root, as in
+*https-rehearsal*; the web admin through the SSH tunnel to the VM's `127.0.0.1:8080`.
+
+- **The install** took 176 s. `config.json` named Google's client and a quota of 6911 MB,
+  `MemTotal`'s 7935 MiB less 1024 (`D_quota`), which the Box page split into 2815 MB for the apps
+  beside the 4096 MB build. Both tokens landed, `gmail-token.json` root:shepherd 0440 and
+  `cloudflare-token` root 0400; the admin refreshed the Gmail token as it started, and
+  `shepherd-cli test-mail` sent.
+- **The doctor at the install's end failed the wildcard**: Traefik had started seconds before, and
+  stored the staging certificate 38 s after its start, `CN=v-herd.app`, SANs `*.v-herd.app` and
+  `v-herd.app`. A second run passed. Hence the doctor's wait, below.
+- **The routes to the admin on the host**: `admin.v-herd.app` 200 under the wildcard, verified
+  against staging's root; `/api/` and `/api/projects` Traefik's 404; the bare domain a 302 to the
+  guide; a name no router has, 404. Plain http to `admin.v-herd.app` or to an app is Traefik's 404,
+  only the bare domain having an http router; all of `.app` is HSTS-preloaded, so no browser asks.
+- **The facelift in production mode**: the login page with the Google button, which Google refused
+  at the tunnel's origin, "The given origin is not allowed for the given client ID", as it should;
+  signed in with the admin's password. The project list, a project's page and Box rendered, and a
+  project was created through the new form. A project's page shows a build's state only after a
+  reload: no page of the admin polls.
+- **Two of the owner's Vaadin apps**: `karibu`, `karibu-helloworld-application` on Gradle, from the
+  web form, built cold in 283 s; `boot-maven`, `vaadin-boot-example-maven`, from `shepherd-cli
+  create`, in 145 s. Both answered 200 at `https://<id>.v-herd.app/` under the wildcard, at about
+  120 MiB of their 256, `PORT=8080` in each container. The doctor: all well.
+- **The admin's memory under `-Xmx450m`**: 285 MiB RSS after its start, 341 MiB at its highest
+  (`VmHWM`) after both builds and the web admin, 317 MiB of it anonymous. Its cgroup peaked at
+  817 MB, the rest reclaimable file cache from the checkouts and slugs in `/var/tmp`. Traefik:
+  25 MiB.
+- **`install` again, on the live box**: 17 s, Traefik left running, `config.json`, the API token,
+  both tokens and the admin's password byte for byte the same, both apps answering, the doctor all
+  well.
+- **The doctor's wait**: `default_shepherd`'s certificates cleared from `acme.json` and Traefik
+  restarted, the doctor run at once waited and passed, "just ordered: Traefik started 6 s ago";
+  staging likely reused the account's authorization from the first order.
+- **`uninstall`** left no `/etc/shepherd`, `/var/opt/shepherd` or `.env`, no copy of either token
+  on the disk or in `/tmp`, `/run`, `/var/tmp` or `/root`, no container, volume or image, no user
+  `shepherd` and no unit.
+- **It does not prove**: production's issuance, a browser trusting the certificate, Google sign-in
+  and the Hetzner firewall (level 4); the doctor's wait through a fresh account's first order, which
+  the 6 s here didn't need; a failed build's mail through this token, which *build-mail* proved with
+  one copied in by hand; the admin's heap under many sessions.

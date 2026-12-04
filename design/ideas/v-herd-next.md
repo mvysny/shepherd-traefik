@@ -58,7 +58,8 @@ use buildpack builds and `https://<id>.<domain>`, nothing else:
   the dev box since 2026-12-02, and the order run from Let's Encrypt staging with it (`testing.md` →
   *https-rehearsal*).
 
-Rehearsed on the testbed first; the https half first runs on the real box, which stays disposable
+Rehearsed on the testbed first, last as v-herd.app at `0f25cc9` (`testing.md` → *dress-rehearsal*);
+the https half first runs on the real box, which stays disposable
 until the first colleague's project lands. Everything in the next paragraph waits until before
 v-herd.eu's projects move.
 
