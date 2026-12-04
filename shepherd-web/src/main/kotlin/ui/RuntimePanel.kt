@@ -5,6 +5,8 @@ import com.github.mvysny.karibudsl.v10.span
 import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.backend.Project
 import com.github.mvysny.shepherd.web.backend.ResourcesUsage
+import com.github.mvysny.shepherd.web.backend.formatCoresOf
+import com.github.mvysny.shepherd.web.backend.formatMbOf
 import com.github.mvysny.shepherd.web.ui.components.Logs
 import com.github.mvysny.shepherd.web.ui.components.Meter
 import com.github.mvysny.shepherd.web.ui.components.logLink
@@ -35,8 +37,8 @@ class RuntimePanel(project: Project) : Composite<Div>() {
             // a project deleted in another tab uses nothing, rather than failing every tick
             if (Services.get().descriptors.existsProject(id)) Services.get().projects.getRunMetrics(id) else ResourcesUsage.zero
         }) { usage ->
-            memory.show(usage.memoryMb.toDouble(), limits.memoryMb.toDouble(), "${usage.memoryMb} of ${limits.memoryMb} MB")
-            cpu.show(usage.cpu.toDouble(), limits.cpu.toDouble(), "${usage.cpu} of ${limits.cpu} cores")
+            memory.show(usage.memoryMb.toDouble(), limits.memoryMb.toDouble(), formatMbOf(usage.memoryMb, limits.memoryMb))
+            cpu.show(usage.cpu.toDouble(), limits.cpu.toDouble(), formatCoresOf(usage.cpu, limits.cpu))
         }
     }
 }

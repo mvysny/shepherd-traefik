@@ -3,6 +3,7 @@ package com.github.mvysny.shepherd.web.ui.components
 import com.github.mvysny.karibudsl.v10.VaadinDsl
 import com.github.mvysny.karibudsl.v10.init
 import com.github.mvysny.shepherd.web.backend.MemoryUsageStats
+import com.github.mvysny.shepherd.web.backend.formatMbOf
 import com.vaadin.flow.component.Composite
 import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.card.Card
@@ -26,7 +27,7 @@ fun (@VaadinDsl HasComponents).card(title: String, block: (@VaadinDsl Card).() -
  *
  * ```
  * val memory = meter("Memory")
- * memory.show(200.0, 256.0, "200 of 256 MB")
+ * memory.show(200.0, 256.0, formatMbOf(200, 256))   // 200 of 256 MB
  * ```
  */
 class Meter(label: String) : Composite<Div>() {
@@ -52,9 +53,9 @@ class Meter(label: String) : Composite<Div>() {
 
 fun (@VaadinDsl HasComponents).meter(label: String, block: (@VaadinDsl Meter).() -> Unit = {}): Meter = init(Meter(label), block)
 
-/** Shows [usage] as `768 of 6144 MB`. */
+/** Shows [usage] as `768 MB of 6 GB`. */
 fun Meter.show(usage: MemoryUsageStats) {
-    show(usage.usageMb.toDouble(), usage.limitMb.toDouble(), "${usage.usageMb} of ${usage.limitMb} MB")
+    show(usage.usageMb.toDouble(), usage.limitMb.toDouble(), formatMbOf(usage.usageMb, usage.limitMb))
 }
 
 /** A [Meter] showing [used] of [limit] as [text], for a page that draws it once. */

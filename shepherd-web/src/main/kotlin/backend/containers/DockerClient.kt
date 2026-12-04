@@ -144,16 +144,17 @@ internal object DockerClient {
     }
 
     /**
-     * @param stats e.g. `"0.16% 128.1MiB / 256MiB"` or `"0.20% 259MiB / 7.549GiB"`
+     * @param stats e.g. `"0.16% 128.1MiB / 256MiB"` or `"0.20% 259MiB / 7.549GiB"`; Docker's 100%
+     * is one core fully used.
      */
     internal fun parseContainerStats(stats: String): ResourcesUsage {
         val statsSplit = stats.splitByWhitespaces()
-        val cpuUsage = statsSplit[0].trimEnd('%').toFloat()
+        val cpuUsage = statsSplit[0].trimEnd('%').toFloat() / 100
         val memUsage = statsSplit[1]
         require(memUsage.endsWith("MiB") || memUsage.endsWith("GiB")) { "Unexpected: $stats: the memory value doesn't end with MiB or GiB" }
         var memoryUsage = statsSplit[1].dropLast(3).toFloat()
         if (memUsage.endsWith("GiB")) {
-            memoryUsage = memoryUsage * 1000
+            memoryUsage *= 1024
         }
         return ResourcesUsage(memoryMb = memoryUsage.toInt(), cpu = cpuUsage)
     }

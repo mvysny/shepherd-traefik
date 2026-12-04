@@ -12,6 +12,7 @@ import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.backend.ProjectView
+import com.github.mvysny.shepherd.web.backend.formatMb
 import com.github.mvysny.shepherd.web.host
 import com.github.mvysny.shepherd.web.ui.components.BuildBadge
 import com.vaadin.flow.component.HasComponents
@@ -97,7 +98,7 @@ class ProjectGrid : Grid<ProjectView>() {
             isSortable = true
             setTooltipGenerator { p -> p.project.owner.email }
         }
-        column({ p -> "${p.project.runtime.resources.memoryMb} MB" }) {
+        column({ p -> formatMb(p.project.runtime.resources.memoryMb) }) {
             key = "memory"
             setHeader("Memory")
             width = "100px"

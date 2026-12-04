@@ -33,12 +33,12 @@ class StatsTest {
     }
 
     @Test fun memoryUsageStatsToString() {
-        expect("256 Mb of 1024 Mb (25%)") { MemoryUsageStats(256, 1024).toString() }
-        expect("0 Mb of 0 Mb (0%)") { MemoryUsageStats(0, 0).toString() }
+        expect("256 MB of 1 GB (25%)") { MemoryUsageStats(256, 1024).toString() }
+        expect("0 of 0 MB (0%)") { MemoryUsageStats(0, 0).toString() }
     }
 
     @Test fun resourcesUsage() {
-        expect("Memory: 128 MB; CPU: 0.5 cores") { ResourcesUsage(128, 0.5f).toString() }
+        expect("128 MB of memory and 0.5 cores") { ResourcesUsage(128, 0.5f).toString() }
         assertThrows<IllegalArgumentException> { ResourcesUsage(-1, 0f) }
         assertThrows<IllegalArgumentException> { ResourcesUsage(0, -1f) }
     }

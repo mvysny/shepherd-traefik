@@ -140,7 +140,7 @@ class ProjectOverviewRouteTest : AbstractAppTest() {
         // the fake's every app takes 128 MB and half a core
         val runtime = _get<RuntimePanel>()
         runtime._expectOne<Span> { text = "128 of 256 MB" }
-        runtime._expectOne<Span> { text = "0.5 of 1.0 cores" }
+        runtime._expectOne<Span> { text = "0.5 of 1 core" }
     }
 
     @Test fun restart() {

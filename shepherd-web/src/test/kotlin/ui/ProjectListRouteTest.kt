@@ -58,7 +58,7 @@ class ProjectListRouteTest : AbstractAppTest() {
             Services.get().builder.build(id)
             MockVaadin.clientRoundtrip()
             expect("Queued") { (grid()._getCellComponent(1, "build") as BuildBadge).text }
-            expect("2 projects · apps take 512 of 6144 MB · 2 queued") { _get<BoxSummary>().text }
+            expect("2 projects · apps take 512 MB of 6 GB · 2 queued") { _get<BoxSummary>().text }
         } finally {
             Services.get().builder.cancel(id)
         }
@@ -85,7 +85,7 @@ class ProjectListRouteTest : AbstractAppTest() {
 
     @Test fun summary() {
         // my-fake-project2 waits in the queue of the fake's builder, which never runs
-        expect("2 projects · apps take 512 of 6144 MB · 1 queued") { _get<BoxSummary>().text }
+        expect("2 projects · apps take 512 MB of 6 GB · 1 queued") { _get<BoxSummary>().text }
     }
 
     @Test fun filter() {

@@ -4,12 +4,13 @@ import com.github.mvysny.karibudsl.v10.VaadinDsl
 import com.github.mvysny.karibudsl.v10.init
 import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.backend.Stats
+import com.github.mvysny.shepherd.web.backend.formatMbOf
 import com.vaadin.flow.component.Composite
 import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.html.Span
 
 /**
- * The box at a glance, one line for the project list: `3 projects · apps take 768 of 6144 MB ·
+ * The box at a glance, one line for the project list: `3 projects · apps take 768 MB of 6 GB ·
  * builder idle`; the box page has the rest. Empty until [refresh], which the owning route calls
  * wherever it reloads its own content.
  */
@@ -24,7 +25,7 @@ class BoxSummary : Composite<Span>() {
         val quota = stats.projectMemoryStats.projectRuntimeQuota
         content.text = listOf(
             if (stats.projectCount == 1) "1 project" else "${stats.projectCount} projects",
-            "apps take ${quota.usageMb} of ${quota.limitMb} MB",
+            "apps take ${formatMbOf(quota.usageMb, quota.limitMb)}",
             builder(stats),
         ).joinToString(" · ")
     }

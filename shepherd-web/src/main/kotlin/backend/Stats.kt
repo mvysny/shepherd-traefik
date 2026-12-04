@@ -5,7 +5,7 @@ import java.io.File
 
 /**
  * Resources the app uses.
- * @property memoryMb current memory usage, in megabytes.
+ * @property memoryMb current memory usage, in MiB as Docker counts it.
  * @property cpu CPU usage, relative to one core. 1 means 1 CPU core is fully used; 0.5 means that
  * half of one CPU core is used; 2 means that two CPU cores are fully utilized.
  */
@@ -23,7 +23,7 @@ data class ResourcesUsage(
         val zero: ResourcesUsage = ResourcesUsage(0, 0f)
     }
 
-    override fun toString(): String = "Memory: $memoryMb MB; CPU: $cpu cores"
+    override fun toString(): String = "${formatMb(memoryMb)} of memory and ${formatCores(cpu)}"
 }
 
 /**
@@ -53,8 +53,8 @@ data class Stats(
     companion object {
         fun calculate(config: Config, projects: List<Project>, builder: BuildWorker): Stats {
             val projectQuota: ProjectMemoryStats = ProjectMemoryStats.calculateQuota(config, projects)
-            val diskFreeSpaceMb = (File("/").freeSpace / 1000 / 1000).toInt()
-            val diskTotalSpaceMb = (File("/").totalSpace / 1000 / 1000).toInt()
+            val diskFreeSpaceMb = (File("/").freeSpace / MIB).toInt()
+            val diskTotalSpaceMb = (File("/").totalSpace / MIB).toInt()
             val diskUsage = MemoryUsageStats(diskTotalSpaceMb - diskFreeSpaceMb, diskTotalSpaceMb)
             val building = builder.getCurrentlyBeingBuilt()
             val buildQueue = builder.getQueue()
@@ -117,16 +117,17 @@ data class HostMemoryUsageStats(
             //Swap:     2147479552   107233280  2040246272
             val result = exec("free", "-b").lines()
             val memline = result[1].splitByWhitespaces()
-            val memory = MemoryUsageStats((memline[2].toLong() / 1000 / 1000).toInt(), (memline[1].toLong() / 1000 / 1000).toInt())
+            val memory = MemoryUsageStats((memline[2].toLong() / MIB).toInt(), (memline[1].toLong() / MIB).toInt())
             val swapline = result[2].splitByWhitespaces()
-            val swap = MemoryUsageStats((swapline[2].toLong() / 1000 / 1000).toInt(), (swapline[1].toLong() / 1000 / 1000).toInt())
+            val swap = MemoryUsageStats((swapline[2].toLong() / MIB).toInt(), (swapline[1].toLong() / MIB).toInt())
             return HostMemoryUsageStats(memory, swap)
         }
     }
 }
 
 /**
- * Represents a memory usage.
+ * Memory or disk in use against a limit, in MiB: the quota and `docker run -m` count binary, so the
+ * host's memory and disk do too.
  * @property usageMb the current memory usage.
  * @property limitMb max memory. May be 0, e.g. if the machine has no swap space.
  */
@@ -135,5 +136,7 @@ data class MemoryUsageStats(
     val usageMb: Int,
     val limitMb: Int
 ) {
-    override fun toString(): String = "$usageMb Mb of $limitMb Mb (${if (limitMb == 0) "0" else usageMb * 100 / limitMb}%)"
+    override fun toString(): String = "${formatMbOf(usageMb, limitMb)} (${if (limitMb == 0) "0" else usageMb * 100 / limitMb}%)"
 }
+
+private const val MIB = 1024L * 1024

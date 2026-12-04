@@ -256,7 +256,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         }
 
         h3("Build") { colspan = 2 }
-        span("Every build gets ${config.buildResources} and at most ${config.buildTimeoutMinutes} minutes.") {
+        span("Every build gets ${config.buildResources}, for at most ${config.buildTimeoutMinutes} minutes.") {
             addClassName("form-note")
             colspan = 2
         }

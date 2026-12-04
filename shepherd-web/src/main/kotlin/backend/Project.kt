@@ -91,7 +91,7 @@ data class Resources(
         val defaultRuntimeResources: Resources = Resources(memoryMb = 256, cpu = 1f)
     }
 
-    override fun toString(): String = "Memory: $memoryMb MB; CPU: $cpu cores"
+    override fun toString(): String = "${formatMb(memoryMb)} of memory and ${formatCores(cpu)}"
 }
 
 /**

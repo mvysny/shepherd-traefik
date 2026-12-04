@@ -38,7 +38,7 @@ class BuildsPanel : Composite<Div>() {
         table.removeAll()
         table.addRow("Building", building.ifEmpty { "—" })
         table.addRow("Queued", builder.getQueue().joinToString { it.id }.ifEmpty { "—" })
-        table.addRow("Each build", "${config.buildResources}; at most ${config.buildTimeoutMinutes} minutes")
+        table.addRow("Each build", "${config.buildResources}, for at most ${config.buildTimeoutMinutes} minutes")
     }
 }
 

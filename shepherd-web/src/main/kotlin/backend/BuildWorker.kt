@@ -216,7 +216,7 @@ class BuildWorker(
             builds.write(id, record)
             record = record.copy(sha = clone(project, tmp / "app", logFile))
             slug(project, config, tmp, logFile)
-            logFile.say("Deploying ${id.id}: ${(tmp / "slug.tar").fileSize() / 1_000_000} MB")
+            logFile.say("Deploying ${id.id}: ${formatMb((tmp / "slug.tar").fileSize() / 1024 / 1024)}")
             (tmp / "slug.tar").inputStream().use { containers.importSlug(id, it) }
             containers.restartProject(projects.getProjectInfo(id))
             logFile.say("Deployed ${id.id}")
@@ -298,7 +298,7 @@ class BuildWorker(
                 val oom = runCatching { cmd(listOf("docker", "inspect", "-f", "{{.State.OOMKilled}}", container), 1) }
                     .getOrDefault("").trim() == "true"
                 throw IOException(when {
-                    oom -> "the build ran out of its ${cap.memoryMb} MB"
+                    oom -> "the build ran out of its ${formatMb(cap.memoryMb)}"
                     rc == 124 || rc == 137 -> "the build ran past its $minutes-minute limit"
                     else -> "exit code $rc"
                 })
