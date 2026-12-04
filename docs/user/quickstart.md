@@ -25,8 +25,8 @@ one of the Vaadin Boot examples, which already have them:
      digits and `-`, at most 54 characters. Ids that start with `admin` or end in `-admin` are
      reserved. You can't change the id later either.
    - **The description**: what the project is, in a line.
-   - **The memory**: 320 MB, with `-Xmx128m` in your `Procfile`, is a good start for a Vaadin app.
-     See [Memory](project-settings.md#memory).
+   - **The memory**: 256 MB, with `-Xmx128m` in your `Procfile`, is a good start for a small Vaadin
+     demo. See [Memory](project-settings.md#memory).
 
    Leave the rest as it is, and save.
 3. **Wait for the first build.** It starts right away. The first build of a project takes about five

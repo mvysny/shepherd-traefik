@@ -41,8 +41,7 @@ web: env SERVER_PORT=$PORT java -Xmx128m -jar target/my-app.jar
   runs as it is: no pipes, no `&&`, no `*.jar`. A leading `VAR=value` makes the app fail to start, so
   put `env` in front of a command that needs a variable. Java's own classpath wildcard,
   `-cp target/*`, does work, since `java` expands it itself.
-- **Set `-Xmx`** about 170 MB under your project's memory, since Java takes that much besides its
-  heap: see [Memory](project-settings.md#memory).
+- **Set `-Xmx`**, and leave Java room for itself besides it: see [Memory](project-settings.md#memory).
 
 ### system.properties
 

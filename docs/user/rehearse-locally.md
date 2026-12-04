@@ -41,13 +41,15 @@ and a `BUILDPACK_URL` in your `.env` wins over either.
 
 ```bash
 docker commit rehearsal rehearsal-app
-docker run -d --name rehearsal-run --memory 320m -e PORT=8080 -p 8080:8080 rehearsal-app /start web
+docker run -d --name rehearsal-run --memory 256m --memory-swap 256m -e PORT=8080 -p 8080:8080 rehearsal-app /start web
 docker logs -f rehearsal-run
 ```
 
-`/start web` runs your `Procfile`'s `web:` line, as v-herd.app does. Open http://localhost:8080, and
-watch `docker stats rehearsal-run` while you click around: an app that idles close to its limit will
-be killed on v-herd.app (see [Memory](project-settings.md#memory)).
+`--memory-swap` equal to `--memory`, since v-herd.app has no swap: an app that runs out is killed
+there, not swapped.
+
+`/start web` runs your `Procfile`'s `web:` line, as v-herd.app does. Open http://localhost:8080 and
+click around. Whether the memory holds is [Size the memory](#size-the-memory), below.
 
 **4. Clean up:** `docker rm -f rehearsal rehearsal-run && docker rmi rehearsal-app`.
 
@@ -60,6 +62,38 @@ be killed on v-herd.app (see [Memory](project-settings.md#memory)).
 | `Procfile declares types -> web` | it says `web`. `No process types found` means the app never starts |
 | the app's log, for a Vaadin app | production mode is on, not a development server looking for Vite |
 | http://localhost:8080 | it answers |
+
+## Size the memory
+
+The worst case is a full heap on top of Java's own share ([Memory](project-settings.md#memory)).
+Rehearse exactly that, and a few minutes tell you whether the project's memory holds:
+
+1. **Run the app with its heap full from the start**, under the memory you mean to give the
+   project. Put your `Procfile`'s `-Xmx` value in `-Xms`:
+
+   ```bash
+   docker run -d --name rehearsal-run --memory 256m --memory-swap 256m -e PORT=8080 -p 8080:8080 \
+     -e JAVA_TOOL_OPTIONS="-Xms128m -XX:+AlwaysPreTouch" rehearsal-app /start web
+   ```
+
+   The log's `Picked up JAVA_TOOL_OPTIONS:` line shows that Java took them.
+2. **Use the app as its users would**, with as many sessions at once as you expect: a headless
+   browser such as Playwright, one browser context per session, through every view. `curl` can't
+   hold a Vaadin session.
+3. **Read the most it took:** `docker exec rehearsal-run cat /sys/fs/cgroup/memory.peak`, in bytes.
+   If the kernel killed it, `docker inspect rehearsal-run | grep OOMKilled` says `true`.
+4. **Give the project that peak plus 10 to 15 %.** Killed: raise the memory and run again. An
+   `OutOfMemoryError` in the log: raise `-Xmx`, and the memory with it.
+
+Your laptop may have fewer CPUs than v-herd.app's box, and then without `MALLOC_ARENA_MAX=2` in the
+`Procfile` it measures glibc's share low ([Memory](project-settings.md#memory)).
+
+**An agent can do this for you:** it knows your app. Ask it, for example:
+
+> Size my app's memory for v-herd.app. Ask me how many people will use it at once. Then follow
+> https://mvysny.github.io/shepherd-traefik/user/rehearse-locally.html#size-the-memory: rehearse the
+> build, run the app with its heap full, drive that many sessions through it with a headless browser,
+> and read the peak. Set `-Xmx` in the `Procfile`, and tell me what memory to give the project.
 
 ## What this doesn't tell you
 

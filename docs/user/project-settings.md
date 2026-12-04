@@ -13,25 +13,40 @@ the app.
 
 ## Memory
 
-The memory you give a project, at most 512 MB, is a hard limit. **If the app takes more, the Linux
-OOM killer kills it**, with no warning and no line in your app's log.
+The memory you give a project, at most 512 MB, is a hard limit. It holds Java's heap, which `-Xmx`
+caps, and what Java takes for itself besides the heap. The two fail differently when they run short:
 
-**Java takes up to about 170 MB besides its heap**, and `-Xmx` caps the heap alone. In a Vaadin 25
-CRUD demo on Java 21, class metadata, compiled code and the JVM's own tables came to about 130 MB,
-and glibc's `malloc` added 15 to 30 MB on top. So set `-Xmx` about 170 MB under the project's
-memory. A heap that fills up then fails with an `OutOfMemoryError`, which your app's log shows,
-before the kernel kills anything.
+- **The heap is too small:** Java throws an `OutOfMemoryError`, and your app's log shows it.
+- **Too little is left for Java itself:** the Linux OOM killer kills the app, with no warning and no
+  line in its log. It restarts over and over, and its log just stops.
 
-A demo's heap stays small: that CRUD demo kept about 25 MB of live data. **320 MB with `-Xmx128m` is
-a good start for a Vaadin app**, and demos on v-herd.app run on it. If the log shows an
-`OutOfMemoryError`, raise both by the same amount. A Spring Boot app loads more classes; give it
-400 MB with `-Xmx200m`.
+So be generous with Java's own share, and frugal with the heap.
 
-`env MALLOC_ARENA_MAX=2` in front of the command keeps `malloc`'s share down: it saved 14 MB in that
-demo.
+**Java's own share depends on what your app loads, not on how many people use it:** class metadata,
+compiled code and the JVM's own tables, plus what glibc's `malloc` keeps. Use grows the heap instead,
+by the size of each session. Rules of thumb, from the Vaadin demos on v-herd.app, on Java 21:
 
-Keep it as low as your app allows: every megabyte you take is one that nobody else's demo can use.
-[Rehearse locally](rehearse-locally.md) shows what your app takes.
+| Your app | Java's own share | Memory | `-Xmx` |
+|---|---|---|---|
+| a small Vaadin Boot demo | about 100 MB | 256 MB | `-Xmx128m` |
+| one that adds an ORM, REST, Kotlin or a few libraries | 150 to 170 MB | 320 MB | `-Xmx128m` |
+| Spring Boot | more; not measured yet | 400 MB | `-Xmx200m` |
+
+For more people at once, raise `-Xmx`, and the memory with it, by the size of a session times the
+sessions you expect at the same time. A Vaadin session takes from a few hundred KB to a few MB, so a
+demo rarely needs more than the table gives.
+
+**Always set `-Xmx`.** Without it the buildpack gives the heap 80 % of the memory, which leaves Java
+too little for itself.
+
+`env MALLOC_ARENA_MAX=2` in front of the command keeps `malloc`'s share down. It matters more on
+v-herd.app than on your laptop: glibc keeps more memory pools the more CPUs it sees, and your app sees
+all 16 of the box's, though it runs on one.
+
+These numbers move with the JDK, the libraries and your app. **Measure yours:**
+[Size the memory](rehearse-locally.md#size-the-memory) shows how, and an agent can do it for you.
+Keep the memory as low as your app allows: every megabyte you take is one that nobody else's demo can
+use.
 
 ## Runtime environment variables
 
