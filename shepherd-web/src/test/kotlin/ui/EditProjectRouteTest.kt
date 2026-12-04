@@ -136,6 +136,8 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<TextField> { id = "projectid" } ._setValue("my-unticked-project")
         _get<TextField> { id = "description" } ._setValue("A cool project")
         _get<TextField> { id = "gitRepoURL" } ._setValue("git@github.com:mvysny/shepherd-java-client.git")
+        _get<TextField> { id = "gitRepoBranch" } ._setValue("main")
+        _get<Checkbox> { id = "gitRepoPrivate" } ._setValue(false)
         _get<Button> { text = "Save" } ._click()
         _expectOne<Dialog>()
         expectNotifications("There are errors in the form: 'git@github.com:mvysny/shepherd-java-client.git' is an SSH URL, which takes a private repo: Shepherd clones it with a deploy key of the project's own")

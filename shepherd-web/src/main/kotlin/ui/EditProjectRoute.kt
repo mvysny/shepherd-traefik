@@ -20,12 +20,14 @@ import com.github.mvysny.karibudsl.v10.trimmingConverter
 import com.github.mvysny.karibudsl.v10.verticalLayout
 import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.web.backend.DeployKey
+import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.backend.Projects
 import com.github.mvysny.shepherd.web.GitUrlValidator
 import com.github.mvysny.shepherd.web.ProjectIdValidator
 import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.host
+import com.github.mvysny.shepherd.web.validate
 import com.github.mvysny.shepherd.web.security.checkProjectId
 import com.github.mvysny.shepherd.web.security.getCurrentUser
 import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
@@ -40,6 +42,7 @@ import com.github.mvysny.shepherd.web.ui.components.validateNoWhitespaces
 import com.vaadin.flow.component.HasComponents
 import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.checkbox.Checkbox
+import com.vaadin.flow.component.textfield.TextField
 import com.vaadin.flow.data.binder.Binder
 import com.vaadin.flow.data.validator.EmailValidator
 import com.vaadin.flow.function.SerializablePredicate
@@ -127,36 +130,41 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         ProjectId(if (id != null && ProjectId.isValid(id)) id else "project-id").mainDomainURL(host)
 
     private lateinit var publishOnMainDomain: Checkbox
+    private lateinit var branch: TextField
+    private lateinit var gitRepoPrivate: Checkbox
+    private lateinit var projectId: TextField
+    private lateinit var description: TextField
+    private lateinit var webPage: TextField
+
+    /** The value [fillInFrom] last put in each field, which the next URL replaces. */
+    private val filledIn = mutableMapOf<TextField, String>()
+
+    /**
+     * Fills in what the repository [url] tells: whether the repo is private, which an SSH URL alone
+     * is ([GitRepo]); the project ID and the home page; and from GitHub the description and the
+     * branch. A value the user typed stays, save the private tick.
+     */
+    private fun fillInFrom(url: String) {
+        if (GitUrlValidator.validate(url).isError) return
+        gitRepoPrivate.value = GitRepo.isSshUrl(url)
+        val info = Services.get().repoLookup.lookup(url)
+        fillIn(projectId, GitRepo.projectIdOf(url)?.id)
+        fillIn(webPage, GitRepo.webPageOf(url))
+        fillIn(description, info?.description?.takeIf { it.isNotBlank() })
+        fillIn(branch, info?.defaultBranch)
+    }
+
+    private fun fillIn(field: TextField, value: String?) {
+        if (field.value.isBlank() || field.value == filledIn[field]) {
+            field.value = value.orEmpty()
+            if (value == null) filledIn.remove(field) else filledIn[field] = value
+        }
+    }
 
     init {
         val isAdmin = getCurrentUser().isAdmin
         val maxMemory = config.maxProjectRuntimeResources.memoryMb
         val maxCpu = config.maxProjectRuntimeResources.cpu
-
-        h3("Project") { colspan = 2 }
-        textField("Project ID") {
-            setId("projectid")
-            if (creatingNew) {
-                helperText = "The app runs at ${mainUrlOf(null)}. Lowercase letters, digits and '-'. Can't be changed later."
-            }
-            isEnabled = creatingNew // can't change project ID
-            bind(binder)
-                .trimmingConverter()
-                .withValidator(ProjectIdValidator)
-                .bind(MutableProject::id)
-            addValueChangeListener { publishOnMainDomain.label = "Publish at ${mainUrlOf(it.value)}" }
-        }
-        textField("Description") {
-            setId("description")
-            helperText = "What the project is, in a line."
-            bind(binder).trimmingConverter().bind(MutableProject::description)
-        }
-        textField("Home page") {
-            setId("webpage")
-            helperText = "Where to read about the project. Empty: its git repository."
-            colspan = 2
-            bind(binder).trimmingConverter().bind(MutableProject::webpage)
-        }
 
         h3("Git repository") { colspan = 2 }
         textField("Repository URL") {
@@ -170,9 +178,13 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
                 .validateNoWhitespaces()
                 .withValidator(GitUrlValidator)
                 .bind(MutableProject::gitRepoURL)
-            addValueChangeListener { deployKeyPanel.gitRepoUrl = it.value }
+            addValueChangeListener {
+                deployKeyPanel.gitRepoUrl = it.value
+                // not when the binder reads a project in
+                if (it.isFromClient) fillInFrom(it.value.trim())
+            }
         }
-        textField("Branch") {
+        branch = textField("Branch") {
             setId("gitRepoBranch")
             helperText = "Usually main or master. Each new commit on it is built within five minutes."
             bind(binder)
@@ -180,7 +192,7 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
                 .validateNoWhitespaces()
                 .bind(MutableProject::gitRepoBranch)
         }
-        checkBox("Private repository") {
+        gitRepoPrivate = checkBox("Private repository") {
             setId("gitRepoPrivate")
             helperText = "Shepherd clones it with a deploy key of the project's own, which you add to the repo. Can't be changed later."
             isEnabled = creatingNew
@@ -192,6 +204,31 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         deployKeyPanel = deployKeyPanel {
             colspan = 2
             isVisible = false
+        }
+
+        h3("Project") { colspan = 2 }
+        projectId = textField("Project ID") {
+            setId("projectid")
+            if (creatingNew) {
+                helperText = "The app runs at ${mainUrlOf(null)}. Lowercase letters, digits and '-'. Can't be changed later."
+            }
+            isEnabled = creatingNew // can't change project ID
+            bind(binder)
+                .trimmingConverter()
+                .withValidator(ProjectIdValidator)
+                .bind(MutableProject::id)
+            addValueChangeListener { publishOnMainDomain.label = "Publish at ${mainUrlOf(it.value)}" }
+        }
+        description = textField("Description") {
+            setId("description")
+            helperText = "What the project is, in a line."
+            bind(binder).trimmingConverter().bind(MutableProject::description)
+        }
+        webPage = textField("Home page") {
+            setId("webpage")
+            helperText = "Where to read about the project. Empty: its git repository."
+            colspan = 2
+            bind(binder).trimmingConverter().bind(MutableProject::webpage)
         }
 
         h3("People") { colspan = 2 }

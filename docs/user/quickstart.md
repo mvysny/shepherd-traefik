@@ -16,12 +16,15 @@ one of the Vaadin Boot examples, which already have them:
 1. **Sign in** at [admin.v-herd.app](https://admin.v-herd.app) with your `@vaadin.com` Google account.
    Your first sign-in creates your account.
 2. **Create the project**: *Projects* → *New project*. Fill in:
+   - **The git repository URL**: the `https://` URL you would `git clone`. You can't change it later.
+     A private repo takes its SSH URL instead: see [Private repos](private-repos.md). The URL fills
+     in the project ID and the home page, and for a public GitHub repo the branch and the description
+     too; check them.
+   - **The branch** to follow, usually `main` or `master`.
    - **The project ID**: your app's name in its address, `https://<id>.v-herd.app`. Lowercase letters,
      digits and `-`, at most 54 characters. Ids that start with `admin` or end in `-admin` are
-     reserved. You can't change the id later.
-   - **The git repository URL**: the `https://` URL you would `git clone`. You can't change it later
-     either. A private repo takes its SSH URL instead: see [Private repos](private-repos.md).
-   - **The branch** to follow, usually `main` or `master`.
+     reserved. You can't change the id later either.
+   - **The description**: what the project is, in a line.
    - **The memory**: 256 MB is a good start for a Vaadin app. See [Memory](project-settings.md#memory).
 
    Leave the rest as it is, and save.

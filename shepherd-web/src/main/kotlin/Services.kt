@@ -5,6 +5,7 @@ import com.github.mvysny.shepherd.web.backend.BuildRecord
 import com.github.mvysny.shepherd.web.backend.BuildResult
 import com.github.mvysny.shepherd.web.backend.BuildWorker
 import com.github.mvysny.shepherd.web.backend.Config
+import com.github.mvysny.shepherd.web.backend.GitHubRepoLookup
 import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.github.mvysny.shepherd.web.backend.JsonUtils
 import com.github.mvysny.shepherd.web.backend.LocalFS
@@ -14,6 +15,8 @@ import com.github.mvysny.shepherd.web.backend.ProjectFolder
 import com.github.mvysny.shepherd.web.backend.ProjectId
 import com.github.mvysny.shepherd.web.backend.ProjectOwner
 import com.github.mvysny.shepherd.web.backend.ProjectRuntime
+import com.github.mvysny.shepherd.web.backend.RepoInfo
+import com.github.mvysny.shepherd.web.backend.RepoLookup
 import com.github.mvysny.shepherd.web.backend.Projects
 import com.github.mvysny.shepherd.web.backend.Resources
 import com.github.mvysny.shepherd.web.backend.StateFolder
@@ -50,6 +53,7 @@ import kotlin.io.path.writeText
  *
  * @property builder the box's builds; the fake's never starts, so a build asked for stays queued.
  * @property mail the box's mail, null while it has none; the fake logs each mail instead.
+ * @property repoLookup GitHub's; the fake knows `https://github.com/mvysny/vaadin-boot-example-maven` alone.
  */
 class Services private constructor(
     val fs: LocalFS,
@@ -57,6 +61,7 @@ class Services private constructor(
     val builder: BuildWorker,
     val userRegistry: UserRegistry,
     val mail: MailSender?,
+    val repoLookup: RepoLookup,
     private val fakeRoot: Path? = null,
 ) : Closeable {
     val projects: Projects = Projects(fs, containers, builder)
@@ -108,7 +113,10 @@ class Services private constructor(
             val seedAdmin = {
                 User(fakeConfig.adminEmail, "Martin Vysny", setOf(UserRoles.USER, UserRoles.ADMIN)).apply { setPassword("admin") }
             }
-            services = Services(fs, containers, BuildWorker(fs, containers, mail), UserRegistry(fs.stateFolder.users, seedAdmin), mail, root)
+            val repoLookup = RepoLookup { url ->
+                if (url == "https://github.com/mvysny/vaadin-boot-example-maven") RepoInfo("Vaadin example app running in Embedded Jetty", "master") else null
+            }
+            services = Services(fs, containers, BuildWorker(fs, containers, mail), UserRegistry(fs.stateFolder.users, seedAdmin), mail, repoLookup, root)
             seedBuiltProject(fs, containers, fakeProject)
         }
 
@@ -135,7 +143,7 @@ class Services private constructor(
             val containers = TraefikDockerRuntimeContainerSystem(config.hostDNS)
             val seedAdmin = randomPasswordAdmin(config.adminEmail, fs.stateFolder.adminPassword)
             val userRegistry = UserRegistry(fs.stateFolder.users, seedAdmin)
-            services = Services(fs, containers, BuildWorker(fs, containers, mail).start(), userRegistry, mail)
+            services = Services(fs, containers, BuildWorker(fs, containers, mail).start(), userRegistry, mail, GitHubRepoLookup())
         }
         val initialized: Boolean get() = services != null
         fun get(): Services = checkNotNull(services) { "App not initialized" }

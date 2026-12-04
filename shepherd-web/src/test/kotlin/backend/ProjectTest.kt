@@ -129,6 +129,7 @@ class GitRepoTest {
         "user@host.xz:path/to/repo.git",
         "host.xz:path/to/repo.git",
         "git@github.com:onuridrisoglu/mtk-ballpark.git",
+        "git@github.com:vaadin/skeleton_starter.git",
     )
     private val otherUrls = listOf(
         "https://github.com/mvysny/shepherd-java-client",
@@ -173,6 +174,25 @@ class GitRepoTest {
         expect("https://gitlab.vaadin.com/vaadin/sub/foo/-/settings/repository") { GitRepo("git@gitlab.vaadin.com:vaadin/sub/foo.git", "main", private = true).deployKeysPage }
         expect("https://gitlab.vaadin.com/vaadin/foo/-/settings/repository") { GitRepo("ssh://git@gitlab.vaadin.com:2222/vaadin/foo.git", "main", private = true).deployKeysPage }
         expect(null) { GitRepo("https://github.com/mvysny/foo", "main").deployKeysPage }
+    }
+
+    @Test fun projectIdOf() {
+        expect(ProjectId("vaadin-boot-example-gradle")) { GitRepo.projectIdOf("https://github.com/mvysny/vaadin-boot-example-gradle") }
+        expect(ProjectId("repo")) { GitRepo.projectIdOf("https://host.xz/path/to/repo.git/") }
+        expect(ProjectId("my-demo")) { GitRepo.projectIdOf("git@github.com:vaadin/My_Demo.git") }
+        expect(ProjectId("my-demo")) { GitRepo.projectIdOf("host.xz:--My..Demo--.git") }
+        expect(ProjectId("a".repeat(54))) { GitRepo.projectIdOf("git@github.com:vaadin/${"a".repeat(60)}.git") }
+        expect(null) { GitRepo.projectIdOf("git@github.com:vaadin/x.git") }
+        expect(null) { GitRepo.projectIdOf("git@github.com:vaadin/___.git") }
+    }
+
+    @Test fun webPageOf() {
+        expect("https://github.com/mvysny/foo") { GitRepo.webPageOf("https://github.com/mvysny/foo") }
+        expect("https://github.com/mvysny/foo") { GitRepo.webPageOf("https://github.com/mvysny/foo.git/") }
+        expect("http://host.xz/path/to/repo") { GitRepo.webPageOf("http://host.xz/path/to/repo.git") }
+        expect(null) { GitRepo.webPageOf("git@github.com:mvysny/foo.git") }
+        expect(null) { GitRepo.webPageOf("ssh://host.xz/path/to/repo.git/") }
+        expect(null) { GitRepo.webPageOf("git://host.xz/path/to/repo.git/") }
     }
 }
 

@@ -112,7 +112,7 @@ data class MutableProject(
             description = null,
             webpage = null,
             gitRepoURL = null,
-            gitRepoBranch = "main",
+            gitRepoBranch = null, // never a guess: a wrong one builds an old branch, and nobody notices
             gitRepoPrivate = false,
             projectOwnerName = owner.name,
             projectOwnerEmail = owner.email,

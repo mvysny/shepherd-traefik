@@ -160,7 +160,7 @@ data class GitRepo(
 
     companion object {
         // https://mirrors.edge.kernel.org/pub/software/scm/git/docs/git-clone.html#URLS
-        private val scpLikeSyntaxRegex = "([A-Za-z][A-Za-z0-9+.-]*@)?[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9+.\\-/~]*".toRegex()
+        private val scpLikeSyntaxRegex = "([A-Za-z][A-Za-z0-9+.-]*@)?[A-Za-z][A-Za-z0-9+.-]*:[A-Za-z0-9+._\\-/~]*".toRegex()
         private val sshSchemes = listOf("ssh://", "git+ssh://", "ssh+git://")
         /** What git still clones a remote repo over; rsync it no longer speaks. */
         private val remoteSchemes = setOf("https", "http", "git", "ssh", "git+ssh", "ssh+git")
@@ -203,6 +203,27 @@ data class GitRepo(
             val repo = path.trim('/').removeSuffix(".git")
             return if (host == "github.com") "https://github.com/$repo/settings/keys" else "https://$host/$repo/-/settings/repository"
         }
+
+        /**
+         * The project ID that the name of the repo at [url] makes, or null when it makes none:
+         *
+         * ```
+         * https://github.com/mvysny/vaadin-boot-example-gradle  → vaadin-boot-example-gradle
+         * git@github.com:vaadin/My_Demo.git                     → my-demo
+         * ```
+         */
+        fun projectIdOf(url: String): ProjectId? {
+            val name = url.trimEnd('/').substringAfterLast('/').substringAfterLast(':').removeSuffix(".git")
+            val id = name.lowercase().replace("[^a-z0-9]+".toRegex(), "-").trim('-').take(54).trimEnd('-')
+            return if (ProjectId.isValid(id)) ProjectId(id) else null
+        }
+
+        /**
+         * The page to read about the repo at an `http(s)://` [url], which is [url] without its `.git`;
+         * null for any other URL, whose page can't be told from it.
+         */
+        fun webPageOf(url: String): String? =
+            if (url.startsWith("https://") || url.startsWith("http://")) url.trimEnd('/').removeSuffix(".git") else null
 
         /** `git@github.com:owner/repo.git` and `ssh://git@github.com:22/owner/repo.git` → `github.com` to `owner/repo.git`. */
         private fun sshHostAndPath(url: String): Pair<String, String> {

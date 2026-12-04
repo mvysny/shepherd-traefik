@@ -17,11 +17,12 @@ repo at any time.
 2. **The git repository URL is the repo's SSH clone URL**, such as
    `git@github.com:vaadin/my-demo.git`. On GitHub: the repo's green **Code** button → **Local** →
    **SSH**. On GitLab: **Code** → **Clone with SSH**.
-3. **Tick *Private repo*.** The key appears at once, with a link to the repo's page for deploy keys.
+3. **The SSH URL ticks *Private repository*.** The key appears at once, with a link to the repo's
+   page for deploy keys.
 4. **Add the key to the repo**, as below, and come back to the form.
 5. **Save.** The first build clones the repo with the key.
 
-You can't change *Private repo* later, as you can't change the URL: to switch a project between
+You can't change *Private repository* later, as you can't change the URL: to switch a project between
 public and private, delete it and create it again.
 
 ## Adding the key on GitHub
