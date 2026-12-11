@@ -1,4 +1,4 @@
-# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys, the Gmail API and Google's refresh tokens, whom CI services mail, Ubuntu's unattended-upgrades and needrestart; and the PaaS products surveyed before building on it
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys, the Gmail API and Google's refresh tokens, whom CI services mail, Ubuntu's unattended-upgrades and needrestart, Heroku's dyno filesystem and its S3 add-ons; and the PaaS products surveyed before building on it
 
 What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
 is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
@@ -1532,6 +1532,48 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
 - GitLab mails a pipeline's result to the user who created the pipeline. **[docs]**
 - GitHub Actions notifies of a scheduled workflow's runs "the user who initially created the
   workflow". **[docs — GitHub, [Notifications for workflow runs](https://docs.github.com/en/actions/concepts/workflows-and-actions/notifications-for-workflow-runs)]**
+
+## R_heroku_storage — Heroku's dyno filesystem, and S3 through config vars and add-ons
+
+- Read on 2026-12-11: the Dev Center's *Dynos* (updated 2026-08-21), *Using AWS S3 to Store Static
+  Assets and File Uploads* (2025-09-10), *Bucketeer* (2024-04-15), *Cloudcube* (2021-04-20) and
+  *Active Storage on Heroku* (2024-12-05). **[docs]**
+- Each dyno's filesystem is "a fresh copy of the most recently deployed code", and what one dyno
+  writes no other dyno sees. ([source](https://devcenter.heroku.com/articles/dynos)) **[docs]**
+- "Any files written get discarded the moment the dyno stops or restarts, including automatic
+  restarts." ([source](https://devcenter.heroku.com/articles/dynos)) **[docs]**
+- A dyno restarts daily, and is replaced at every deploy: "Whenever you replace a dyno or
+  when it restarts, which happens daily, all files that aren't part of your application's slug are
+  lost." ([source](https://devcenter.heroku.com/articles/s3)) **[docs]**
+- The *Dynos* page names no persistent volume, attached disk or other way to keep a file, on Cedar
+  or on Fir. ([source](https://devcenter.heroku.com/articles/dynos)) **[docs]**
+- The S3 guide has the app's owner bring an AWS account of their own: an IAM user's credentials and
+  the bucket's name reach the app as the config vars `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`
+  and `S3_BUCKET_NAME`. ([source](https://devcenter.heroku.com/articles/s3)) **[docs]**
+- It describes two upload paths, from the browser straight to S3 or through the app, and warns that
+  large uploads through a single-threaded app block its web dynos and can cause request timeouts.
+  ([source](https://devcenter.heroku.com/articles/s3)) **[docs]**
+- For an owner without an AWS account, it points to the Bucketeer add-on.
+  ([source](https://devcenter.heroku.com/articles/s3)) **[docs]**
+- Bucketeer, run by C2 Industries, "manages your S3 credentials and account" and hands the app
+  `BUCKETEER_AWS_ACCESS_KEY_ID`, `BUCKETEER_AWS_SECRET_ACCESS_KEY`, `BUCKETEER_AWS_REGION` and
+  `BUCKETEER_BUCKET_NAME`. ([source](https://devcenter.heroku.com/articles/bucketeer)) **[docs]**
+- Its page shows the plans `hobbyist` at $5 a month and `standard` at $125.
+  ([source](https://devcenter.heroku.com/articles/bucketeer)) **[docs]**
+- Removing Bucketeer "will destroy all associated data and cannot be undone"; an export beforehand
+  is the owner's, with an S3 client. ([source](https://devcenter.heroku.com/articles/bucketeer)) **[docs]**
+- Cloudcube, run by CLOUDFORGED, gives an app a "cube": a key prefix inside its own shared buckets,
+  not a bucket, reached through `CLOUDCUBE_URL`, `CLOUDCUBE_ACCESS_KEY_ID` and
+  `CLOUDCUBE_SECRET_ACCESS_KEY`. ([source](https://devcenter.heroku.com/articles/cloudcube)) **[docs]**
+- A Cloudcube file is public when a directory named `public` appears anywhere in its path, and
+  private otherwise. ([source](https://devcenter.heroku.com/articles/cloudcube)) **[docs]**
+- Removing Cloudcube loses every file in the cube.
+  ([source](https://devcenter.heroku.com/articles/cloudcube)) **[docs]**
+- Rails' Active Storage keeps uploads on the local disk by default, where they "will not persist
+  after the application is restarted"; Heroku's guide moves them to S3, through Bucketeer's config
+  vars. ([source](https://devcenter.heroku.com/articles/active-storage-on-heroku)) **[docs]**
+- None of the five pages offers file storage that Heroku runs itself: a file outlives its dyno only
+  in the owner's AWS account or an add-on vendor's, and Heroku's part is the config vars. **[docs]**
 
 ## R_dokku — Dokku, as surveyed for retiring shepherd-traefik
 
