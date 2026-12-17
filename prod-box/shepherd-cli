@@ -11,7 +11,7 @@
 #   shepherd-cli show -p ID                   its descriptor, as JSON
 #   shepherd-cli create -f FILE               registers a project; a private one's deploy key comes last
 #   shepherd-cli update -f FILE               replaces a descriptor, rebuilding or restarting as needed
-#   shepherd-cli delete -p ID -y              deletes a project: its app, builds and build cache
+#   shepherd-cli delete -p ID -y              deletes a project: its app, /data, builds and build cache
 #   shepherd-cli logs -p ID                   its app's run log
 #   shepherd-cli metrics -p ID                its app's memory and CPU
 #   shepherd-cli restart -p ID                restarts its containers
@@ -26,6 +26,9 @@
 # FILE `-` is stdin, which a descriptor from the dev box takes:
 #
 #   ssh root@BOX shepherd-cli create -f - < PROJECT_ID.json
+#
+# `update` replaces the whole descriptor, so take FILE from a fresh `show`: one without
+# runtime.dataVolume, such as an older export, deletes the app's /data at the restart that follows.
 #
 # Exits 0 when done; 1 when the admin refuses, its reason on stderr, or can't be reached; 2 on a bad
 # command line.

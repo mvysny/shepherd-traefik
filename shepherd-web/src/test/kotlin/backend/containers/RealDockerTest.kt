@@ -31,12 +31,15 @@ class RealDockerTest {
         private val project = fakeProject.copy(id = ProjectId("shepherd-test-$suffix"))
         private val id = project.id
         private val slugProject = fakeProject.copy(id = ProjectId("shepherd-test-$suffix-slug"))
+        private val dataProject = fakeProject.copy(id = ProjectId("shepherd-test-$suffix-data"),
+            runtime = fakeProject.runtime.copy(dataVolume = true))
         private val runtimeImage = "shepherd-test-runtime-$suffix"
         private val system = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage)
 
         @BeforeAll @JvmStatic fun buildImages() {
             exec("docker", "pull", "-q", TRAEFIK_IMAGE)
             exec("docker", "tag", TRAEFIK_IMAGE, "shepherd/${id.id}:latest")
+            exec("docker", "tag", TRAEFIK_IMAGE, "shepherd/${dataProject.id.id}:latest")
             val dockerfile = """
                 FROM $TRAEFIK_IMAGE
                 RUN printf '#!/bin/sh\nexec /app/run\n' > /start && chmod +x /start
@@ -49,6 +52,7 @@ class RealDockerTest {
         @AfterAll @JvmStatic fun cleanup() {
             system.deleteProject(id)
             system.deleteProject(slugProject.id)
+            system.deleteProject(dataProject.id)
             exec("docker", "rmi", "-f", runtimeImage)
         }
 
@@ -160,6 +164,36 @@ class RealDockerTest {
         system.deleteBuildCache(id)
         expect("") { exec("docker", "volume", "ls", "--quiet", "--filter", "name=^$volume$").trim() }
         system.deleteBuildCache(id) // no volume: nothing to delete
+    }
+
+    @Test fun dataVolume() {
+        val did = dataProject.id
+        val volume = "data-${did.id}"
+        val container = "shepherd_${did.id}"
+        val volumeExists = { exec("docker", "volume", "ls", "--quiet", "--filter", "name=^$volume$").trim() == volume }
+        system.createProject(dataProject)
+        system.restartProject(dataProject)
+        expect(true) { volumeExists() }
+        // a new volume's root is herokuishuser's, not root's
+        expect("32767:32767") { exec("docker", "exec", container, "stat", "-c", "%u:%g", "/data").trim() }
+        exec("docker", "exec", container, "sh", "-c", "echo kept > /data/file")
+
+        // a restart keeps the files, and the owner of the root
+        exec("docker", "exec", container, "chown", "0:0", "/data")
+        system.restartProject(dataProject)
+        expect("kept\n") { exec("docker", "exec", container, "cat", "/data/file") }
+        expect("32767:32767") { exec("docker", "exec", container, "stat", "-c", "%u:%g", "/data").trim() }
+
+        // cleared: the restart deletes it
+        system.restartProject(dataProject.copy(runtime = dataProject.runtime.copy(dataVolume = false)))
+        expect(false) { volumeExists() }
+        expect(true) { system.isProjectRunning(did) }
+
+        // ticked again, the volume starts empty; the project's delete takes it along
+        system.restartProject(dataProject)
+        expect("") { exec("docker", "exec", container, "ls", "-A", "/data") }
+        system.deleteProject(did)
+        expect(false) { volumeExists() }
     }
 
     @Test fun getBuildImage() {

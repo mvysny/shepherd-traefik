@@ -120,3 +120,7 @@ $ shepherd-cli update -f /root/PROJECT_ID.json && rm /root/PROJECT_ID.json
 ```
 
 That way Shepherd sees what changed, and restarts or rebuilds the project only if the change needs it.
+
+Export it afresh each time. The file replaces the whole descriptor, and one without
+`"dataVolume": true` under `runtime`, such as an older export of a project whose owner has since
+ticked *Keep /data across builds*, deletes the app's `/data` at the restart that follows.

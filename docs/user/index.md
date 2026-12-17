@@ -33,9 +33,10 @@ colleagues. Anyone with a `@vaadin.com` Google account can host apps there. Your
   [Custom domains](project-settings.md#custom-domains).
 - **Public repos, and private ones on GitHub and gitlab.vaadin.com**, which v-herd.app clones with
   a read-only key you add to the repo: see [Private repos](private-repos.md).
-- **No database**, and **no backups**. Your app's disk is a fresh copy of the build at every deploy, and
-  the box itself is not backed up. Keep your code in git, and keep nothing on v-herd.app you can't
-  rebuild.
+- **No database**, and **no backups**. Your app's disk is a fresh copy of the build at every deploy,
+  except a `/data` folder you can ask for: see
+  [Files that outlive a deploy](project-settings.md#files-that-outlive-a-deploy). The box itself is
+  not backed up. Keep your code in git, and keep nothing on v-herd.app you can't lose.
 
 ## The pages
 

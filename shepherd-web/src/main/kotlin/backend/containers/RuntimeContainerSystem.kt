@@ -2,6 +2,7 @@ package com.github.mvysny.shepherd.web.backend.containers
 
 import com.github.mvysny.shepherd.web.backend.Project
 import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ProjectRuntime
 import com.github.mvysny.shepherd.web.backend.ResourcesUsage
 import java.io.InputStream
 
@@ -20,7 +21,7 @@ interface RuntimeContainerSystem {
 
     /**
      * Kills all project's running containers and deletes all files & resources
-     * used by the project. Does nothing if the project containers aren't running and
+     * used by the project, its data volume included. Does nothing if the project containers aren't running and
      * there are no resources to clean up.
      *
      * The project exists, but the main container may not be running or not even created yet (e.g. if no build passed yet).
@@ -59,6 +60,9 @@ interface RuntimeContainerSystem {
      *
      * May be called when the main container is not running yet or does not even exist yet - in such case the container
      * should simply be started.
+     *
+     * The app gets its data volume, created when missing, while [ProjectRuntime.dataVolume] is set; a restart
+     * without it deletes the volume.
      */
     fun restartProject(project: Project)
 

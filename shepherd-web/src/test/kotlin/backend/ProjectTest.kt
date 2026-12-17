@@ -85,6 +85,13 @@ class ProjectTest {
         expect(serializedJson) { fakeProject.toJson() }
         expect(serializedJson2) { fakeProject2.toJson() }
     }
+    @Test fun `a data volume in json`() {
+        // a descriptor saved before the field existed
+        expect(false) { Project.fromJson(serializedJson).runtime.dataVolume }
+        val ticked = fakeProject.copy(runtime = fakeProject.runtime.copy(dataVolume = true))
+        expect(true, ticked.toJson()) { ticked.toJson().contains(""""runtime":{"resources":{"memoryMb":256,"cpu":1.0},"dataVolume":true}""") }
+        expect(ticked) { Project.fromJson(ticked.toJson()) }
+    }
     @Test fun `json deserialization`() {
         expect(fakeProject) { Project.fromJson(serializedJson) }
         expect(fakeProject2) { Project.fromJson(serializedJson2) }

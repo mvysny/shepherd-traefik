@@ -23,7 +23,11 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
     override fun deleteProject(id: ProjectId) {
         projects.remove(id)
         running.remove(id)
+        dataVolumes.remove(id)
     }
+
+    /** The projects with a data volume: [restartProject] adds and removes them, [deleteProject] removes them. */
+    val dataVolumes: MutableSet<ProjectId> = mutableSetOf()
 
     /** The projects with a build cache, which a test adds by hand and [deleteBuildCache] removes. */
     val buildCaches: MutableSet<ProjectId> = mutableSetOf()
@@ -40,6 +44,7 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
     override fun restartProject(project: Project) {
         check(project.id in projects) { "${project.id} doesn't exist" }
         running[project.id] = project
+        if (project.runtime.dataVolume) dataVolumes.add(project.id) else dataVolumes.remove(project.id)
     }
 
     /** Each project's last slug [importSlug] took, read whole. */

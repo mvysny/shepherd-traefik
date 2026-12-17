@@ -66,6 +66,13 @@ class EditProjectRouteTest : AbstractAppTest() {
         expect("foobar") { project.gitRepo.branch }
     }
 
+    @Test fun tickDataVolume() {
+        _get<Checkbox> { id = "dataVolume" } ._setValue(true)
+        _get<Button> { text = "Save & Apply" } ._click()
+        _expectOne<ProjectOverviewRoute>()
+        expect(true) { Services.get().projects.list()[0].project.runtime.dataVolume }
+    }
+
     @Test fun createProjectAllFieldsEnabled() {
         navigateTo<ProjectListRoute>()
         _get<Button> { text = "New project" } ._click()

@@ -8,7 +8,8 @@ set -euo pipefail
 # drops from Traefik's acme.json the certificates of custom domains no project lists any more,
 # restarting Traefik if it dropped one. Takes no arguments and reads no env variables. Safe to run
 # repeatedly; a build after a purge is simply a cold build, and pulls the herokuish image again. A
-# volume or image a build is using right now stays until the next run.
+# volume or image a build is using right now stays until the next run. A project's data-<id>, the
+# files its app keeps, it never touches: no prune here takes a named volume (D_data_volume).
 #
 # USAGE
 # -----

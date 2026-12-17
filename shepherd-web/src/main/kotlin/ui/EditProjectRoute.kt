@@ -22,6 +22,7 @@ import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.web.backend.DeployKey
 import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ProjectRuntime
 import com.github.mvysny.shepherd.web.backend.Projects
 import com.github.mvysny.shepherd.web.GitUrlValidator
 import com.github.mvysny.shepherd.web.ProjectIdValidator
@@ -293,6 +294,13 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
             colspan = 2
             bind(binder).bind(MutableProject::envVars)
             isRequiredIndicatorVisible = false // never null, often empty
+        }
+        checkBox("Keep ${ProjectRuntime.DATA_DIR} across builds") {
+            setId("dataVolume")
+            helperText = "What the app writes under ${ProjectRuntime.DATA_DIR} survives builds and restarts; point its data folder there. " +
+                    "Clearing this deletes it at the app's next restart. Nothing is backed up."
+            colspan = 2
+            bind(binder).bind(MutableProject::dataVolume)
         }
 
         h3("Publishing") { colspan = 2 }

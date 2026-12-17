@@ -901,6 +901,24 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
 - Docker's maintainers call it "a known limitation of file-mounts", "not fixable"
   ([moby/moby#15793](https://github.com/moby/moby/issues/15793)). **[docs, read 2026-12-01]**
 
+## R_named_volume — A named volume: its root's owner, a volume in use, and what the prunes keep
+
+- `docker run -v <name>:<path>` creates a named volume that doesn't exist yet. **[verified
+  2026-12-17, Docker 29.1.3]**
+- Mounted where the image has no such folder, a new volume's root is root's, mode 0755: a process
+  under another uid can't write to it. **[verified 2026-12-17, Docker 29.1.3]**
+- Where the image has the folder, Docker gives the volume's root that folder's owner while the volume
+  is empty, at every mount, and leaves a volume that holds a file alone. A new volume took uid 32767
+  from an image folder owned by it; an empty volume chowned to 32767 went back to root under an image
+  whose folder was root's; one holding a file kept 32767 under that image. **[verified 2026-12-17,
+  Docker 29.1.3]**
+- `docker volume rm --force` refuses a volume that a stopped container uses, "volume is in use",
+  exit 1; on a volume that doesn't exist it exits 0. **[verified 2026-12-17, Docker 29.1.3]**
+- `docker system prune` removes no named volume: `--volumes` adds anonymous ones alone, and
+  `docker volume prune` takes named ones only with `--all`, since API 1.42
+  ([volume prune](https://docs.docker.com/reference/cli/docker/volume/prune/)). **[docs, read
+  2026-12-17]**
+
 ## R_traefik — Traefik: an unreachable backend, and a container's port
 
 - With Traefik (`traefik:v3.7.10`, `--providers.docker`) on Docker's default bridge and an app on a

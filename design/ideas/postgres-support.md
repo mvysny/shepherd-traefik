@@ -30,7 +30,7 @@ is ever migrated**: the old boxes' Postgres data dies with them.
   pinned box-wide, `--restart always`, a memory limit, on `<id>.shepherd` only. Started before the
   app; the app's restart policy covers the seconds before Postgres accepts connections.
 - **Its data in a volume**, `psql-<id>`, so that a container recreate keeps it, with the lifecycle
-  `project-volume.md` builds first for a volume of files. Since the 18 image,
+  `D_data_volume` gives a volume of files. Since the 18 image,
   the data lives under `/var/lib/postgresql/<major>/docker` and the volume belongs at
   `/var/lib/postgresql` **[unverified]**.
 - **Keep Traefik off it**: Traefik's Docker provider exposes every container by default, so without

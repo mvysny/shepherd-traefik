@@ -102,6 +102,28 @@ class ProjectsTest {
         expect(setOf(id)) { worker.getQueue() }
     }
 
+    @Test fun dataVolume() {
+        projects.create(fakeProject)
+        worker.takeNext()
+        projects.restart(id)
+        expect(setOf()) { containers.dataVolumes }
+
+        // ticked: a restart, which creates it; no build
+        val ticked = fakeProject.copy(runtime = fakeProject.runtime.copy(dataVolume = true))
+        projects.update(ticked)
+        expect(setOf(id)) { containers.dataVolumes }
+        expect(setOf()) { worker.getQueue() }
+
+        // cleared: the restart deletes it
+        projects.update(fakeProject)
+        expect(setOf()) { containers.dataVolumes }
+
+        // the project's delete takes it along
+        projects.update(ticked)
+        projects.delete(id)
+        expect(setOf()) { containers.dataVolumes }
+    }
+
     @Test fun needsProjectRebuild() {
         expect(false) { Projects.needsProjectRebuild(fakeProject, fakeProject) }
         expect(false) { Projects.needsProjectRebuild(fakeProject.copy(description = "new"), fakeProject) }

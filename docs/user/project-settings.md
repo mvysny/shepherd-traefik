@@ -8,8 +8,8 @@ nav_order: 4
 
 Everything you can set on a project lives in the admin: *Projects* → your project →
 *Edit*. *Save & Apply* takes effect right away. A change to the branch or the build-time
-variables starts a new build; a change to the memory, the runtime variables or the domains restarts
-the app.
+variables starts a new build; a change to the memory, the runtime variables, `/data` or the domains
+restarts the app.
 
 ## Memory
 
@@ -52,6 +52,26 @@ use.
 
 Variables your app sees when it runs, such as a URL or a feature flag. v-herd.app sets `PORT`
 itself.
+
+## Files that outlive a deploy
+
+Your app's disk is a fresh copy of the build at every deploy and every settings change: whatever the
+app wrote is gone. Tick *Keep /data across builds*, and the app gets one folder, `/data`, that stays
+through builds, settings changes and restarts of the box.
+
+- **Point your app's data folder at `/data`**, with a runtime variable your app reads, such as
+  `DATA_DIR=/data`. The path is the same for every project and can't be changed.
+- **`/data` starts empty**, and your app can write to it. Files it needs there to start with, it copies
+  at its first start itself: from a start script committed to the repo, or in its own code, since the
+  [Procfile](prepare-your-repo.md#the-procfile) runs no `&&`.
+- **Keep what comes from the repo out of `/data`.** A file copied there once stays as it was, and the
+  next commit's version never reaches it; read such files from the build instead.
+- **One copy of your app runs at a time**: the old one stops before the new one starts, so a lock
+  file, H2's for one, is safe.
+- **Clearing the tick deletes `/data`** at the app's next restart, which *Save & Apply* starts right
+  away. Deleting the project deletes it too.
+- **Nothing is backed up, and the disk is everyone's.** Keep only what you can lose, and keep it small;
+  an export in the app itself is your backup.
 
 ## Build-time environment variables
 

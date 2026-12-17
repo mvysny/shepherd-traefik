@@ -1204,3 +1204,27 @@ Docker, runc and systemd did is research: `R_swap`.
   apps answered through Traefik.
 - **It does not prove**: the box under real memory pressure, the admin's cold pages swapped out;
   whether 4 GB fits, which only the box's use over weeks shows.
+
+### data-volume — a project's `/data` through a rebuild, a restart and a reboot, then deleted
+
+**Run 2026-12-17**, on the 8 GB VM reset to `fresh`, at `608b550` with the change uncommitted:
+`testbed/testbed install`, then `data` and `other`, two copies of `testbed/hello-maven` from
+`git daemon`, `data` registered with `"dataVolume": true` and `DATA_DIR=/data`. The app appends a
+line to `$DATA_DIR/starts` at every start, failing where it can't, and its page reads `starts=N`.
+What Docker did is research: `R_named_volume`.
+
+- **The first build**: `data` answered `starts=1`. `data-data` held `starts`, the volume's root
+  herokuishuser's, 32767, 0755, and the file too; no container was left from the chown. `other`
+  answered `starts=unset`: no mount, no `/data`.
+- **Kept**: a commit and its build, `starts=2`; a runtime variable changed through `shepherd-cli
+  show`, `jq` and `update`, a restart with no build, `starts=3`; a reboot of the VM, `starts=4`.
+  `shepherd-clearcache` removed both `cache-` volumes and left `data-data`.
+- **Deleted**: the tick cleared through the same recipe, `DATA_DIR` with it, restarted the app with
+  no mount and left no `data-data`. Ticked again, the app started on an empty volume, `starts=1`; a
+  restart of `other` left it alone; `shepherd-cli delete` removed it. `data` registered again under
+  the same id started on an empty one, `starts=1`, and the doctor was all well.
+- **`uninstall`**, with `data` ticked and built, left no volume.
+- **The reboot took ten minutes**: shutdown waited on `unattended-upgrades.service`, finishing its
+  first run on the fresh box, not on Docker or the admin.
+- **It does not prove**: the tick cleared on an app that isn't running, which builds first; the web
+  admin's tick box, which `EditProjectRouteTest` drives; an app filling the disk.

@@ -62,6 +62,19 @@ class TraefikDockerRuntimeContainerSystemTest {
             "shepherd/vaadin-boot-example-gradle:latest")) { c.calculateDockerRunCommand(p) }
     }
 
+    @Test fun dataVolume() {
+        val c = TraefikDockerRuntimeContainerSystem("v-herd.app")
+        val ticked = fakeProject.copy(runtime = fakeProject.runtime.copy(dataVolume = true))
+        val cmdline = c.calculateDockerRunCommand(ticked)
+        expect(listOf("--cpus", "1.0", "-v", "data-vaadin-boot-example-gradle:/data", "-e")) {
+            cmdline.subList(cmdline.indexOf("--cpus"), cmdline.indexOf("-e") + 1)
+        }
+        expect(false) { c.calculateDockerRunCommand(fakeProject).contains("-v") }
+        // the tick, set or cleared, restarts the app
+        expect(true) { c.updateProjectConfig(ticked, fakeProject) }
+        expect(true) { c.updateProjectConfig(fakeProject, ticked) }
+    }
+
     @Test fun runtimeEnvVarsSortedByName() {
         val c = TraefikDockerRuntimeContainerSystem("v-herd.app")
         val p = withEnv("SPRING_PROFILES_ACTIVE" to "prod", "DB_PASSWORD" to "s3cret")

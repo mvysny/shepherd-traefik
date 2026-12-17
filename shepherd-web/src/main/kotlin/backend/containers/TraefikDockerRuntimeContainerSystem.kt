@@ -24,6 +24,7 @@ class TraefikDockerRuntimeContainerSystem(
     private val ProjectId.dockerContainerName: String get() = "shepherd_${id}"
     private val ProjectId.dockerPostgresContainerName: String get() = "shepherd_${id}_psql"
     private val ProjectId.dockerImageName: String get() = "shepherd/${id}"
+    private val ProjectId.dockerDataVolumeName: String get() = "data-${id}"
 
     override fun createProject(project: Project) {
         require(project.additionalServices.isEmpty()) { "Additional services not yet supported" }
@@ -44,6 +45,8 @@ class TraefikDockerRuntimeContainerSystem(
     override fun deleteProject(id: ProjectId) {
         DockerClient.killIfExists(id.dockerContainerName)
         DockerClient.killIfExists(id.dockerPostgresContainerName)
+        // At once, never at a weekly prune (D_data_volume).
+        deleteDataVolume(id)
         // The weekly prune removes only dangling images, and a project registered later under the
         // same id would run this one's image until its first build passed.
         DockerClient.rmiIfExists("${id.dockerImageName}:latest")
@@ -56,6 +59,26 @@ class TraefikDockerRuntimeContainerSystem(
     override fun deleteBuildCache(id: ProjectId) {
         // --force: a missing volume is no error.
         exec("docker", "volume", "rm", "--force", "cache-${id.id}")
+    }
+
+    /**
+     * Creates the project's `data-<id>` if it is missing, and hands its root to herokuishuser, whom
+     * the app runs as: a new volume's root is root's, since no app image holds [ProjectRuntime.DATA_DIR]
+     * (`D_data_volume`). The chown runs at every restart, so one that failed is redone by the next.
+     */
+    private fun ensureDataVolume(id: ProjectId) {
+        // docker run creates a missing named volume.
+        exec("docker", "run", "--rm", "--user", "root", "--network", "none", "--label", "traefik.enable=false",
+            "-v", "${id.dockerDataVolumeName}:${ProjectRuntime.DATA_DIR}", "--entrypoint", "chown",
+            runtimeImage, "$HEROKUISH_UID:$HEROKUISH_UID", ProjectRuntime.DATA_DIR)
+    }
+
+    /**
+     * Deletes the project's `data-<id>`; does nothing if there is none.
+     * @throws ExecException if a container still uses it.
+     */
+    private fun deleteDataVolume(id: ProjectId) {
+        exec("docker", "volume", "rm", "--force", id.dockerDataVolumeName)
     }
 
     override fun updateProjectConfig(newProject: Project, oldProject: Project): Boolean {
@@ -81,6 +104,9 @@ class TraefikDockerRuntimeContainerSystem(
         cmdline.addAll(listOf("--network", project.id.dockerNetworkName)) // every project has its own network.
         // configure runtime resources
         cmdline.addAll(listOf("-m", "${project.runtime.resources.memoryMb}m", "--cpus", project.runtime.resources.cpu.toString()))
+        if (project.runtime.dataVolume) {
+            cmdline.addAll(listOf("-v", "${project.id.dockerDataVolumeName}:${ProjectRuntime.DATA_DIR}"))
+        }
         cmdline.addAll(listOf("-e", "PORT=${ProjectRuntime.PORT}"))
         // Sorted, so that updateProjectConfig sees a reordered map as no change.
         project.runtime.envVars.toSortedMap().forEach { (name, value) ->
@@ -121,10 +147,22 @@ class TraefikDockerRuntimeContainerSystem(
     }
 
     override fun restartProject(project: Project) {
+        // Before the kill, so that a failure leaves the running app as it was.
+        if (project.runtime.dataVolume) {
+            ensureDataVolume(project.id)
+        }
         // no need to kill the associated databases; only kill & restart the main container.
         DockerClient.killIfExists(project.id.dockerContainerName)
         if (project.additionalServices.none { it.type == ServiceType.Postgres }) {
             DockerClient.killIfExists(project.id.dockerPostgresContainerName)
+        }
+        if (!project.runtime.dataVolume) {
+            // After the kill: Docker removes no volume a container uses.
+            try {
+                deleteDataVolume(project.id)
+            } catch (e: ExecException) {
+                log.warn("Couldn't delete ${project.id.dockerDataVolumeName}; the project's next restart will try again", e)
+            }
         }
 
         // @todo if the project now uses a database, start the database as well.
@@ -191,5 +229,8 @@ class TraefikDockerRuntimeContainerSystem(
 
         /** Traefik's HTTP-01 resolver, which `prod-box/docker-compose.yaml` declares under this name. */
         private const val CUSTOM_DOMAINS_RESOLVER = "custom_domains"
+
+        /** herokuishuser's uid and gid, which `prod-box/runtime/Dockerfile` fixes. */
+        private const val HEROKUISH_UID = 32767
     }
 }

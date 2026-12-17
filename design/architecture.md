@@ -52,7 +52,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   (`D_private_repos`); its last three builds, each a record and a log in
   `/var/opt/shepherd/admin/builds/<id>/` (`D_own_builder`); the network `<id>.shepherd`, joined by
   the app alone; the cache volume `cache-<id>` (`D_buildpack`); the image `shepherd/<id>`, on
-  `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's restart policy.
+  `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's restart policy; while
+  *Keep /data across builds* is ticked, the volume `data-<id>`, mounted at `/data` in the app
+  alone (`D_data_volume`).
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, then the
   operator's: the memory quota, the per-project runtime maxima, every build's cap and deadline
   (`D_quota`, `D_build_timeout`), `hostDNS`, the one admin's address, Google sign-in
@@ -78,8 +80,9 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   of its own: swap for the processes outside every container, the admin's among them (`D_swap`).
 - **`/etc/cron.weekly/shepherd-clearcache`**, a link to the installer's script: weekly, it prunes
   Docker's stopped containers, unused networks, `build.int` among them, and dangling images, and
-  removes every `cache-<id>` no build is using. Then it drops from `acme.json` the certificates of custom domains no project
-  lists, with Traefik stopped around the edit, and only when there is one (`D_custom_https`).
+  removes every `cache-<id>` no build is using, never a `data-<id>`. Then it drops from `acme.json`
+  the certificates of custom domains no project lists, with Traefik stopped around the edit, and
+  only when there is one (`D_custom_https`).
 - **`/etc/cron.weekly/shepherd-upgrade`**, a link to the installer's script, which `run-parts` runs
   after the purge: it shuts the builds down, stops the admin, upgrades Ubuntu's packages, restarts
   Docker onto a replaced daemon, pulls Traefik's tag, rebuilds `shepherd-runtime` and starts the
@@ -136,9 +139,12 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
    removed.
 3. The admin unpacks the slug's `app/` as root, owners kept, in a container from `shepherd-runtime`,
    commits it as `shepherd/<id>` with `/start web` as its command and the label
-   `shepherd.project=<id>`, and removes it. Then it stops and removes `shepherd_<id>`, creates
-   `<id>.shepherd` if the weekly prune took it, then starts the container again from the new image
-   on that network, with `PORT=8080`, the runtime env vars, memory and CPU limits, and Traefik's
+   `shepherd.project=<id>`, and removes it. On a project with `/data` ticked, it chowns the root
+   of `data-<id>`, created if missing, to herokuishuser, from a one-off container. Then it stops
+   and removes `shepherd_<id>`; on a project without the tick it removes `data-<id>`, if any
+   (`D_data_volume`). It creates `<id>.shepherd` if the weekly prune took it, then starts the
+   container again from the new image on that network, with `data-<id>` at `/data` when ticked,
+   `PORT=8080`, the runtime env vars, memory and CPU limits, and Traefik's
    labels: the `https` entrypoint, the `Host` rule, and port 8080, which the image does not expose
    (`R_traefik`). Custom domains add a router on `http` naming them all; with https on, it
    redirects to https, and each domain gets a router of its own on `https` under `custom_domains`
@@ -163,11 +169,12 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
 
 **A project is saved** (`Projects.update`): the descriptor is rewritten; then a change to what the
 build sees, or any save while the app has never run, queues a build, a change only to the runtime
-restarts the container, and anything else (a description) does neither.
+restarts the container, as step 3 above does, `/data`'s tick included; anything else (a
+description) does neither.
 
 **A project is deleted** (web admin or `shepherd-cli delete`): its descriptor goes first, so a
 build under way finds it gone and records nothing; then the build is taken off the queue, or its
-container killed if it runs; then `cache-<id>`; then the container `shepherd_<id>`, the image
+container killed if it runs; then `cache-<id>`; then the container `shepherd_<id>`, `data-<id>`, the image
 `shepherd/<id>` with any untagged one of the project's, and the network `<id>.shepherd`; a private
 project's key file; its builds last. A project registered later under the same id starts with
 nothing of this one's.

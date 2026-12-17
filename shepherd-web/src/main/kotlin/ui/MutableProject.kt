@@ -41,6 +41,7 @@ import java.math.BigDecimal
  * @property runtimeMemoryMb how much memory the project needs for running, in MB. Please try to keep the memory requirements as low as possible, so that we can host as many projects as possible. 256 MB with `-Xmx128m` suits a small Vaadin demo; the user guide's *Memory* (`docs/user/project-settings.md`) has the rest.
  * @property runtimeCpu max CPU cores to use. 1 means 1 CPU core to be used.
  * @property envVars runtime environment variables, e.g. `SPRING_DATASOURCE_URL` to `jdbc:postgresql://liukuri-postgres:5432/postgres`
+ * @property dataVolume the app keeps `/data` across builds: [ProjectRuntime.dataVolume].
  * @property buildEnv build-time config vars the repo must not commit, such as the Vaadin licence key `VAADIN_OFFLINE_KEY`; see [BuildSpec.buildEnv].
  * @property publishOnMainDomain if true (the default), the project will be published on the main domain as well.
  * Say the main domain is `v-herd.app`, then the project will be accessible at `PROJECT_ID.v-herd.app`.
@@ -95,6 +96,7 @@ data class MutableProject(
     var runtimeCpu: BigDecimal,
     @field:NotNull
     var envVars: Set<NamedVar>,
+    var dataVolume: Boolean,
     @field:NotNull
     var buildEnv: Set<NamedVar>,
 
@@ -120,6 +122,7 @@ data class MutableProject(
             runtimeMemoryMb = Resources.defaultRuntimeResources.memoryMb,
             runtimeCpu = Resources.defaultRuntimeResources.cpu.toBigDecimal(),
             envVars = setOf(),
+            dataVolume = false,
             buildEnv = setOf(),
             publishOnMainDomain = true,
             publishAdditionalDomainsHttps = true,
@@ -169,7 +172,8 @@ data class MutableProject(
                 resources = Resources(
                     runtimeMemoryMb,
                     runtimeCpu.toFloat()
-                ), envVars = envVars.associate { it.name to it.value }),
+                ), envVars = envVars.associate { it.name to it.value },
+                dataVolume = dataVolume),
             build = BuildSpec(buildEnv.associate { it.name to it.value }),
             publication = Publication(
                 publishOnMainDomain = publishOnMainDomain,
@@ -208,6 +212,7 @@ fun Project.toMutable(): MutableProject = MutableProject(
     runtimeMemoryMb = runtime.resources.memoryMb,
     runtimeCpu = runtime.resources.cpu.toBigDecimal(),
     envVars = runtime.envVars.map { NamedVar(it.key, it.value) } .toSet(),
+    dataVolume = runtime.dataVolume,
     buildEnv = build.buildEnv.map { NamedVar(it.key, it.value) } .toSet(),
     publishOnMainDomain = publication.publishOnMainDomain,
     publishAdditionalDomainsHttps = publication.https,

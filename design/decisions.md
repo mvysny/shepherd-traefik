@@ -1492,5 +1492,45 @@ Why not back up `/var/opt/shepherd/admin` and the volumes nightly: one more job 
 on a platform whose upkeep has to stay small next to the apps it hosts, for state nobody misses.
 
 The cost. **The descriptors go with the box**, and with them each project's env vars and licence
-keys, which their owners enter again. **A project's database goes with it too**, once the admin
-runs Postgres.
+keys, which their owners enter again. **A project's `/data` goes with it too** (`D_data_volume`),
+and its database once the admin runs Postgres.
+
+## D_data_volume — Why does a project keep files in one volume at `/data`, which the admin names, chowns and deletes?
+
+An app whose state is files, not a database, asked to keep them: a colleague's prototyping tool,
+whose prototypes, comments and guests are files in one folder. Every build and every settings change
+starts a new container, so each commit wiped them. The owner decided on 2026-12-17: **a tick box per
+project, *Keep /data across builds*, mounts the volume `data-<id>` at `/data` in the app's container
+alone.** Kept across builds, restarts and reboots; lost with the box, as all project data is
+(`D_no_backup`).
+
+Why not Heroku's answer, S3 through config vars (`R_heroku_storage`): it works on v-herd.app with
+nothing added, but asks the app to rewrite its storage onto S3 and its owner to keep an AWS account,
+to suit the host.
+
+**Why one fixed path, named by the platform**: the repo never names a volume or a host path, as with
+the build cache (`D_buildpack`), so no project can mount another's, and the app takes its data folder
+from a runtime variable. The build never sees it (`D_build_sandbox`).
+
+**Why the admin chowns the volume's root, at every restart with the tick on**: a new volume's root is
+root's where the image has no `/data`, and the app runs as herokuishuser, uid 32767
+(`R_named_volume`). A `/data` owned by 32767 in `shepherd-runtime` would hand its owner to a new
+volume, but only to an app built after it: a tick restarts the app on its old image, which has no
+`/data`. So a one-off root container on `shepherd-runtime` chowns it, before the old container is
+stopped, so that a failure leaves the app running; `docker run` creates the volume when it is
+missing. **`/data` stays out of the runtime image**: a root-owned one would hand root back to an
+emptied volume at the next start.
+
+**Why the restart deletes the volume, rather than the weekly cron**: clearing the tick changes the
+run command, so the app restarts, or builds first when it isn't running. The first restart without
+the tick removes `data-<id>` after the old container is gone, since Docker removes no volume a
+container uses (`R_named_volume`). `shepherd-clearcache` sees volumes and not ticks, and "no container
+uses it" also holds for a ticked project between a kill and a run, so it removes `cache-` volumes
+alone. A project's delete removes the volume at once: a project registered later under the same id
+would otherwise mount the old one's files. Clearing the tick is confirmed by *Save & Apply*, with no
+dialog; the tick's help says what it deletes.
+
+The cost. **Nothing caps a volume's size**: an app can fill the box's disk, as it already can through
+its container's writable layer, but now the files outlive a rebuild. The box page's disk meter is the
+alarm. **A stale descriptor deletes the data**: `shepherd-cli update -f` takes the whole descriptor,
+and one saved before the tick reads as unticked. Only the operator runs it, from a fresh `show`.

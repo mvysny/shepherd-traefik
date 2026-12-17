@@ -240,13 +240,17 @@ data class GitRepo(
  * Runtime project config.
  * @property resources what resources the project needs for running, memory and CPU. Please try to keep the memory requirements as low as possible, so that we can host as many projects as possible.
  * @property envVars environment variables, e.g. `SPRING_DATASOURCE_URL` to `jdbc:postgresql://liukuri-postgres:5432/postgres`
+ * @property dataVolume the app keeps [DATA_DIR] across builds and restarts, in the project's own
+ * volume `data-<id>`. Clearing it deletes the volume at the app's next restart. Absent from a
+ * descriptor, it is false.
  * @throws IllegalArgumentException if an [envVars] name contains whitespace or is `PORT`, which
  * Shepherd sets to [PORT] itself.
  */
 @Serializable
 data class ProjectRuntime @JvmOverloads constructor(
     val resources: Resources,
-    val envVars: Map<String, String> = mapOf()
+    val envVars: Map<String, String> = mapOf(),
+    val dataVolume: Boolean = false,
 ) {
     init {
         envVars.keys.forEach { key ->
@@ -260,6 +264,9 @@ data class ProjectRuntime @JvmOverloads constructor(
          * The port every app listens on: the container gets it as `PORT`, and Traefik routes to it.
          */
         const val PORT: Int = 8080
+
+        /** Where a project's [dataVolume] is mounted, the same in every app. */
+        const val DATA_DIR: String = "/data"
     }
 }
 
