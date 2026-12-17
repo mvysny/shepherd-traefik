@@ -1,0 +1,149 @@
+#!/bin/bash
+# shepherd-quota
+# ==============
+# Caps a project's folder on the box's root with an ext4 project quota (D_disk_quota in
+# design/decisions.md): a volume's _data, data-<id>'s or cache-<id>'s, or a container's writable layer,
+# its containerd snapshot folder. Each folder is a project of its own, whose ID is the folder's inode
+# number, unique on the root while the folder exists, and whose hard block limit is the cap; what is
+# created under it inherits the project. A write past the cap fails "Disk quota exceeded".
+#
+# USAGE
+# -----
+#   shepherd-quota cap TARGET...      makes each folder its project, recursively if it isn't yet, and
+#                                     sets the limit; for a folder nothing writes to
+#   shepherd-quota limit TARGET...    sets the limit of each folder that is its project already, for a
+#                                     folder in use; prints `uncapped TARGET` for each other one
+#   shepherd-quota check TARGET...    changes nothing: prints each folder's cap and use
+#
+#   TARGET   volume:<name>:<MB> or container:<name>:<MB>, MB in MiB, as config.json counts them; check
+#            takes volume:<name> and container:<name> too, and then checks no limit's size
+#
+#   shepherd-quota cap container:shepherd_foo:1024 volume:data-foo:1024
+#
+# `cap` runs only on a folder nothing writes to: a stopped app's volume, the snapshot of a container
+# created and not yet started. In a folder in use, an app that renames a file from the part already
+# made the project into a part not yet made it fails "Invalid cross-device link" (R_disk_quota in
+# design/research.md), so `limit` never makes a project, only sets a limit.
+#
+# Exits 0 when done; 1 when a target failed, or `check` found one uncapped or capped at another size,
+# each named on stderr, the others done; 2 on a bad command line; 3, having done nothing, when the root
+# has no project quota enforced, which /opt/shepherd/install turns on.
+#
+# PREREQUISITES
+# -------------
+# - Root on the host. The admin, which runs as shepherd, runs it through Docker, its one way to root:
+#     docker run --rm --privileged --pid=host shepherd-runtime nsenter -t 1 -m -- /opt/shepherd/shepherd-quota …
+# - The root's ext4 with the features project and quota, mounted prjquota, as install makes it.
+# - chattr and lsattr (e2fsprogs), xfs_quota (xfsprogs, which install installs), docker, and ctr
+#   (containerd), which names a container's snapshot.
+#
+# WHY THIS IS NEEDED
+# ------------------
+# Docker caps neither folder in a way that can be raised: a volume's `size` is fixed when the volume is
+# created and applied again at every mount, and with the containerd image store Docker ignores
+# --storage-opt size (R_disk_quota).
+set -euo pipefail
+# Under nsenter the container's own PATH holds, which has no sbin.
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+readonly SNAPSHOTS=/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots
+
+usage() {
+  echo "usage: shepherd-quota cap|limit|check volume:<name>:<MB>|container:<name>:<MB>..." >&2
+  exit 2
+}
+[[ $EUID -eq 0 ]] || { echo "shepherd-quota: run as root" >&2; exit 2; }
+(( $# >= 2 )) || usage
+verb=$1
+shift
+case $verb in cap|limit|check) ;; *) usage ;; esac
+for target in "$@"; do
+  [[ $target =~ ^(volume|container):[a-zA-Z0-9][a-zA-Z0-9_.-]*(:[1-9][0-9]*)?$ ]] || usage
+  [[ $verb == check || $target == *:*:* ]] || usage
+done
+
+# xfs_quota on the root, which is ext4: -f is its mode for a filesystem other than XFS.
+xq() { xfs_quota -f -x -c "$1" /; }
+
+# grep without -q: -q quits at the match, xfs_quota dies of SIGPIPE, and pipefail fails the test.
+if ! xq 'state -p' 2>/dev/null | grep 'Enforcement: ON' >/dev/null; then
+  echo "shepherd-quota: the root has no project quota enforced: /opt/shepherd/install turns it on" >&2
+  exit 3
+fi
+
+# The folder of the target KIND:NAME, on stdout; fails naming why.
+folder_of() {
+  local kind=$1 name=$2 folder id upper
+  if [[ $kind == volume ]]; then
+    folder=$(docker volume inspect -f '{{.Mountpoint}}' "$name" 2>&1) || { echo "no volume $name" >&2; return 1; }
+  else
+    id=$(docker inspect -f '{{.Id}}' "$name" 2>&1) || { echo "no container $name" >&2; return 1; }
+    # The writable snapshot is the one Docker prepared under the container's ID.
+    upper=$(ctr -n moby snapshots --snapshotter overlayfs mounts /unused "$id" | tr ',' '\n' |
+      sed -n 's/^upperdir=//p')
+    [[ $upper == "$SNAPSHOTS"/*/fs ]] || { echo "no overlayfs snapshot for $name" >&2; return 1; }
+    folder=${upper%/fs}
+  fi
+  [[ -d $folder && $(stat -c %d "$folder") == "$(stat -c %d /)" ]] ||
+    { echo "$folder is not a folder on the root" >&2; return 1; }
+  echo "$folder"
+}
+
+# The folder's project ID, 0 for none.
+project_of() { lsattr -pd "$1" | awk '{ print $1 }'; }
+
+# Makes FOLDER the project ID, with everything in it. Folders inherit it (+P); symlinks, sockets and
+# fifos take no blocks, and chattr can't open them.
+make_project() {
+  local folder=$1 id=$2
+  find "$folder" -xdev -type d -exec chattr -p "$id" +P {} +
+  find "$folder" -xdev -type f -exec chattr -p "$id" {} +
+}
+
+set_limit() { xq "limit -p bhard=${2}m bsoft=${2}m $1"; }
+
+# The project's use and hard limit in MiB, "USED LIMIT"; 0 0 for a project with neither.
+use_and_limit() {
+  xq "quota -p -v -N -b $1" | awk '{ printf "%d %d\n", $2 / 1024, $4 / 1024; found = 1 } END { if (!found) print "0 0" }'
+}
+
+failed=0
+for target in "$@"; do
+  IFS=: read -r kind name mb <<<"$target"
+  if ! folder=$(folder_of "$kind" "$name"); then
+    echo "shepherd-quota: $target failed" >&2
+    failed=1
+    continue
+  fi
+  id=$(stat -c %i "$folder")
+  case $verb in
+    cap)
+      if [[ $(project_of "$folder") != "$id" ]] && ! make_project "$folder" "$id"; then
+        echo "shepherd-quota: $target: $folder not made a project" >&2
+        failed=1
+        continue
+      fi
+      set_limit "$id" "$mb" || { echo "shepherd-quota: $target: no limit set" >&2; failed=1; }
+      ;;
+    limit)
+      if [[ $(project_of "$folder") != "$id" ]]; then
+        echo "uncapped $target"
+      else
+        set_limit "$id" "$mb" || { echo "shepherd-quota: $target: no limit set" >&2; failed=1; }
+      fi
+      ;;
+    check)
+      read -r used limit < <(use_and_limit "$id")
+      if [[ $(project_of "$folder") != "$id" || $limit == 0 ]]; then
+        echo "$target: not capped" >&2
+        failed=1
+      elif [[ -n $mb && $limit != "$mb" ]]; then
+        echo "$target: capped at $limit MB, not $mb, $used MB used" >&2
+        failed=1
+      else
+        echo "$target: capped at $limit MB, $used MB used"
+      fi
+      ;;
+  esac
+done
+exit "$failed"

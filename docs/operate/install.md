@@ -37,8 +37,17 @@ again, since each step runs only when its result is missing.
 is for the box's own processes: no app or build swaps, so one that runs out of memory is killed
 rather than slowed to a crawl.
 
+`install` also turns on the root disk's ext4 project quota, which caps every project's `/data`, build
+cache and app files ([Configuration](configuration.md#the-disk-caps)). ext4 takes it only on a disk
+that isn't mounted, so it takes **two reboots**: the first turns the quota on from the boot image,
+before the disk is mounted, and the second enforces it. `install` asks for each in its closing lines:
+reboot, then run `./install-box` again, twice. Every app is down for a reboot, and Docker starts each
+again. `install` touches the disk only if it is ext2, ext3 or ext4, checks before each step, and on
+any doubt leaves it as it is and says why; until both reboots are done no project's disk is capped,
+and `shepherd-doctor` names the step the caps wait for.
+
 `install` starts Traefik and installs the admin's systemd unit, and **ends by printing what is left
-by hand**: the first sign-in, and the fix for a token the box lacks. `install-box` then starts the
+by hand**: the first sign-in, a reboot the quota waits for, and the fix for a token the box lacks. `install-box` then starts the
 admin and runs `shepherd-doctor`, which checks the box and ends with `all well`.
 
 ## The first sign-in

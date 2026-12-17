@@ -1530,7 +1530,73 @@ alone. A project's delete removes the volume at once: a project registered later
 would otherwise mount the old one's files. Clearing the tick is confirmed by *Save & Apply*, with no
 dialog; the tick's help says what it deletes.
 
-The cost. **Nothing caps a volume's size**: an app can fill the box's disk, as it already can through
-its container's writable layer, but now the files outlive a rebuild. The box page's disk meter is the
-alarm. **A stale descriptor deletes the data**: `shepherd-cli update -f` takes the whole descriptor,
+The cost. **A volume holds at most `dataVolumeMb`**, 1 GB, as the app's writable layer and its build
+cache are capped too (`D_disk_quota`). **A stale descriptor deletes the data**: `shepherd-cli update -f` takes the whole descriptor,
 and one saved before the tick reads as unticked. Only the operator runs it, from a fresh `show`.
+
+## D_disk_quota — Why does an ext4 project quota on the root cap each project's /data, build cache and writable layer, set by the admin rather than by Docker?
+
+"It's easy to accidentally fill in the whole disk" (the owner): an app through its `/data`, which
+outlives a rebuild (`D_data_volume`), through the files it writes beside its code, or a build
+through its cache. The owner decided on 2026-12-17: **each project's `/data`, build cache and
+writable layer is capped, one size each for every project**, `config.json`'s `dataVolumeMb`,
+`buildCacheMb` and `writableLayerMb`, 1 GB, 3 GB and 1 GB as `install` writes them, and the admin's
+defaults for a `config.json` written before them. A write past a cap fails "Disk quota exceeded" in
+that app or that build alone.
+
+- **The mechanism is the root's ext4 project quota.** Each capped folder is a project of its own:
+  a volume's `_data`, or the snapshot folder containerd keeps a container's writable layer in. Its
+  ID is the folder's inode number, unique on the root while the folder exists, and its hard block
+  limit is the cap. `prod-box/shepherd-quota` sets both on the host, `chattr` and `xfs_quota`
+  (`R_disk_quota`).
+- **The admin runs it through Docker**: a privileged one-off container in the host's PID namespace
+  that `nsenter`s the host's mounts. The admin runs as `shepherd` under `NoNewPrivileges`
+  (`D_admin_on_host`), and the group docker it holds is root over the box already, so the
+  container is its one way to root and no new trust.
+- **A folder is capped while nothing writes there.** The app's container is created, capped with its
+  `/data`, then started, the old container gone; a build's cache is made and capped before the build
+  mounts it. A folder made a project while an app writes there can fail the app's renames
+  ("Invalid cross-device link", `R_disk_quota`), so a running app only ever has its limits set.
+- **The admin, as it starts, gives every running app the current caps**, before its builds start:
+  a folder capped before takes the new limit at once, with no restart; an app never capped, one that
+  ran before the quota, is restarted, capped.
+- **A cap is only ever raised** (the owner, 2026-12-17). Lowered under what a folder holds, it would
+  fail every write there, and a full cache every build until the weekly clear. Raising is an edit of
+  `config.json` and the admin's restart; without the restart each app takes it at its next start,
+  each cache at its next build.
+- **The sizes come from the box.** On 2026-12-17 its 23 apps' writable layers held 90 kB to 2.8 MB
+  after 6 to 12 days up, so 1 GB is some 350 times the largest. A cold Maven cache held 135 to 352 MB
+  and a Gradle one 1 to 1.3 GB (`R_cache_volume`), and a full cache fails the build, so its cap sits
+  over twice the largest; 23 full caches would take 69 GB of the root's 268 GB free.
+- **The root's quota takes two reboots, defensively** (the owner: "check that `/` is ext2/3/4 before
+  we run tune2fs … I'd rather reboot multiple times, rather than break the OS booting"). `tune2fs`
+  takes the features only on an unmounted filesystem, so `install` adds a dracut module whose
+  `pre-mount` hook turns them on at the next boot; on any doubt, a device not there or a type not
+  ext, the hook only logs. Only then does `install` remove the module and put `prjquota` on the
+  root's fstab line, after a live remount accepted it: ext4 refuses the option without the features,
+  and a root whose remount fails at boot stays read-only (`R_disk_quota`). Each stage asks for its
+  reboot, and the doctor names the step the caps wait for.
+
+Why not Docker's own `size` on a volume: it is fixed when the volume is created and applied again at
+every mount, so a raised key would never reach an existing `/data`, short of copying it into a new
+volume; and `docker system df -v` leaves out every volume with an option. Why not `--storage-opt
+size` on a container: Docker caps a writable layer that way only under overlay2 over XFS, and with the
+containerd image store, the box's, it ignores the option (`R_disk_quota`). Why not one XFS image for
+all volumes, mounted at `/var/lib/docker/volumes`, which needs no reboot: a filesystem in a file, a
+second ceiling for every volume together with a size of its own, and no cap on a writable layer,
+which lives in containerd's folder, not Docker's. Why not a loop image per volume: Docker can't set
+up a loop device, so something outside it binds one per volume at every boot, an app whose device
+isn't bound stays down after a reboot, and a loop image given to Docker as a bind volume, unmounted,
+lets the app write to the root unseen. Why not an XFS root, or a Hetzner Volume: Hetzner's image is
+one ext4 root, and a Volume costs money, sits outside the box page's disk meter, and can't be
+rehearsed on the testbed. Why not only measure, and mail the admin past a threshold: the mail arrives
+once the disk is full, and the owner chose a cap.
+
+The cost. **Two reboots per box**, every app down for each, the first one's apps capped only after
+the admin's start restarted them. **The root's features outlive `uninstall`**, which can't remove them
+from a mounted root: unenforced, they only count, and they bend `D_admin_state`'s "nothing but the
+packages survives". **A lowered key isn't refused**, only documented. **On ext4, `CAP_SYS_RESOURCE`
+lifts a cap**; no container of ours has it. **A deleted folder's limit stays in the quota file**, its
+project emptied, and is set anew should its inode number be another capped folder's. **A cap that
+can't be set is logged, and the app or the build goes on uncapped**, rather than not at all; the
+doctor shows the gap.

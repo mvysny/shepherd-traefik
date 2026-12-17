@@ -21,7 +21,9 @@
 #   testbed/testbed install          install the working tree for the testbed's domain as an operator
 #                                    would, with ./install-box: prod-box/ pushed and run, the admin
 #                                    built here and started there; Traefik orders from Let's Encrypt
-#                                    staging, never production
+#                                    staging, never production. Then, while the installer asks for a
+#                                    reboot, the VM is rebooted and installed again: the root's
+#                                    project quota takes two (D_disk_quota); the doctor checks last
 #   testbed/testbed ssh [CMD...]     a shell, or one command, in the VM as `ubuntu` (sudo for root)
 #   testbed/testbed ip               print the VM's address
 #   testbed/testbed destroy          remove the VM, its snapshot and its disk; the image stays
@@ -395,10 +397,40 @@ cmd_reset() {
 # identical certificates a week, the real box's among them. The inner ssh holds the same lease,
 # through TESTBED_OWNER_PID.
 readonly LE_STAGING='https://acme-staging-v02.api.letsencrypt.org/directory'
+readonly REBOOT_FLAG=/run/shepherd-reboot-required
 cmd_install() {
   log "installing the working tree for $DOMAIN, against Let's Encrypt staging"
   SHEPHERD_DOMAIN="$DOMAIN" SHEPHERD_ACME_CASERVER="$LE_STAGING" \
     "$REPO_DIR/install-box" "$REPO_DIR/testbed/testbed" ssh
+  local round
+  for round in 1 2 3; do
+    vm_ssh test -s "$REBOOT_FLAG" || break
+    (( round < 3 )) || die "the installer still asks for a reboot after two"
+    log "rebooting $NAME, as the installer asks: $(vm_ssh cat "$REBOOT_FLAG")"
+    reboot_vm
+    # The directory again: install writes it into .env at every run.
+    vm_ssh "sudo SHEPHERD_ACME_CASERVER='$LE_STAGING' /opt/shepherd/install"
+  done
+  if (( round > 1 )); then
+    log "waiting for the admin, then the doctor"
+    # shellcheck disable=SC2016  # expanded by the VM's shell
+    vm_ssh 'for i in $(seq 120); do curl -fs -o /dev/null http://127.0.0.1:8080/ && exit 0; sleep 1; done; exit 1' ||
+      die "the admin did not answer within 2 minutes of the boot"
+    vm_ssh sudo shepherd-doctor
+  fi
+}
+
+# Reboots the VM and waits for the new boot to answer ssh. The boot's ID tells it from the old one,
+# whose shutdown may take minutes: a fresh VM's first unattended-upgrades run holds it up.
+reboot_vm() {
+  local boot now tries=0
+  boot=$(vm_ssh cat /proc/sys/kernel/random/boot_id)
+  vm_ssh sudo systemctl reboot || true
+  until now=$(vm_ssh cat /proc/sys/kernel/random/boot_id 2>/dev/null) && [[ -n $now && $now != "$boot" ]]; do
+    (( ++tries <= 180 )) || die "$NAME did not come back within 15 minutes of its reboot"
+    sleep 5
+  done
+  wait_for_ssh
 }
 
 cmd_ssh() { vm_ssh "$@"; }

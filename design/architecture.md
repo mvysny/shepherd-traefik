@@ -54,10 +54,17 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   the app alone; the cache volume `cache-<id>` (`D_buildpack`); the image `shepherd/<id>`, on
   `shepherd-runtime`; the container `shepherd_<id>`, restarted by Docker's restart policy; while
   *Keep /data across builds* is ticked, the volume `data-<id>`, mounted at `/data` in the app
-  alone (`D_data_volume`).
+  alone (`D_data_volume`). The cache, the volume and the container's writable layer are each capped
+  (`D_disk_quota`).
+- **The root's ext4 project quota**, which `install` turns on in two reboots: a dracut module whose
+  hook gives the root the features `project` and `quota` at the next boot, then removed, and
+  `prjquota` on the root's line in `/etc/fstab`. Each capped folder is a project of its own, its ID
+  the folder's inode number: a volume's `_data`, or the containerd snapshot folder of a container's
+  writable layer. `/opt/shepherd/shepherd-quota` caps one, as root on the host; the admin runs it
+  through a privileged one-off container that `nsenter`s the host (`D_disk_quota`).
 - **`/etc/shepherd/config.json`**: the box-wide settings, written once by the installer, then the
   operator's: the memory quota, the per-project runtime maxima, every build's cap and deadline
-  (`D_quota`, `D_build_timeout`), `hostDNS`, the one admin's address, Google sign-in
+  (`D_quota`, `D_build_timeout`), the disk caps, only ever raised (`D_disk_quota`), `hostDNS`, the one admin's address, Google sign-in
   (`D_admin_login`). Unknown keys, and a missing domain or admin, fail the load. Beside it
   `api-token`, the control API's (`D_control_api`); `traefik/cloudflare-token`, the DNS token on
   v-herd.app, which `install-box` brings from the dev box (`D_wildcard_cert`); and `gmail-token.json`,
@@ -95,7 +102,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   each verb a request to the control API on `127.0.0.1:8080` (`D_control_api`).
 - **`/usr/local/bin/shepherd-doctor`**, a link to the box's health check: read-only, it checks
   Traefik, the admin's unit and API, the admin's mail as the admin reports it, the certificate
-  Traefik serves, the box's swap and every container in `shepherd.slice`, and every built project's
+  Traefik serves, the box's swap and every container in `shepherd.slice`, the root's project quota
+  and every running app's caps, and every built project's
   container and app through Traefik, and exits 1 naming what is wrong; `install-box` runs it last
   (`D_doctor`).
 
@@ -107,7 +115,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
   descriptor, deploy key, containers and builds in step; a read of one part goes to that part
   (`ProjectFolder`, `BuildFolder`, `BuildWorker`). The one interface is the seam with Docker,
   `RuntimeContainerSystem`: `Services.newReal()` wires `TraefikDockerRuntimeContainerSystem` (the
-  `docker` CLI: networks, `docker run` with Traefik labels, logs and stats, the slug's import), and
+  `docker` CLI: networks, `docker create` with Traefik labels and `docker start`, logs and stats, the
+  slug's import; the disk caps through `HostDiskQuota`, read from `config.json` as each is set), and
   `Services.newFake()`, for dev mode and the tests, `InMemoryRuntimeContainerSystem` under the same
   `Projects`, its `BuildWorker` never started.
 - `BuildWorker` is the box's builder: one thread, started by `Services.newReal()`, that polls, keeps
@@ -132,8 +141,8 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
    `--depth 1`, picks the buildpack the repo names, or else the one for its `pom.xml` or
    `build.gradle`, and refuses a repo with neither (`D_buildpack`). It writes the build env vars as
    files, then runs `int_build` from the herokuish image `shepherd-runtime` was built on, on
-   `build.int`, under `buildResources` and with `cache-<id>` mounted (`D_build_sandbox`,
-   `D_quota`): the checkout and the env vars go in as a tar on its stdin, `/build` runs as
+   `build.int`, under `buildResources` and with `cache-<id>` mounted, made if missing and capped at
+   `buildCacheMb` first (`D_build_sandbox`, `D_quota`, `D_disk_quota`): the checkout and the env vars go in as a tar on its stdin, `/build` runs as
    `herokuishuser`, cut after `buildTimeoutMinutes` (`D_build_timeout`), and `/app` comes out as a
    tar on its stdout, the slug, into a file; the build's log is its stderr. The container is
    removed.
@@ -142,20 +151,26 @@ settings in `/etc/shepherd/config.json` and its state under `/var/opt/shepherd`:
    `shepherd.project=<id>`, and removes it. On a project with `/data` ticked, it chowns the root
    of `data-<id>`, created if missing, to herokuishuser, from a one-off container. Then it stops
    and removes `shepherd_<id>`; on a project without the tick it removes `data-<id>`, if any
-   (`D_data_volume`). It creates `<id>.shepherd` if the weekly prune took it, then starts the
+   (`D_data_volume`). It creates `<id>.shepherd` if the weekly prune took it, then creates the
    container again from the new image on that network, with `data-<id>` at `/data` when ticked,
    `PORT=8080`, the runtime env vars, memory and CPU limits, and Traefik's
    labels: the `https` entrypoint, the `Host` rule, and port 8080, which the image does not expose
    (`R_traefik`). Custom domains add a router on `http` naming them all; with https on, it
    redirects to https, and each domain gets a router of its own on `https` under `custom_domains`
-   (`D_custom_https`). Last, it prunes the project's images that lost the tag, the previous
-   build's: no rollback (`D_buildpack`).
+   (`D_custom_https`). It caps the container's writable layer at `writableLayerMb` and `data-<id>` at
+   `dataVolumeMb`, neither in use yet, then starts the container (`D_disk_quota`). Last, it prunes the
+   project's images that lost the tag, the previous build's: no rollback (`D_buildpack`).
 4. The admin records the build as passed or failed, with the commit the clone checked out, keeps
    the project's last three builds, and mails a failure, or a pass after one, to the project's
    addresses (`D_build_mail`).
 5. Traefik sees the new container and routes `<id>.v-herd.app` to it, and orders a certificate
    for each of its custom domains that has none, a failed one again at its next routing change
    (`R_traefik_acme`).
+
+**The admin starts** (a boot, an `install-box`, `systemctl restart shepherd-admin`): before its
+builds start, it gives every running app the caps `config.json` holds now. One helper run sets the
+limit of each folder capped before, with no restart, so a raised cap reaches every app at once; an
+app whose folders were never capped is restarted as step 3 above does, capped (`D_disk_quota`).
 
 **A project is registered** (web admin, or `shepherd-cli create` through the control API):
 

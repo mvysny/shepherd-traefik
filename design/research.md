@@ -402,6 +402,11 @@ whose cgroup driver is systemd's.
 - A slice with `MemorySwapMax=0` keeps its `memory.swap.max` at 0 across reloads, and nothing under
   it swaps: the same `tail /dev/zero` under `-m 128m` alone, its own `memory.swap.max` 134217728,
   was killed with `memory.swap.peak` 0 in 0.7 s. **[verified 2026-12-04, the testbed]**
+- A fast buffered write of a large file fills a small container's memory with page cache that can't
+  be freed until it is written back: in an uncapped 256 MB container with no swap, `dd` of 1100 MB
+  was killed at 673 MB, its own page-cache allocation invoking the OOM killer (`GFP_WRITE`); in an
+  app's container, the killer took the JVM, and Docker restarted the app. **[verified 2026-12-17,
+  kernel 7.0, the testbed]**
 - A slice that a container's scope brought up stays active once empty and its unit file gone, its
   cgroup with it, until `systemctl stop` or a reboot. **[verified 2026-12-04, the testbed]**
 - `mkswap --file --size 4G` makes the file 0600 and allocates it in full; `swapon` takes it on ext4.
@@ -1041,6 +1046,12 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   included, capped it with writes working. **[verified 2026-12-17, kernel 7.0]**
 - `docker rm` removes the snapshot folder, and the project's use with it. **[verified 2026-12-17,
   Docker 29.1.3]**
+- A project's limit raised while its container runs holds at once: a container whose layer was
+  capped at 200 MB wrote 301 MB into it after the cap went to 400 MB, with no restart. **[verified
+  2026-12-17, kernel 7.0]**
+- A volume capped by a project quota set outside Docker carries no options, so `docker system df -v`
+  lists it with its size, as it does no volume Docker caps itself. **[verified 2026-12-17, Docker
+  29.1.3]**
 - An ext4 filesystem mounted at `/var/lib/docker/volumes` shows Docker its `lost+found` as a volume:
   `docker volume ls` listed it, `docker system df -v` at `-1B`. **[verified 2026-12-17, Docker
   29.1.3]**

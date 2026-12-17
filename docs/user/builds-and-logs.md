@@ -39,6 +39,7 @@ build's log from the bottom up. The usual suspects:
 | a Vaadin licence error | `VAADIN_OFFLINE_KEY` is missing or isn't the server key: [Vaadin Pro and Prime components](project-settings.md#vaadin-pro-and-prime-components) |
 | `Permission denied (publickey)` | A private repo's deploy key isn't on the repo: [Private repos](private-repos.md#later) |
 | it stops after 15 minutes | Something hangs, or downloads far too much; [rehearse it locally](rehearse-locally.md) and time it |
+| `Disk quota exceeded` | The build cache is full: [The build cache](#the-build-cache) |
 
 ## When the app doesn't come up
 
@@ -46,6 +47,7 @@ build's log from the bottom up. The usual suspects:
 |---|---|
 | The app restarts over and over, and its log just stops | Java had too little room besides its heap and was killed: raise the memory, or lower `-Xmx` ([Memory](project-settings.md#memory)) |
 | The build succeeded, but the app never starts | The `Procfile` is missing or has no `web:` line: [The Procfile](prepare-your-repo.md#the-procfile) |
+| `Disk quota exceeded` in the app's log | The app's files or its `/data` are full: [Files that outlive a deploy](project-settings.md#files-that-outlive-a-deploy) |
 | The log says Vaadin runs in development mode, or looks for Vite | The build wasn't a production build: [Recipes](prepare-your-repo.md#recipes) |
 | `Bad Gateway`, or a 404 from v-herd.app | The app isn't listening on `$PORT`, or hasn't started yet |
 
@@ -53,4 +55,6 @@ build's log from the bottom up. The usual suspects:
 
 Every project has a build cache of its own, which keeps the JDK and the downloaded dependencies between
 builds; no other project can read it. The cache is emptied once a week, so the first build after that
-takes as long as the first build ever did.
+takes as long as the first build ever did. It holds 3 GB, over twice what a Gradle build keeps there; a
+build that fills it fails with `Disk quota exceeded`, and builds again cold after the weekly emptying.
+The log's first lines name the cap.

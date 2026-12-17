@@ -9,22 +9,34 @@ import com.github.mvysny.shepherd.web.backend.ServiceType
 import com.github.mvysny.shepherd.web.backend.exec
 import com.github.mvysny.shepherd.web.backend.execSecret
 import org.slf4j.LoggerFactory
+import java.io.IOException
 import java.io.InputStream
 
 /**
  * Interacts with the [Shepherd-Traefik](https://github.com/mvysny/shepherd-traefik) system running via Docker+Traefik.
+ *
+ * ```
+ * TraefikDockerRuntimeContainerSystem(config.hostDNS, diskCaps = { fs.loadConfig().diskCaps })  // the box
+ * TraefikDockerRuntimeContainerSystem("v-herd.app")  // a test's: caps nothing
+ * ```
+ *
  * @property hostDNS the main/default DNS domain where Shepherd is running, e.g. `v-herd.app`.
  * @property runtimeImage the image every app runs on, with herokuish's `/start` (`prod-box/runtime`).
+ * @param diskCaps the box's caps, read as each is set, so an edit of `config.json` applies at the next
+ * start of an app or a build; null caps nothing, as on a machine that is no box.
  */
 class TraefikDockerRuntimeContainerSystem(
     val hostDNS: String,
     val runtimeImage: String = "shepherd-runtime",
+    private val diskCaps: (() -> DiskCaps)? = null,
+    private val diskQuota: DiskQuota = HostDiskQuota(runtimeImage),
 ) : RuntimeContainerSystem {
     private val ProjectId.dockerNetworkName: String get() = "${id}.shepherd"
     private val ProjectId.dockerContainerName: String get() = "shepherd_${id}"
     private val ProjectId.dockerPostgresContainerName: String get() = "shepherd_${id}_psql"
     private val ProjectId.dockerImageName: String get() = "shepherd/${id}"
     private val ProjectId.dockerDataVolumeName: String get() = "data-${id}"
+    private val ProjectId.dockerCacheVolumeName: String get() = "cache-${id}"
 
     override fun createProject(project: Project) {
         require(project.additionalServices.isEmpty()) { "Additional services not yet supported" }
@@ -58,7 +70,55 @@ class TraefikDockerRuntimeContainerSystem(
 
     override fun deleteBuildCache(id: ProjectId) {
         // --force: a missing volume is no error.
-        exec("docker", "volume", "rm", "--force", "cache-${id.id}")
+        exec("docker", "volume", "rm", "--force", id.dockerCacheVolumeName)
+    }
+
+    override fun prepareBuildCache(id: ProjectId) {
+        val caps = diskCaps?.invoke() ?: return
+        // An existing volume is left as it is.
+        exec("docker", "volume", "create", id.dockerCacheVolumeName)
+        capOrLog(id) { diskQuota.cap(listOf(QuotaTarget.volume(id.dockerCacheVolumeName, caps.buildCacheMb))) }
+    }
+
+    override fun capRunningApps(projects: List<Project>) {
+        val caps = diskCaps?.invoke() ?: return
+        val running = DockerClient.ps()
+        val apps = projects.filter { it.id.dockerContainerName in running }.associateWith { quotaTargets(it, caps) }
+        val uncapped = try {
+            diskQuota.limit(apps.values.flatten())
+        } catch (e: NoQuotaException) {
+            log.info("No app's disk capped: ${e.message}")
+            return
+        } catch (e: IOException) {
+            log.warn("Couldn't set the caps of the running apps", e)
+            return
+        }
+        for ((project, targets) in apps) {
+            if (targets.none { it in uncapped }) continue
+            log.info("${project.id.id}: restarting it, to cap its disk")
+            try {
+                restartProject(project)
+            } catch (e: Exception) {
+                log.warn("${project.id.id}: couldn't restart it to cap its disk", e)
+            }
+        }
+    }
+
+    /** The folders of [project]'s app to cap: its writable layer, and its `/data` while it has one. */
+    private fun quotaTargets(project: Project, caps: DiskCaps): List<QuotaTarget> = listOfNotNull(
+        QuotaTarget.container(project.id.dockerContainerName, caps.writableLayerMb),
+        if (project.runtime.dataVolume) QuotaTarget.volume(project.id.dockerDataVolumeName, caps.dataVolumeMb) else null,
+    )
+
+    /** Runs [setCaps], logging a failure: an app or a build goes on uncapped rather than not at all. */
+    private fun capOrLog(id: ProjectId, setCaps: () -> Unit) {
+        try {
+            setCaps()
+        } catch (e: NoQuotaException) {
+            log.info("${id.id}: not capped: ${e.message}")
+        } catch (e: IOException) {
+            log.warn("${id.id}: couldn't cap its disk", e)
+        }
     }
 
     /**
@@ -86,21 +146,21 @@ class TraefikDockerRuntimeContainerSystem(
         // file to update.
         // however, return true if the command line is changed => that means that we need to restart the
         // main project container with new settings.
-        return calculateDockerRunCommand(oldProject) != calculateDockerRunCommand(newProject)
+        return calculateDockerCreateCommand(oldProject) != calculateDockerCreateCommand(newProject)
     }
 
     override fun isProjectRunning(id: ProjectId): Boolean =
         DockerClient.isRunning(id.dockerContainerName)
 
     /**
-     * The `docker run` command that starts the project's container, with its env vars, limits and
-     * Traefik labels.
+     * The `docker create` command that makes the project's container, with its env vars, limits and
+     * Traefik labels; `docker start` starts it.
      * @param redactEnv replaces each runtime env var's value with `***`, for a command line shown
      * rather than run.
      */
-    internal fun calculateDockerRunCommand(project: Project, redactEnv: Boolean = false): List<String> {
-        // run the container in the background, with stdout (terminal) attached, with given name, and having the docker daemon keeping the container up.
-        val cmdline = mutableListOf("docker", "run", "-d", "-t", "--name", project.id.dockerContainerName, "--restart", "always")
+    internal fun calculateDockerCreateCommand(project: Project, redactEnv: Boolean = false): List<String> {
+        // A terminal attached, the name, and the daemon keeping the container up.
+        val cmdline = mutableListOf("docker", "create", "-t", "--name", project.id.dockerContainerName, "--restart", "always")
         cmdline.addAll(listOf("--network", project.id.dockerNetworkName)) // every project has its own network.
         // configure runtime resources
         cmdline.addAll(listOf("-m", "${project.runtime.resources.memoryMb}m", "--cpus", project.runtime.resources.cpu.toString()))
@@ -168,9 +228,13 @@ class TraefikDockerRuntimeContainerSystem(
         // @todo if the project now uses a database, start the database as well.
 
         ensureNetwork(project.id)
-        // start the main project container. Runtime env vars may hold secrets, which a failure
-        // message must not carry.
-        execSecret(calculateDockerRunCommand(project), calculateDockerRunCommand(project, redactEnv = true))
+        // Runtime env vars may hold secrets, which a failure message must not carry.
+        execSecret(calculateDockerCreateCommand(project), calculateDockerCreateCommand(project, redactEnv = true))
+        // Capped between create and start: a folder capped while the app writes there may fail its
+        // writes (D_disk_quota). The old container is gone, so nothing writes to /data either.
+        val caps = diskCaps?.invoke()
+        if (caps != null) capOrLog(project.id) { diskQuota.cap(quotaTargets(project, caps)) }
+        exec("docker", "start", project.id.dockerContainerName)
         pruneOldImages(project.id)
     }
 

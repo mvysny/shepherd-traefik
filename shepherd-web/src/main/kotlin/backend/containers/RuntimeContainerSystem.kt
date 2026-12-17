@@ -36,6 +36,20 @@ interface RuntimeContainerSystem {
     fun deleteBuildCache(id: ProjectId)
 
     /**
+     * Creates the project's build cache if it is missing, and caps it, before a build mounts it. A cap
+     * that can't be set is logged, and the build goes on uncapped.
+     */
+    fun prepareBuildCache(id: ProjectId)
+
+    /**
+     * Gives every running app among [projects] the box's current caps, as the admin starts: the size of a
+     * writable layer or a `/data` capped before is set anew, so a raised cap reaches every running app,
+     * and an app never capped is restarted, capped, since a running app's folders can't be capped safely
+     * (`D_disk_quota`). Logs what fails and throws nothing.
+     */
+    fun capRunningApps(projects: List<Project>)
+
+    /**
      * Updates runtime system files and objects to the new project configuration.
      *
      * The project exists, but the main container may not be running. However,
@@ -62,7 +76,7 @@ interface RuntimeContainerSystem {
      * should simply be started.
      *
      * The app gets its data volume, created when missing, while [ProjectRuntime.dataVolume] is set; a restart
-     * without it deletes the volume.
+     * without it deletes the volume. Its writable layer and its data volume are capped before it starts.
      */
     fun restartProject(project: Project)
 

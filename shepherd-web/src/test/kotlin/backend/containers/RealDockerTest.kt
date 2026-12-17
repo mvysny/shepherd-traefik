@@ -10,6 +10,7 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.div
@@ -33,6 +34,8 @@ class RealDockerTest {
         private val slugProject = fakeProject.copy(id = ProjectId("shepherd-test-$suffix-slug"))
         private val dataProject = fakeProject.copy(id = ProjectId("shepherd-test-$suffix-data"),
             runtime = fakeProject.runtime.copy(dataVolume = true))
+        private val capsProject = fakeProject.copy(id = ProjectId("shepherd-test-$suffix-caps"),
+            runtime = fakeProject.runtime.copy(dataVolume = true))
         private val runtimeImage = "shepherd-test-runtime-$suffix"
         private val system = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage)
 
@@ -40,6 +43,7 @@ class RealDockerTest {
             exec("docker", "pull", "-q", TRAEFIK_IMAGE)
             exec("docker", "tag", TRAEFIK_IMAGE, "shepherd/${id.id}:latest")
             exec("docker", "tag", TRAEFIK_IMAGE, "shepherd/${dataProject.id.id}:latest")
+            exec("docker", "tag", TRAEFIK_IMAGE, "shepherd/${capsProject.id.id}:latest")
             val dockerfile = """
                 FROM $TRAEFIK_IMAGE
                 RUN printf '#!/bin/sh\nexec /app/run\n' > /start && chmod +x /start
@@ -53,6 +57,8 @@ class RealDockerTest {
             system.deleteProject(id)
             system.deleteProject(slugProject.id)
             system.deleteProject(dataProject.id)
+            system.deleteProject(capsProject.id)
+            system.deleteBuildCache(capsProject.id)
             exec("docker", "rmi", "-f", runtimeImage)
         }
 
@@ -194,6 +200,76 @@ class RealDockerTest {
         expect("") { exec("docker", "exec", container, "ls", "-A", "/data") }
         system.deleteProject(did)
         expect(false) { volumeExists() }
+    }
+
+    /**
+     * Records what it is asked to cap, each target with whether something wrote to its folder then: a
+     * running container, or a volume a running container mounts.
+     */
+    private class FakeQuota : DiskQuota {
+        val capped = mutableListOf<Pair<QuotaTarget, Boolean>>()
+        val limited = mutableListOf<QuotaTarget>()
+        /** The names [limit] answers as never capped. */
+        var uncapped: Set<String> = setOf()
+        var failure: IOException? = null
+
+        private fun inUse(target: QuotaTarget): Boolean = if (target.kind == "container") DockerClient.isRunning(target.name)
+            else exec("docker", "ps", "--quiet", "--filter", "volume=${target.name}").isNotBlank()
+
+        override fun cap(targets: List<QuotaTarget>) {
+            failure?.let { throw it }
+            targets.forEach { capped += it to inUse(it) }
+        }
+
+        override fun limit(targets: List<QuotaTarget>): List<QuotaTarget> {
+            failure?.let { throw it }
+            limited += targets
+            return targets.filter { it.name in uncapped }
+        }
+    }
+
+    @Test fun diskCaps() {
+        val quota = FakeQuota()
+        val capping = TraefikDockerRuntimeContainerSystem("v-herd.app", runtimeImage, { DiskCaps(100, 300, 200) }, quota)
+        val cid = capsProject.id
+        val layer = QuotaTarget.container("shepherd_${cid.id}", 200)
+        val data = QuotaTarget.volume("data-${cid.id}", 100)
+        val containerId = { exec("docker", "inspect", "-f", "{{.Id}}", "shepherd_${cid.id}").trim() }
+        capping.createProject(capsProject)
+
+        // capped between the container's create and its start, nothing writing to either folder
+        capping.restartProject(capsProject)
+        expect(listOf(layer to false, data to false)) { quota.capped }
+        expect(true) { capping.isProjectRunning(cid) }
+
+        // as the admin starts: a running app capped before has its caps set anew, with no restart;
+        // an app not running has nothing to cap
+        quota.capped.clear()
+        val first = containerId()
+        capping.capRunningApps(listOf(capsProject, project))
+        expect(listOf(layer, data)) { quota.limited }
+        expect(listOf()) { quota.capped }
+        expect(first) { containerId() }
+
+        // one never capped is restarted, capped
+        quota.uncapped = setOf(layer.name)
+        capping.capRunningApps(listOf(capsProject))
+        expect(listOf(layer to false, data to false)) { quota.capped }
+        expect(false) { containerId() == first }
+        expect(true) { capping.isProjectRunning(cid) }
+
+        // a build's cache, made and capped
+        quota.capped.clear()
+        capping.prepareBuildCache(cid)
+        expect("cache-${cid.id}") { exec("docker", "volume", "ls", "--quiet", "--filter", "name=^cache-${cid.id}$").trim() }
+        expect(listOf(QuotaTarget.volume("cache-${cid.id}", 300) to false)) { quota.capped }
+
+        // a box that caps nothing starts the app all the same
+        quota.failure = NoQuotaException("the root has no project quota enforced")
+        capping.restartProject(capsProject)
+        expect(true) { capping.isProjectRunning(cid) }
+        capping.capRunningApps(listOf(capsProject))
+        capping.prepareBuildCache(cid)
     }
 
     @Test fun getBuildImage() {

@@ -33,7 +33,7 @@ prerequisites and warnings live there, not here.
 | `./install` | run by `install-box`; alone, it converges the box without touching the admin, and only does what is missing |
 | `./shepherd-clearcache` | not normally by hand: `install` wires it as a weekly cron. Run it if the disk fills, or to drop a removed custom domain's certificate now ([Certificates](certificates.md)) |
 | `./shepherd-upgrade` | not normally by hand: `install` wires it as a weekly cron, run right after `shepherd-clearcache`. Run it to upgrade the box now ([Maintenance](maintenance.md)) |
-| `shepherd-doctor` | any time, on the box or as `ssh root@BOX shepherd-doctor`: checks Traefik, the admin and its mail, the wildcard certificate and every app, and changes nothing. `install-box` runs it last. A `FAIL` line names what is wrong |
+| `shepherd-doctor` | any time, on the box or as `ssh root@BOX shepherd-doctor`: checks Traefik, the admin and its mail, the wildcard certificate, the disk caps and every app, and changes nothing. `install-box` runs it last. A `FAIL` line names what is wrong |
 | `./uninstall` | to tear the box down. **It kills *all* Docker containers, not just Shepherd's** |
 
 Nothing in `/opt/shepherd` is edited on the box: the next `./install-box` replaces it. A change

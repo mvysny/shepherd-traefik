@@ -2,7 +2,7 @@
 # install
 # =======
 # Prepares an Ubuntu box for Shepherd: Docker, its address pools and its containers held from swap, swap
-# for the box's own processes, the image every app runs on, the admin's JRE, user and systemd unit, the box's
+# for the box's own processes, the root's project quota, which caps each project's disk, the image every app runs on, the admin's JRE, user and systemd unit, the box's
 # folders and links, /etc/shepherd/config.json, TLS and Traefik's routes to the admin; then starts
 # Traefik. It installs only what is decided and built, then
 # prints the steps it does not automate yet.
@@ -52,12 +52,17 @@
 # ---------------
 # uninstall removes all of it, and the packages stay:
 # - the packages docker.io, docker-buildx and docker-compose-v2; jq, which shepherd-clearcache
-#   edits Traefik's acme.json with and shepherd-cli reads the admin's answers with; and the admin's,
+#   edits Traefik's acme.json with and shepherd-cli reads the admin's answers with; xfsprogs, whose
+#   xfs_quota shepherd-quota sets the caps with; and the admin's,
 #   openjdk-25-jre-headless, the latest LTS (the admin is built for 21), git, and openssh-client for
 #   ssh-keygen;
 # - /etc/systemd/system/shepherd.slice, every container's parent, which no swap reaches (D_swap);
 # - /etc/docker/daemon.json;
 # - on a box with no swap, the swap file /shepherd.swap, 4 GB, and its line in /etc/fstab (D_swap);
+# - the root's ext4 project quota, in two reboots (D_disk_quota): the dracut module
+#   /usr/lib/dracut/modules.d/95shepherd-prjquota, whose hook turns on the root's features project and
+#   quota at the next boot, then removed; and prjquota on the root's line in /etc/fstab. The features
+#   stay after an uninstall, since tune2fs can't remove them from a mounted root;
 # - the image shepherd-runtime, on the herokuish image it is pinned to (D_buildpack);
 # - the system user shepherd, which the admin runs as, and its unit,
 #   /etc/systemd/system/shepherd-admin.service, enabled, from shepherd-admin.service here; it starts
@@ -99,10 +104,10 @@ die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 [[ "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" == "$OPT_DIR" ]] \
   || die "run it from $OPT_DIR: the links it makes point there"
 
-# --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit; jq; the
+# --- Docker, from Ubuntu's archive; buildx, so the box builds its own images with BuildKit; jq; xfsprogs; the
 # admin's JRE, and git and ssh-keygen, which it clones with and makes deploy keys with -----------------
 missing=()
-for package in docker.io docker-buildx docker-compose-v2 jq openjdk-25-jre-headless git openssh-client; do
+for package in docker.io docker-buildx docker-compose-v2 jq xfsprogs openjdk-25-jre-headless git openssh-client; do
   # shellcheck disable=SC2016  # ${Status} is dpkg-query's format, not a shell variable
   dpkg-query -W -f '${Status}' "$package" 2>/dev/null | grep -q 'install ok installed' || missing+=("$package")
 done
@@ -171,6 +176,125 @@ if [[ -e $SWAP ]]; then
     swapon "$SWAP"
   fi
 fi
+
+# --- The root's project quota, which caps each project's /data, build cache and writable layer
+# (D_disk_quota). ext4 takes the features project and quota only unmounted, so a dracut hook turns them
+# on at the next boot, before the root is mounted; prjquota goes into fstab only once they are there,
+# since ext4 refuses the option without them, and a root that can't remount stays read-only. So two
+# reboots, each asked for in the closing lines. Every check comes before anything is touched, the hook
+# itself does nothing on any doubt, and a step that can't go on says why and leaves the root as it is;
+# shepherd-doctor then fails until it's mended ----------------------------------------------------------------
+readonly PRJQUOTA_MODULE=/usr/lib/dracut/modules.d/95shepherd-prjquota
+readonly PRJQUOTA_LOG=/run/shepherd-prjquota.log      # the hook's, from this boot
+readonly REBOOT_FLAG=/run/shepherd-reboot-required     # gone with the reboot it asks for
+root_dev=$(findmnt -no SOURCE /)
+# grep without -q throughout: -q quits at the match, the writer dies of SIGPIPE, and pipefail fails the test.
+root_has() { tune2fs -l "$root_dev" 2>/dev/null | grep "^Filesystem features:.* $1\( \|$\)" >/dev/null; }
+fstab_root_has_prjquota() {
+  awk '$1 !~ /^#/ && $2 == "/" { print $4 }' /etc/fstab | tr ',' '\n' | grep -x prjquota >/dev/null
+}
+# The kernels a boot may take: the running one and the default one, whose initramfs runs the hook, or
+# runs it no longer.
+boot_kernels() { { uname -r; readlink -f /boot/vmlinuz | sed 's#.*/vmlinuz-##'; } | sort -u; }
+regenerate_initramfs() {
+  local kernel out
+  for kernel in $(boot_kernels); do
+    out=$(dracut --force --kver "$kernel" 2>&1) || { log "dracut failed for $kernel: $out"; return 1; }
+  done
+}
+prjquota_step() {
+  local root_type root_uuid inode_size hook setup kernel
+  root_type=$(findmnt -no FSTYPE /)
+  if [[ $root_type != ext[234] ]]; then
+    log "the root is $root_type, not ext2, ext3 or ext4: no project quota, so no project's disk is capped"
+  elif ! root_has project || ! root_has quota; then
+    if [[ -s $PRJQUOTA_LOG ]]; then
+      log "the root still lacks its project quota, though the initramfs's hook ran at this boot:"
+      cat "$PRJQUOTA_LOG"
+      return
+    fi
+    root_uuid=$(findmnt -no UUID /)
+    inode_size=$(tune2fs -l "$root_dev" | sed -n 's/^Inode size: *//p')
+    if [[ -z $root_uuid || $(readlink -f "/dev/disk/by-uuid/$root_uuid") != "$(readlink -f "$root_dev")" ]]; then
+      log "the root $root_dev has no UUID that names it: its project quota is left off"
+      return
+    elif (( inode_size < 256 )); then
+      log "the root's inodes are $inode_size bytes, too small for a project: its project quota is left off"
+      return
+    elif ! command -v dracut >/dev/null || ! command -v lsinitrd >/dev/null; then
+      log "the initramfs isn't dracut's: the root's project quota is left off"
+      return
+    fi
+    hook=$(cat <<EOT
+#!/bin/sh
+# Written by /opt/shepherd/install: turns on the project quota of the root, $root_dev, before it is
+# mounted, as tune2fs requires (D_disk_quota in design/decisions.md). dracut sources it, so it never
+# exits, and on any doubt, a device that isn't there or a type that isn't ext, it only logs.
+shepherd_dev=/dev/disk/by-uuid/$root_uuid
+{
+  echo "\$(date) shepherd-prjquota: \$shepherd_dev"
+  shepherd_type=\$(blkid -p -s TYPE -o value "\$shepherd_dev" 2>/dev/null)
+  if [ ! -b "\$shepherd_dev" ]; then
+    echo "no such block device: nothing done"
+  elif [ "\$shepherd_type" != ext2 ] && [ "\$shepherd_type" != ext3 ] && [ "\$shepherd_type" != ext4 ]; then
+    echo "its type is '\$shepherd_type', not ext2, ext3 or ext4: nothing done"
+  else
+    tune2fs -O project,quota "\$shepherd_dev"
+    echo "tune2fs exit \$?"
+  fi
+} >>$PRJQUOTA_LOG 2>&1
+EOT
+)
+    setup=$(cat <<'EOT'
+#!/bin/bash
+# Written by /opt/shepherd/install, which removes it once the root has its project quota (D_disk_quota
+# in design/decisions.md).
+check() { return 0; }
+depends() { return 0; }
+install() {
+    inst_multiple tune2fs blkid date
+    inst_hook pre-mount 90 "$moddir/shepherd-prjquota.sh"
+}
+EOT
+)
+    if [[ "$(cat "$PRJQUOTA_MODULE/shepherd-prjquota.sh" 2>/dev/null || true)" != "$hook" ||
+          "$(cat "$PRJQUOTA_MODULE/module-setup.sh" 2>/dev/null || true)" != "$setup" ]]; then
+      log "adding the dracut module $PRJQUOTA_MODULE, which turns on the root's project quota at the next boot"
+      mkdir -p "$PRJQUOTA_MODULE"
+      printf '%s\n' "$hook" > "$PRJQUOTA_MODULE/shepherd-prjquota.sh"
+      printf '%s\n' "$setup" > "$PRJQUOTA_MODULE/module-setup.sh"
+      chmod 0755 "$PRJQUOTA_MODULE"/*.sh
+      regenerate_initramfs || return
+    fi
+    for kernel in $(boot_kernels); do
+      if ! lsinitrd "/boot/initrd.img-$kernel" 2>/dev/null | grep 'pre-mount/90-shepherd-prjquota\.sh$' >/dev/null; then
+        log "/boot/initrd.img-$kernel lacks the hook that turns on the root's project quota: no reboot asked for"
+        return
+      fi
+    done
+    echo "the root's project quota, which the initramfs turns on (1 of 2)" > "$REBOOT_FLAG"
+  elif ! fstab_root_has_prjquota; then
+    if [[ -e $PRJQUOTA_MODULE ]]; then
+      log "removing the dracut module $PRJQUOTA_MODULE: the root has its project quota"
+      rm -rf "$PRJQUOTA_MODULE"
+      regenerate_initramfs || return
+    fi
+    # ext4 refuses the option where it can't enforce it, and a refused remount changes nothing.
+    if ! mount -o remount,prjquota /; then
+      log "the root refuses prjquota, though it has the project quota: /etc/fstab left alone"
+      return
+    fi
+    log "adding prjquota to the root's line in /etc/fstab"
+    sed -i -E '/^\s*#/! s#^(\S+\s+/\s+\S+\s+)(\S+)#\1\2,prjquota#' /etc/fstab
+    if ! fstab_root_has_prjquota; then
+      log "prjquota did not land on the root's line in /etc/fstab: no reboot asked for"
+      return
+    fi
+    systemctl daemon-reload  # the root's mount unit, generated from fstab
+    echo "prjquota on the root's line in /etc/fstab, which a boot turns on (2 of 2)" > "$REBOOT_FLAG"
+  fi
+}
+prjquota_step
 
 # --- The admin's user. Its unit puts it in the group docker, which is root over the box anyway; a user
 # of its own keeps a bug that only reads or writes a file away from Traefik's certificates and tokens --
@@ -269,7 +393,8 @@ fi
 # memoryQuotaMb is the host's memory less 1 GB, kept for the OS, Traefik and the admin; the admin adds
 # the one build's buildResources into the sum itself, so it is not taken off here (D_quota).
 # buildResources and buildTimeoutMinutes are every build's caps,
-# the same for every project (D_quota, D_build_timeout); adminEmail is the one ADMIN, whom the admin
+# the same for every project (D_quota, D_build_timeout); dataVolumeMb, buildCacheMb and writableLayerMb
+# cap each project's /data, build cache and writable layer, and are only ever raised (D_disk_quota); adminEmail is the one ADMIN, whom the admin
 # creates at its first start with a random password, and ssoOnlyAllowEmailsEndingWith is what holds
 # Google sign-in to Vaadin (D_admin_login). googleSSOClientId is v-herd.app's OAuth client, in the
 # owner's Google Cloud project v-herd: public, since every login page hands it to the browser, and
@@ -296,6 +421,9 @@ if [[ ! -e /etc/shepherd/config.json ]]; then
     "cpu": 4
   },
   "buildTimeoutMinutes": 15,
+  "dataVolumeMb": 1024,
+  "buildCacheMb": 3072,
+  "writableLayerMb": 1024,
   "hostDNS": "$DOMAIN",
   "adminEmail": "mavi@vaadin.com",
   $google
@@ -435,7 +563,7 @@ docker compose -f "$OPT_DIR/docker-compose.yaml" up -d traefik
 
 # --- What is left to the operator: the admin's build and the doctor only when ../install-box isn't the one
 # running this, since it does both next; the sign-in through Google where config.json names its client,
-# with the password otherwise ---------------------------------------------------------------------------------
+# with the password otherwise; a reboot the root's project quota waits for ----------------------------------
 admin_email=$(jq -r .adminEmail /etc/shepherd/config.json)
 echo
 if [[ -n "${SHEPHERD_INSTALL_BOX:-}" ]]; then
@@ -468,6 +596,14 @@ No Cloudflare token in $TOKEN, so Traefik cannot get the wildcard, and every htt
 request gets its fallback certificate. Save the token on the dev box as ~/.config/shepherd/cloudflare-token
 (docs/operate/certificates.md) and run ./install-box again, then restart Traefik:
   cd $OPT_DIR && docker compose restart traefik
+EOT
+fi
+if [[ -s $REBOOT_FLAG ]]; then
+  cat <<EOT
+
+Reboot the box: $(<"$REBOOT_FLAG"). Every app is down for the reboot, and
+Docker starts each again. Then run ./install-box again, or /opt/shepherd/install, which says whether
+another reboot is due; shepherd-doctor names the step the caps wait for.
 EOT
 fi
 if [[ "$host_dns" == v-herd.app && ! -s "$GMAIL_TOKEN" ]]; then

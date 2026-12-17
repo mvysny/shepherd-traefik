@@ -140,7 +140,17 @@ class Services private constructor(
             destroy()
             val config = fs.loadConfig()
             val mail = fs.createMailSender()?.start()
-            val containers = TraefikDockerRuntimeContainerSystem(config.hostDNS)
+            val containers = TraefikDockerRuntimeContainerSystem(config.hostDNS, diskCaps = { fs.loadConfig().diskCaps })
+            // Before the builds start, whose deploys restart apps too.
+            val descriptors = fs.stateFolder.projects
+            containers.capRunningApps(descriptors.getAllProjects().mapNotNull { id ->
+                try {
+                    descriptors.getProjectInfo(id)
+                } catch (e: Exception) {
+                    log.warn("${id.id}: its descriptor doesn't read, so its disk isn't capped", e)
+                    null
+                }
+            })
             val seedAdmin = randomPasswordAdmin(config.adminEmail, fs.stateFolder.adminPassword)
             val userRegistry = UserRegistry(fs.stateFolder.users, seedAdmin)
             services = Services(fs, containers, BuildWorker(fs, containers, mail).start(), userRegistry, mail, GitHubRepoLookup())

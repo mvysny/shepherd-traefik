@@ -1,5 +1,6 @@
 package com.github.mvysny.shepherd.web.backend
 
+import com.github.mvysny.shepherd.web.backend.containers.DiskCaps
 import kotlinx.serialization.SerializationException
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -28,6 +29,27 @@ class ConfigTest {
         expect(Resources(4096, 4f)) { config.buildResources }
         expect(15) { config.buildTimeoutMinutes }
         expect("mavi@vaadin.com") { config.adminEmail }
+        // a config.json written before the caps, as v-herd.app's, gets them all the same
+        expect(DiskCaps(1024, 3072, 1024)) { config.diskCaps }
+        temp.delete()
+    }
+
+    /** The caps as install writes them, and a cap that isn't positive refused. */
+    @Test fun diskCaps() {
+        val temp = File.createTempFile("testconfig", "json")
+        temp.writeText("""{
+        "memoryQuotaMb": 14102,
+        "maxProjectRuntimeResources": { "memoryMb": 512, "cpu": 1 },
+        "buildResources": { "memoryMb": 4096, "cpu": 4 }, "buildTimeoutMinutes": 15,
+        "dataVolumeMb": 2048, "buildCacheMb": 4096, "writableLayerMb": 512,
+        "hostDNS": "v-herd.app", "adminEmail": "mavi@vaadin.com"
+}
+""")
+        val config = Config.load(temp.toPath())
+        expect(DiskCaps(2048, 4096, 512)) { config.diskCaps }
+        assertThrows<IllegalArgumentException> { config.copy(dataVolumeMb = 0) }
+        assertThrows<IllegalArgumentException> { config.copy(buildCacheMb = -1) }
+        assertThrows<IllegalArgumentException> { config.copy(writableLayerMb = 0) }
         temp.delete()
     }
 

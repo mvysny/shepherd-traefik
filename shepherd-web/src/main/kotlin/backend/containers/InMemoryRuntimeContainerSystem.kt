@@ -36,6 +36,14 @@ class InMemoryRuntimeContainerSystem : RuntimeContainerSystem {
         buildCaches.remove(id)
     }
 
+    /** Remembers the cache, as if made and capped. */
+    override fun prepareBuildCache(id: ProjectId) {
+        buildCaches.add(id)
+    }
+
+    /** Nothing here has a disk to cap. */
+    override fun capRunningApps(projects: List<Project>) {}
+
     override fun updateProjectConfig(newProject: Project, oldProject: Project): Boolean =
         newProject.runtime != oldProject.runtime || newProject.publication != oldProject.publication
 

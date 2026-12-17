@@ -34,7 +34,7 @@ import kotlin.io.path.*
  *
  * A build clones the branch, runs herokuish's `/build` in a fresh container [container], capped at
  * [Config.buildResources] and cut at [Config.buildTimeoutMinutes], with the project's `cache-<id>`
- * volume as its cache; the built `/app` becomes the app ([RuntimeContainerSystem.importSlug]). A
+ * volume as its cache, capped at [Config.buildCacheMb]; the built `/app` becomes the app ([RuntimeContainerSystem.importSlug]). A
  * failed build, and a passed one after a failed one, is mailed to [Project.emailNotificationSendTo].
  *
  * The build runs a repo nobody vetted, with its dependencies: its container mounts nothing but its own
@@ -286,12 +286,14 @@ class BuildWorker(
             "-e", "USER=herokuishuser", "-v", "cache-${id.id}:/tmp/cache") +
                 (if (buildpack == null) listOf() else listOf("-e", "BUILDPACK_URL=$buildpack")) +
                 listOf(image, "sh", "-c", "tar -x -C /tmp && timeout -k 10 ${minutes * 60} /build >&2 && tar -c -C / app")
-        log.say("Building ${id.id} on $image, within ${cap.memoryMb} MB and ${cap.cpu} CPUs, for at most $minutes minutes")
+        log.say("Building ${id.id} on $image, within ${cap.memoryMb} MB and ${cap.cpu} CPUs, for at most $minutes minutes, " +
+                "its cache capped at ${formatMb(config.buildCacheMb)}")
         cmd(listOf("docker", "rm", "-f", container), 1)
         // The weekly prune removes the network whenever no build is on it.
         if (runCatching { cmd(listOf("docker", "network", "inspect", network), 1) }.isFailure) {
             cmd(listOf("docker", "network", "create", network), 1)
         }
+        containers.prepareBuildCache(id)
         try {
             val rc = run(command, log, BACKSTOP_MINUTES.toLong(), stdin = tmp / "in.tar", stdout = tmp / "slug.tar")
             if (rc != 0) {

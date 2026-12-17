@@ -148,6 +148,9 @@ class BuildWorkerTest {
         expect(true, log) { log.contains("Buildpack: https://github.com/heroku/heroku-buildpack-java#v84") }
         expect(true, log) { log.contains("fake build of hello") }
         expect(false, log) { log.contains("canary-5d1e") }
+        // the cache made and capped before the build mounted it
+        expect(true) { id in containers.buildCaches }
+        expect(true, log) { log.contains("its cache capped at 3 GB") }
         expect(listOf()) { mails }
         expect(setOf()) { worker.getCurrentlyBeingBuilt() }
 

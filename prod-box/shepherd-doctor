@@ -35,6 +35,10 @@
 #   until three minutes after its start: it is ordering its first wildcard, as on a fresh install.
 # - Swap on the box, which `install` makes, and none for a container: shepherd.slice reads no swap, and
 #   every running container is in it, so an app that runs out is killed rather than thrashing (D_swap).
+# - The disk caps (D_disk_quota): the root's ext4 project quota enforced, which /opt/shepherd/install
+#   turns on in two reboots, a `--` while a reboot it asked for is due; and every running app's writable
+#   layer and /data capped, as shepherd-quota reads them. A build cache isn't checked: the admin caps it
+#   at each build.
 # - Every project in /var/opt/shepherd/admin/projects. One with no image shepherd/<id> has never built,
 #   and has nothing to check. Otherwise its container shepherd_<id> is running, and its app answers
 #   through Traefik on the box's own :443, at https://<id>.<hostDNS>/, or at its first custom domain
@@ -47,7 +51,7 @@
 #
 # PREREQUISITES
 # -------------
-# - Root on the box, which `install` has set up: docker, systemctl, jq, curl and openssl.
+# - Root on the box, which `install` has set up: docker, systemctl, jq, curl, openssl and xfs_quota.
 #
 # WHY THIS IS NEEDED
 # ------------------
@@ -231,6 +235,38 @@ else
   ok "no container may swap: $running running, all in shepherd.slice"
 fi
 
+# --- The disk caps: the root's project quota, and each running app's writable layer and /data in it -------
+readonly REBOOT_FLAG=/run/shepherd-reboot-required
+shopt -s nullglob
+descriptors=("$PROJECTS"/*.json)
+root_type=$(findmnt -no FSTYPE /)
+if [[ -s $REBOOT_FLAG ]]; then
+  skip "the disk caps wait for a reboot, which /opt/shepherd/install asked for: $(<"$REBOOT_FLAG")"
+elif [[ $root_type != ext[234] ]]; then
+  fail "the root is $root_type, not ext2, ext3 or ext4, so no project's disk is capped"
+elif ! xfs_quota -f -x -c 'state -p' / 2>/dev/null | grep 'Enforcement: ON' >/dev/null; then
+  fail "the root has no project quota enforced, so no project's /data, build cache or writable layer is" \
+    "capped: /opt/shepherd/install says what it waits for"
+else
+  targets=()
+  apps=0
+  for descriptor in "${descriptors[@]}"; do
+    id=$(basename "$descriptor" .json)
+    [[ $(state "shepherd_$id") == running ]] || continue
+    apps=$((apps + 1))
+    targets+=("container:shepherd_$id")
+    if docker volume inspect "data-$id" >/dev/null 2>&1; then targets+=("volume:data-$id"); fi
+  done
+  if (( apps == 0 )); then
+    ok "the root's project quota enforced; no app running to cap"
+  elif out=$(/opt/shepherd/shepherd-quota check "${targets[@]}" 2>&1); then
+    ok "the root's project quota enforced; the writable layer and /data of each running app capped: $apps"
+  else
+    fail "not capped: $(grep -v ': capped at ' <<<"$out" | paste -sd ';' -). The admin caps an app at its" \
+      "next start, and every running app as it starts itself (systemctl restart shepherd-admin)"
+  fi
+fi
+
 # --- Every project's app -----------------------------------------------------------------------------------
 # Checks the app of the project whose descriptor is $1: sets $verdict to ok, fail or skip, and $message to
 # the line that says why.
@@ -281,8 +317,6 @@ check_app() {
   fi
 }
 
-shopt -s nullglob
-descriptors=("$PROJECTS"/*.json)
 if (( ${#descriptors[@]} == 0 )); then
   skip "no project registered"
 fi

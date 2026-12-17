@@ -30,9 +30,12 @@
 # parent; every image and volume (shepherd-runtime, and every project's build cache and /data, included); the two
 # cron links, shepherd-clearcache and shepherd-upgrade, and the shepherd-cli and shepherd-doctor links;
 # /etc/apt/apt.conf.d/51shepherd-unattended-upgrades, so that unattended-upgrades upgrades the JRE and
-# docker.io again; and the swap file /shepherd.swap with its line in /etc/fstab. A later `install`
-# starts from no state; the projects are registered again (D_admin_state in design/decisions.md). The
-# packages `install` installed stay.
+# docker.io again; the swap file /shepherd.swap with its line in /etc/fstab; and prjquota on the root's
+# line in /etc/fstab, with the dracut module that turns on the root's project quota, should an install
+# have left it. A later `install` starts from no state; the projects are registered again (D_admin_state
+# in design/decisions.md). The packages `install` installed stay, and so do the root's ext4 features
+# project and quota, which tune2fs can't remove from a mounted root: unenforced, they only count
+# (D_disk_quota).
 set -euo pipefail
 
 read -r -p "Warning: this will stop and kill all running Docker containers, including non-Shepherd ones. Press ENTER to proceed."
@@ -103,6 +106,20 @@ if grep -q "^$SWAP " /etc/fstab; then
   systemctl daemon-reload
 fi
 rm -f "$SWAP" "$SWAP.new"
+
+# The root's project quota: unenforced from the next boot, with prjquota off its fstab line; the
+# features stay. The dracut module is there only when an install asked for a reboot that never came.
+if awk '$1 !~ /^#/ && $2 == "/" { print $4 }' /etc/fstab | tr ',' '\n' | grep -x prjquota >/dev/null; then
+  sed -i -E '/^\s*#/! s#^(\S+\s+/\s+\S+\s+\S*),prjquota#\1#' /etc/fstab
+  systemctl daemon-reload
+fi
+readonly PRJQUOTA_MODULE=/usr/lib/dracut/modules.d/95shepherd-prjquota
+if [[ -e $PRJQUOTA_MODULE ]]; then
+  rm -rf "$PRJQUOTA_MODULE"
+  for kernel in $({ uname -r; readlink -f /boot/vmlinuz | sed 's#.*/vmlinuz-##'; } | sort -u); do
+    dracut --force --kver "$kernel"
+  done
+fi
 
 # done
 echo "Shepherd-Traefik is now uninstalled"

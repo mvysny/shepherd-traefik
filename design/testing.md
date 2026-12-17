@@ -1228,3 +1228,40 @@ What Docker did is research: `R_named_volume`.
   first run on the fresh box, not on Docker or the admin.
 - **It does not prove**: the tick cleared on an app that isn't running, which builds first; the web
   admin's tick box, which `EditProjectRouteTest` drives; an app filling the disk.
+
+### disk-caps — the root's project quota in two reboots, and each project's `/data`, build cache and writable layer capped
+
+**Run 2026-12-17**, on the 8 GB VM reset to `fresh`, at `1e9845a` with the change uncommitted:
+`testbed/testbed install`, which reboots the VM and runs the installer again while it asks; then
+`hello`, `testbed/hello-maven` from `git daemon`, `/data` ticked. What ext4, containerd and Docker did
+is research: `R_disk_quota`.
+
+- **Found, and fixed before the run**: the first attempt made the dracut module, then said the
+  initramfs lacked its hook and asked for no reboot. `grep -q` quit at the match, `lsinitrd` died of
+  SIGPIPE, and `pipefail` failed the test; the new pipelines' `grep`s read to the end now.
+- **The two reboots**: the first install added the module and asked for a reboot, "(1 of 2)", the
+  doctor all well with the caps at `--`. After it the root had `project` and `quota`; the second
+  install removed the module, put `prjquota` on the root's fstab line and asked again, "(2 of 2)".
+  After the second reboot the doctor read "the root's project quota enforced". Run once more, the
+  installer changed nothing and asked for nothing.
+- **Capped**: hello's first build logged "its cache capped at 3 GB"; `shepherd-quota check` read the
+  cache at 3072 MB, 33 MB used, and the layer and `/data` at 1024 MB each; the doctor all well.
+  `docker system df -v` listed both volumes.
+- **A raise, with no restart**: `dataVolumeMb` and `writableLayerMb` set to 2048 in `config.json` and
+  the admin restarted, hello's container kept its ID, and both read 2048 MB.
+- **An app never capped**, its snapshot's project cleared by hand: the doctor failed naming it, and the
+  admin's restart restarted it, capped at 2048 MB, "restarting it, to cap its disk"; the doctor all
+  well again.
+- **A cache over its cap**: at `buildCacheMb` 20, the cache removed, the build failed, Maven's "Could
+  not transfer artifact … Disk quota exceeded"; at 3072 again, the cache removed, it passed.
+- **At the edges**, in plain containers after the uninstall, the root still enforcing: a layer and a
+  `/data` capped at 200 MB stopped a direct write at 199 MB, "Disk quota exceeded", and a layer raised
+  to 400 MB took 301 MB at once, the container running on.
+- **Found, not the caps'**: a buffered `dd` of 1.1 GB in hello, `-m 256m`, filled its memory with page
+  cache before a cap, and the OOM killer took the JVM, Docker restarting the app; an uncapped 256 MB
+  container died the same way at 673 MB (`R_swap`).
+- **`uninstall`** left the root's fstab line without `prjquota`, no dracut module and no volume; the
+  root kept `project` and `quota`.
+- **It does not prove**: v-herd.app's reboots, on Hetzner's image with 23 apps, whose first admin start
+  restarts each, capped; a box whose root isn't ext or whose initramfs isn't dracut's, where the
+  installer says so and caps nothing.

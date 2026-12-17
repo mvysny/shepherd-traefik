@@ -26,6 +26,9 @@ the admin's, not for editing by hand (see [shepherd-cli](shepherd-cli.md#updatin
     "cpu": 4
   },
   "buildTimeoutMinutes": 15,
+  "dataVolumeMb": 1024,
+  "buildCacheMb": 3072,
+  "writableLayerMb": 1024,
   "hostDNS": "v-herd.app",
   "adminEmail": "mavi@vaadin.com",
   "googleSSOClientId": "433590615467-vfnvcetfq04lk3o78itf153j21jrocvm.apps.googleusercontent.com",
@@ -47,6 +50,9 @@ The admin refuses an unknown key and won't start.
 - `buildTimeoutMinutes`: how long every build may run before it is killed, read afresh at each build
   too; at most 50. The admin kills a build still running after 60 minutes regardless, a backstop for
   a hang the build's own deadline can't reach.
+- `dataVolumeMb`, `buildCacheMb`, `writableLayerMb`: the caps on each project's `/data`, its build
+  cache and its app's own files, the same for every project; see [The disk caps](#the-disk-caps). A
+  `config.json` written before them gets these values.
 - `hostDNS`: where Shepherd runs; apps are published at `https://PROJECTID.hostDNS`. Required.
 - `adminEmail`: the one admin. Required. At its first start, with no users yet, the admin creates it
   with a random password, written to `/var/opt/shepherd/admin/admin-password`; the log names the
@@ -58,6 +64,27 @@ The admin refuses an unknown key and won't start.
   [vaadin-google-oauth](https://mvysny.github.io/vaadin-google-oauth/) for more.
 - `ssoOnlyAllowEmailsEndingWith`: if set, only e-mails ending with it may sign in, and the first
   sign-in of such an address creates its account. If null or empty, every e-mail may.
+
+## The disk caps
+
+Each project's `/data`, its build cache and what its app writes beside its code, its writable layer,
+each hold at most `dataVolumeMb`, `buildCacheMb` and `writableLayerMb`. A write past a cap fails with
+`Disk quota exceeded` in that app or build alone, and the box's disk keeps its room. The admin sets a
+cap as it starts the app or the build, through the root disk's ext4 project quota, which `install`
+turns on ([Install](install.md#installing)); `sudo shepherd-doctor` checks every running app's.
+
+**Only ever raise a cap.** Lowered under what a folder holds, it would fail every write there, and a
+full build cache every build until the weekly emptying. To raise one:
+
+```bash
+$ sudo nano /etc/shepherd/config.json   # say "dataVolumeMb": 2048
+$ sudo systemctl restart shepherd-admin
+```
+
+As the admin starts, it gives every running app the caps `config.json` holds, with no restart of the
+apps; only an app that was never capped, one that runs since before the quota, is restarted, capped.
+Without the admin's restart, each app gets them at its next build or restart, and each build
+cache at its next build.
 
 ## The admin
 
