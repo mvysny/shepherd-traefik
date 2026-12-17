@@ -1590,7 +1590,10 @@ isn't bound stays down after a reboot, and a loop image given to Docker as a bin
 lets the app write to the root unseen. Why not an XFS root, or a Hetzner Volume: Hetzner's image is
 one ext4 root, and a Volume costs money, sits outside the box page's disk meter, and can't be
 rehearsed on the testbed. Why not only measure, and mail the admin past a threshold: the mail arrives
-once the disk is full, and the owner chose a cap.
+once the disk is full, and the owner chose a cap. Why not leave an app never capped alone until its
+next deploy, rather than restart it as the admin starts: that happens once, as a box's root gets its
+quota, and a box installed since has no app before its quota, so it won't recur (the owner,
+2026-12-17).
 
 The cost. **Two reboots per box**, every app down for each, the first one's apps capped only after
 the admin's start restarted them. **That restart loses what an app kept beside its code**, as any
