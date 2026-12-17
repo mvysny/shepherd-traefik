@@ -1,4 +1,4 @@
-# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys, the Gmail API and Google's refresh tokens, whom CI services mail, Ubuntu's unattended-upgrades and needrestart, Heroku's dyno filesystem and its S3 add-ons; and the PaaS products surveyed before building on it
+# Research — the stack under Shepherd: Docker and BuildKit, herokuish and the Heroku buildpacks, Cloud Native Buildpacks, Traefik, Let's Encrypt and DNS APIs, Maven and Gradle caches, Vaadin builds, Push and uploads, Jetty's idle timeout, Jenkins' git and credentials, GitHub's and GitLab's deploy keys, the Gmail API and Google's refresh tokens, whom CI services mail, Ubuntu's unattended-upgrades and needrestart, ext4's and XFS's project quotas, Hetzner's rescue system and Volumes, Heroku's dyno filesystem and its S3 add-ons; and the PaaS products surveyed before building on it
 
 What the things we don't own actually do. About *them*, never us: a sentence starting "we chose"
 is a `D_`. `## R_<slug> — <title>`, one claim per bullet, one provenance marker per claim —
@@ -204,9 +204,9 @@ for consistency; a marker already says where a claim came from, so the prose doe
 - That `Size` is a human string in SI units (`"1.2GB"`, `"67B"`), so adding sizes up means parsing
   them back to bytes, with 3–4 significant figures surviving. **[verified, Docker 29.1.3]**
 - The daemon walks each volume's directory to produce `Size`, so the call costs what `du` would over
-  every cache, scaling with the file count rather than the size; 0.4 s over empty volumes proves
-  nothing, and `du -sb` on the listed `Mountpoint` is the cheaper read if it proves slow.
-  **[unverified]**
+  every cache, scaling with the file count rather than the size
+  ([`service.go`](https://github.com/moby/moby/blob/docker-v29.1.3/daemon/volume/service/service.go),
+  `directory.Size`). **[src at docker-v29.1.3]**
 - Cache sizes after one build: 205.2 MB for a Maven app, 282.1 MB for Maven plus the Kotlin
   compiler, and 1.3 GB for a Gradle app — 787.5 MB `.gradle/wrapper` (the distribution and the JDK),
   560.3 MB `.gradle/caches` and 480 KB `.gradle-project` — so Gradle costs about 4.5× Maven.
@@ -273,6 +273,10 @@ for consistency; a marker already says where a claim came from, so the prose doe
   prune, leaving a decoy directory holding only `_logs`. **[unverified]**
 - Nothing garbage-collects a cache volume: unlike a BuildKit mount cache it has no TTL and no GC
   policy, and grows until it is removed. **[unverified]**
+- After one cold build, under Docker: vaadin-on-kotlin's cache (Gradle) held 1017 MB, 573 MB of it
+  `.gradle/wrapper` and 443 MB `.gradle/caches`; master-detail-example's (Maven, Vaadin 25.2) 347 MB,
+  328 MB of it `.m2/repository` and 19 MB `.m2/wrapper`. **[verified 2026-12-17, heroku-buildpack-gradle
+  v51]**
 - After one cold build, under rootless podman: karibu-helloworld-application's cache held 1268 MB,
   `testbed/hello-maven`'s 34 MB; the herokuish image took 1.06 GB of the same store. **[verified
   2026-12-02]**
@@ -918,6 +922,157 @@ added capability, on the testbed's Docker 29.1.3 and kernel 7.0.0-43 of Ubuntu 2
   `docker volume prune` takes named ones only with `--all`, since API 1.42
   ([volume prune](https://docs.docker.com/reference/cli/docker/volume/prune/)). **[docs, read
   2026-12-17]**
+
+## R_disk_quota — A size cap on a container's disk: the local driver's `size`, `--storage-opt`, project quotas on ext4 and XFS, a loop device per volume
+
+- The `local` driver takes four options, `type`, `device`, `o` and `size`, the last a quota in
+  Docker's units, `100m`
+  ([`local_unix.go`](https://github.com/moby/moby/blob/docker-v29.1.3/daemon/volume/local/local_unix.go)).
+  **[src at docker-v29.1.3]**
+- `docker volume create`'s reference documents the mount options and not `size`
+  ([volume create](https://docs.docker.com/reference/cli/docker/volume/create/)). **[docs, read
+  2026-12-17]**
+- The daemon decides once, as it starts, whether `/var/lib/docker/volumes` takes `size`: only where
+  its filesystem reports project quotas both accounted and enforced, and a test limit set on it holds
+  ([`projectquota.go`](https://github.com/moby/moby/blob/docker-v29.1.3/daemon/internal/quota/projectquota.go)).
+  **[src at docker-v29.1.3]**
+- Anywhere else `size` is refused: `docker volume create --opt size=100m`, and `docker run --mount
+  type=volume,…,volume-opt=size=100m`, both failed "quota size requested but no quota support" on an
+  ext4 with neither the `quota` nor the `project` feature. **[verified 2026-12-17, Docker 29.1.3]**
+- Hetzner's Ubuntu 26.04 image gives a cloud server one ext4 root with neither feature, 256-byte
+  inodes, mounted `rw,relatime`, and an initramfs built by dracut: v-herd.app's, 301 GB.
+  **[verified 2026-12-17, read on v-herd.app]**
+- Given `size`, Docker gives the volume's `_data` a project ID of its own, which what is created
+  under it inherits, and sets that project's limit each time a container mounts the volume, not at
+  create. **[src at docker-v29.1.3]**
+- Docker numbers those projects upward from one above the project of `/var/lib/docker/volumes`
+  itself, 0 unless set, and past the highest it finds under that folder as it starts; it looks
+  nowhere else, so a project ID set by hand outside the folder can collide with a volume's
+  ([`projectquota.go`](https://github.com/moby/moby/blob/docker-v29.1.3/daemon/internal/quota/projectquota.go)).
+  **[src at docker-v29.1.3]**
+- So a new volume's `_data` read project 0 until its first container, and a limit changed behind
+  Docker lasts until the next mount: one raised to 300 MB with `xfs_quota` read 100 MB again after a
+  container mounted the volume. **[verified 2026-12-17, Docker 29.1.3]**
+- `size` reaches only a volume created with it: `docker volume create --opt size=50m` on a volume
+  that existed without one answered its name, exit 0, and left its options `null` and the volume
+  uncapped. **[verified 2026-12-17, Docker 29.1.3]**
+- `docker run -v <name>:<path>` creates a volume with no options; `docker run --mount
+  type=volume,src=<name>,dst=<path>,volume-opt=size=50m` creates it capped. **[verified 2026-12-17,
+  Docker 29.1.3]**
+- The cap held across a Docker restart. **[verified 2026-12-17, Docker 29.1.3]**
+- Inside the container, `df` on the mount reads the cap as the filesystem's size: 100M for
+  `size=100m`. **[verified 2026-12-17, Docker 29.1.3]**
+- `docker system df -v` and `docker volume prune` skip every volume with options, `size` among
+  them: "Typically volumes with mount options are not really local"
+  ([`service.go`](https://github.com/moby/moby/blob/docker-v29.1.3/daemon/volume/service/service.go)).
+  **[src at docker-v29.1.3]**
+- So a capped volume is missing from `df -v`'s volumes, which listed an uncapped one beside it.
+  **[verified 2026-12-17, Docker 29.1.3]**
+- ext4 enforces project quotas only with the `project` and `quota` features and the `prjquota` mount
+  option: with the features alone, `xfs_quota -f -x -c 'state -p'` read accounting on and
+  enforcement off, and Docker refused `size`. **[verified 2026-12-17, kernel 7.0]**
+- `tune2fs` turns those features on only on an unmounted filesystem: on the mounted root, `tune2fs
+  -O project,quota` refused, "The quota feature may only be changed when the filesystem is unmounted
+  and not in use.", exit 1, and changed nothing. **[verified 2026-12-17, e2fsprogs 1.47.2]**
+- `project` also needs inodes larger than 128 bytes
+  ([`tune2fs.c`](https://github.com/tytso/e2fsprogs/blob/v1.47.2/misc/tune2fs.c)). **[src at
+  v1.47.2]**
+- ext4 refuses `prjquota` without the `project` feature, at a mount and at a remount alike, "Project
+  quota feature not enabled. Cannot enable project quota enforcement.", exit 32; the refused remount
+  left the mount as it was. **[verified 2026-12-17, kernel 7.0]**
+- A remount turns ext4's enforcement on only when it takes the filesystem from read-only to
+  read-write: a read-only mount remounted `rw,prjquota` enforced; `prjquota` added by a remount of a
+  read-write mount showed among the options and left enforcement off. **[verified 2026-12-17, kernel
+  7.0]**
+- Ubuntu 26.04's root comes up that way: the initrd mounts it read-only, as the kernel's `ro` asks,
+  and `systemd-remount-fs` remounts it read-write with `/etc/fstab`'s options, so `prjquota` there is
+  enforced from the next boot. **[verified 2026-12-17, Ubuntu 26.04]**
+- A dracut module whose `pre-mount` hook runs `tune2fs -O project,quota` on the root converts it at
+  the next boot, before it is mounted: 0.26 s on a 38 GB root with 9.3 GB used, after which Docker
+  capped a volume in the root's own `/var/lib/docker/volumes`. Run again on the converted root it
+  exited 0 in 7 ms; with the module removed and the initrd rebuilt, the features and the enforcement
+  stayed. **[verified 2026-12-17, dracut 110, e2fsprogs 1.47.2]**
+- Hetzner's rescue system is the other way to an unmounted root: "Enable rescue & power cycle" in the
+  Console restarts the server into it, it stays enabled for 60 minutes, and the next restart ends it
+  ([Rescue system](https://docs.hetzner.com/cloud/servers/getting-started/rescue-system/)).
+  **[docs, read 2026-12-17]**
+- On ext4 a process with `CAP_SYS_RESOURCE` writes past a project limit: a container given
+  `--cap-add SYS_RESOURCE` wrote 150 MB into a 100 MB volume, where one without it stopped at 99 MB.
+  **[verified 2026-12-17, kernel 7.0]**
+- On XFS `CAP_SYS_RESOURCE` lifts no project limit: the same container stopped at 100 MB.
+  **[verified 2026-12-17, kernel 7.0]**
+- A write past an ext4 project limit fails "Disk quota exceeded", past an XFS one "No space left on
+  device". **[verified 2026-12-17, kernel 7.0]**
+- XFS takes project quotas from the `pquota` mount option at mount alone: added by a remount, from
+  read-only or not, it was dropped and the mount read `noquota`. **[verified 2026-12-17, kernel
+  7.0]**
+- `xfs_quota -x -c 'report -p'` lists each project's use without walking a file, on ext4 with `-f`,
+  its mode for other filesystems; a volume's project ID is `lsattr -pd` of its `_data`. **[verified
+  2026-12-17, xfsprogs 6.18]**
+- `docker run --storage-opt size=…`, a cap on the container's writable layer, is documented for the
+  btrfs, overlay2, windowsfilter and zfs drivers alone, overlay2's over XFS with `pquota`
+  ([docker run](https://docs.docker.com/reference/cli/docker/container/run/#storage-opt)).
+  **[docs, read 2026-12-17]**
+- With the containerd image store, Docker takes the option into its layer options and never passes
+  them on: it prepares the container's snapshot with none
+  ([`image_snapshot.go`](https://github.com/moby/moby/blob/docker-v29.1.3/daemon/containerd/image_snapshot.go)).
+  **[src at docker-v29.1.3]**
+- So `--storage-opt size=100m` is accepted and ignored: the container wrote 150 MB. **[verified
+  2026-12-17, Docker 29.1.3, containerd 2.2.2]**
+- containerd's overlayfs snapshotter has no quota option: its settings are `root_path`,
+  `upperdir_label`, `sync_remove`, `slow_chown` and `mount_options`
+  ([`plugin.go`](https://github.com/containerd/containerd/blob/v2.2.2/plugins/snapshots/overlay/plugin/plugin.go)).
+  **[src at v2.2.2]**
+- A container's writable layer is the snapshot folder
+  `/var/lib/containerd/io.containerd.snapshotter.v1.overlayfs/snapshots/<n>`, whose `fs` is the
+  overlay's upper layer and `work` its work folder; `ctr -n moby snapshots --snapshotter overlayfs
+  mounts <target> <container ID>` names it, the container's ID being the snapshot's key. **[verified
+  2026-12-17, Docker 29.1.3, containerd 2.2.2]**
+- A project quota set on the snapshot folder, its `fs` and its `work` between `docker create` and
+  `docker start` caps the writable layer: writes stopped at 99 MB of 100 MB, "Disk quota exceeded",
+  as root and as uid 32767, and a 5 MB file copied up from the image counted toward the cap.
+  **[verified 2026-12-17, Docker 29.1.3, containerd 2.2.2]**
+- Inside the container, `df /` then reads the cap as the size of the root, and the cap held across
+  `docker restart`. **[verified 2026-12-17, Docker 29.1.3, containerd 2.2.2]**
+- overlayfs makes `work/work` as it mounts, so on a running container that folder keeps project 0;
+  with the project set on `fs` and `work` alone, or on `fs` alone, every new file and every copy-up
+  failed "Invalid cross-device link". **[verified 2026-12-17, kernel 7.0]**
+- On a running container, `chattr -R -p <id> +P` over the whole snapshot folder, `work/work`
+  included, capped it with writes working. **[verified 2026-12-17, kernel 7.0]**
+- `docker rm` removes the snapshot folder, and the project's use with it. **[verified 2026-12-17,
+  Docker 29.1.3]**
+- An ext4 filesystem mounted at `/var/lib/docker/volumes` shows Docker its `lost+found` as a volume:
+  `docker volume ls` listed it, `docker system df -v` at `-1B`. **[verified 2026-12-17, Docker
+  29.1.3]**
+- The `local` driver mounts with the `mount` system call, not with mount(8), which is what sets up a
+  loop device: an option the kernel doesn't know passes to the filesystem as data
+  ([`flags_unix.go`](https://github.com/moby/sys/blob/mount/v0.3.4/mount/flags_unix.go)). **[src at
+  moby/sys/mount v0.3.4]**
+- So `device=` an image file failed "block device required", and `o=loop` failed "loop: invalid
+  argument". **[verified 2026-12-17, Docker 29.1.3]**
+- A loop device bound outside Docker, `losetup --find --show <image>`, works as `device=`: an app
+  filled a 64 MB ext4 image's 56 MB and got "No space left on device". **[verified 2026-12-17,
+  Docker 29.1.3]**
+- udev links a bound loop device under `/dev/disk/by-uuid/`, by its filesystem's UUID. **[verified
+  2026-12-17, Ubuntu 26.04]**
+- A container whose volume names a loop device no longer bound fails to start, "input/output error":
+  a stopped `--restart always` container failed at `docker start`, again when Docker restarted, and
+  stayed exited. **[verified 2026-12-17, Docker 29.1.3]**
+- A sparse image keeps the blocks of a file deleted inside it: 59 MB allocated after an app wrote and
+  removed 54 MB. **[verified 2026-12-17, kernel 7.0]**
+- `fstrim` gives them back from the host alone: in the container it failed, "Operation not
+  permitted"; on the host the image went back down to 4.2 MB. **[verified 2026-12-17, kernel 7.0]**
+- A mounted ext4 image grows online, the file extended with `truncate`, then `losetup -c` and
+  `resize2fs`: 56 MB to 120 MB. **[verified 2026-12-17, e2fsprogs 1.47.2]**
+- An empty 1 GB ext4 image made with `-m 0` offers 958 MB and takes 33 MB of the host's disk.
+  **[verified 2026-12-17, e2fsprogs 1.47.2]**
+- A loop image mounted from `/etc/fstab` and given to Docker as a bind volume, `type=none,o=bind,
+  device=<dir>`, is swapped for the bare mount point while it isn't mounted: the container started,
+  and its write landed on the root. **[verified 2026-12-17, Docker 29.1.3]**
+- A Hetzner Cloud Volume is 10 GB to 10 TB, grown while in use and never shrunk, up to 5000 IOPS and
+  200 MB/s sustained, with no backups or snapshots
+  ([overview](https://docs.hetzner.com/cloud/volumes/overview/),
+  [FAQ](https://docs.hetzner.com/cloud/volumes/faq/)). **[docs, read 2026-12-17]**
 
 ## R_traefik — Traefik: an unreachable backend, and a container's port
 
