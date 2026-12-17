@@ -1262,6 +1262,16 @@ is research: `R_disk_quota`.
   container died the same way at 673 MB (`R_swap`).
 - **`uninstall`** left the root's fstab line without `prjquota`, no dracut module and no volume; the
   root kept `project` and `quota`.
-- **It does not prove**: v-herd.app's reboots, on Hetzner's image with 23 apps, whose first admin start
-  restarts each, capped; a box whose root isn't ext or whose initramfs isn't dracut's, where the
+- **v-herd.app, 2026-12-17**, level 4, at `bce41d3`, no build under way or queued:
+  `./install-box ssh root@v-herd.app`, a reboot, `./install-box` again, a reboot. Both kernels'
+  initramfs held the hook; the first reboot, 32 s, also took the box from kernel 7.0.0-44 to the
+  7.0.0-48 an upgrade had left pending, and the hook's `tune2fs` exited 0. The second install put
+  `prjquota` on the root's fstab line and left the curtin comment above it alone. After the second
+  reboot, 22 s, the admin restarted all 23 apps, capped, and the doctor was all well, "each running
+  app capped: 23".
+- **Found on v-herd.app: those restarts lost what two apps kept in their writable layers**, as any
+  deploy does: vaadin-prototypr's workspace in `/app/workspace`, written since its build of
+  2026-12-11, and security-status's H2 drafts in `/app/.security-status`, since its build that
+  morning. Neither had ticked `/data`, and no old snapshot folder held them (`D_disk_quota`).
+- **It does not prove**: a box whose root isn't ext or whose initramfs isn't dracut's, where the
   installer says so and caps nothing.

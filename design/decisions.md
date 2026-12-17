@@ -1593,7 +1593,9 @@ rehearsed on the testbed. Why not only measure, and mail the admin past a thresh
 once the disk is full, and the owner chose a cap.
 
 The cost. **Two reboots per box**, every app down for each, the first one's apps capped only after
-the admin's start restarted them. **The root's features outlive `uninstall`**, which can't remove them
+the admin's start restarted them. **That restart loses what an app kept beside its code**, as any
+deploy does: on v-herd.app on 2026-12-17, vaadin-prototypr's workspace and security-status's H2
+drafts, neither app on `/data` yet. **The root's features outlive `uninstall`**, which can't remove them
 from a mounted root: unenforced, they only count, and they bend `D_admin_state`'s "nothing but the
 packages survives". **A lowered key isn't refused**, only documented. **On ext4, `CAP_SYS_RESOURCE`
 lifts a cap**; no container of ours has it. **A deleted folder's limit stays in the quota file**, its
