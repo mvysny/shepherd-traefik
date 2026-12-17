@@ -44,6 +44,6 @@ colleagues. Anyone with a `@vaadin.com` Google account can host apps there. Your
   Gradle and Vaadin, and what replaces your `Dockerfile`.
 - [Rehearse the build locally](rehearse-locally.md): the same build, on your own machine.
 - [Project settings](project-settings.md): memory, environment variables, the Vaadin licence key,
-  custom domains.
+  custom domains, Push and uploads.
 - [Private repos](private-repos.md): the deploy key v-herd.app clones a private repo with.
 - [Builds and logs](builds-and-logs.md): when builds run, where to look, and what usually goes wrong.

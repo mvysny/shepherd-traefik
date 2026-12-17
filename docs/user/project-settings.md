@@ -59,6 +59,11 @@ Variables the build sees, and the app's image never holds: for what the repo mus
 setting that can be public belongs in the repo's `.env` instead
 ([Prepare your repo](prepare-your-repo.md#env)).
 
+**v-herd.app never writes their values to the build log, and nothing masks them there either.** The
+buildpack hands each to your build as an environment variable: if your build prints one, or dumps its
+whole environment, the value shows in the log as it is. The log, like the values in the project's
+settings, can be read by the project's owner, its co-admins and mavi@vaadin.com.
+
 ### Vaadin Pro and Prime components
 
 These need a Vaadin licence key **while the app builds**; a runtime variable is not enough.
@@ -86,3 +91,22 @@ ten days of that Let's Encrypt stops trying for that name until mavi@vaadin.com 
 
 Untick it to serve the domains over plain http only, for example behind Cloudflare's proxy, which
 handles https for you.
+
+## Push and uploads
+
+Neither has a setting, and neither needs one.
+
+- **Push works over WebSocket**, `@Push` as it comes. The proxy in front of your app puts no idle
+  timeout on an open WebSocket, so it never closes a quiet push connection. Should the connection
+  drop anyway, say while the box restarts the proxy, Vaadin reopens it within a few seconds and sends
+  what it held back.
+- **An upload has no size limit, only a time limit**: the proxy waits up to ten minutes for a request
+  to arrive, its body included, which carries about 750 MB over a 10 Mbit/s uplink. It is the same for
+  every project; ask mavi@vaadin.com if yours needs longer.
+- **Your app's own limits still apply.** An upload your app keeps in memory needs room for the whole
+  file under its `-Xmx` ([Memory](#memory)). In a Spring Boot app, Spring's multipart limits, 1 MB a
+  file and 10 MB a request unless you raise them, apply to a multipart upload, which Vaadin's
+  `Upload` sends up to Vaadin 25.0.
+
+A custom domain behind Cloudflare's proxy is held to Cloudflare's own limits as well, on upload size
+among others.
