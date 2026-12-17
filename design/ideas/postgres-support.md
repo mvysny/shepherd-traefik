@@ -29,8 +29,8 @@ is ever migrated**: the old boxes' Postgres data dies with them.
 - **The container**: `shepherd_<id>_psql` from the official `postgres` image at one major version
   pinned box-wide, `--restart always`, a memory limit, on `<id>.shepherd` only. Started before the
   app; the app's restart policy covers the seconds before Postgres accepts connections.
-- **Its data in a volume**, `psql-<id>`, so that a container recreate keeps it; `project-volume.md`
-  wants the same lifecycle for a volume of files, and the two are best built together. Since the 18 image,
+- **Its data in a volume**, `psql-<id>`, so that a container recreate keeps it, with the lifecycle
+  `project-volume.md` builds first for a volume of files. Since the 18 image,
   the data lives under `/var/lib/postgresql/<major>/docker` and the volume belongs at
   `/var/lib/postgresql` **[unverified]**.
 - **Keep Traefik off it**: Traefik's Docker provider exposes every container by default, so without
@@ -45,7 +45,8 @@ is ever migrated**: the old boxes' Postgres data dies with them.
     but has no volume to remove.
 - **The quota counts it**: the database's memory joins the project's runtime figure in
   `memoryQuotaMb` (`D_quota`), and the box's sizing grows by one container per database project.
-- **`uninstall` removes the volumes**: its `docker system prune -a -f` leaves named volumes behind.
+- **`uninstall` removes the volumes** already: `docker volume prune --all --force` follows its
+  `docker system prune -a -f`.
 - **Backups are out of scope**: the box hosts demos, as the old boxes did.
 
 ## The app side: `Q_psql_url`

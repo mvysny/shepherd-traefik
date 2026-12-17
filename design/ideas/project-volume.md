@@ -1,6 +1,7 @@
 # A data volume per project, for an app whose state is files
 
-Filed 2026-12-11, from a request.
+Filed 2026-12-11, from a request. Decided 2026-12-17: v1 is built now, ahead of Postgres; the cap
+and the owner's download wait for v2.
 
 ## The request
 
@@ -35,37 +36,73 @@ Dokku, on the same buildpacks, mounts a host directory into an app with `storage
 `D_no_backup` already accepts project data on the box with no backup: "A project's database goes
 with it too, once the admin runs Postgres". `postgres-support.md` keeps that database in a
 `psql-<id>` volume. A data volume makes the same promise for files instead of tables: kept across
-builds and restarts, lost with the box. Its lifecycle is the same code, so the two are best built
-together (`Q_when`).
+builds and restarts, lost with the box. It comes first, and Postgres reuses its lifecycle.
 
-## The shape, as brainstormed
+## v1, as decided
 
-- **Opt-in, one per project**, a tick box in the project's settings.
+- **Opt-in, one per project**, a tick box in the Runtime part of the project's settings: a field of
+  `ProjectRuntime`, false when a descriptor lacks it, so every descriptor on the box reads as
+  unticked.
 - **Named by the platform, `data-<id>`**, which joins the naming contract in `AGENTS.md`. The repo
   never names a volume or a host path, as with the build cache (`D_buildpack`); no free-form mounts
   as Dokku's.
-- **Mounted at one fixed path**, `/data` (`Q_mount_path`), on the app's container alone: the build
-  never sees it (`D_build_sandbox`).
-- **Writable across builds**: the app runs as `herokuishuser`, uid 32767, fixed in
-  `prod-box/runtime/Dockerfile`, so a file one build's app wrote, the next build's app can write.
-  Create `/data` in the runtime image, owned by 32767: Docker copies the image's directory and its
-  ownership into an empty named volume at its first mount **[unverified]**. The app's image is
-  committed on top of the runtime image, so it inherits the folder.
+- **Mounted at one fixed path, `/data`**, on the app's container alone: the build never sees it
+  (`D_build_sandbox`). The app takes its data folder from its configuration, as this one does from
+  `WORKSPACE_DIR`, and the guide says so.
+- **The platform chowns the volume.** Docker 29.1.3 on the dev box, 2026-12-17, a volume mounted
+  at `/data`:
+
+  | the image's `/data` | the volume | its root after the mount |
+  |---|---|---|
+  | none | new | root, 0755: the app, uid 32767, can't write |
+  | owned by 32767 | new | 32767 |
+  | owned by root | holds a file, owned by 32767 | 32767: kept |
+  | owned by root | empty, chowned to 32767 | root: taken from the image |
+
+  So Docker copies the image folder's owner into a volume only while it is empty, at every mount.
+  A `/data` in the runtime image fails the first restart of every project built before it: a tick
+  only restarts the app, on its old image. Instead `restartProject`, after its kill, creates a
+  missing volume and chowns its root to 32767 with a one-off root container on `shepherd-runtime`,
+  which works on any image. `/data` stays out of the runtime image for good.
 - **One writer at a time**: `restartProject` stops the old container before `docker run`, so an
   app holding a lock file, H2's for one, never meets a second instance of itself.
-- **The lifecycle**:
-  - **ticked**: the volume is created, the app restarted with `-v data-<id>:/data`.
-  - **cleared**: the app restarts without it; the volume goes behind a confirmation that names the
-    data loss (`Q_clear_keeps`).
-  - **project deleted**: the volume goes with it, in `deleteProject`.
-  - **`install-box`** keeps it; **`uninstall`** removes it: its `docker system prune -a -f` leaves
-    named volumes behind.
+- **The lifecycle, all in the admin**:
+  - **ticked**: `restartProject` creates and chowns the volume when it is missing, then runs the
+    app with `-v data-<id>:/data`. The run command changes, so `updateProjectConfig` restarts the
+    app.
+  - **cleared**: `restartProject` removes `data-<id>` after its kill, when no container uses it.
+    A cleared tick on an app that isn't running queues a build instead, which ends in
+    `restartProject`; if that build fails, the volume waits for the next successful build or
+    restart. The tick's helper text says that clearing it deletes `/data`; Save is the
+    confirmation, with no dialog.
+  - **project deleted**: `deleteProject` removes it after its kill, at once: a project registered
+    later under the same id would otherwise mount the old one's files, as `cache-<id>`'s comment
+    says of the cache.
+  - **not the weekly cron**: `shepherd-clearcache` sees volumes, not ticks, and "no container uses
+    it" also holds for a ticked project during each restart and after a failed `docker run`. It
+    removes `^cache-` volumes alone, and its `docker system prune -f` leaves volumes, so a `data-`
+    volume survives it.
+  - **`install-box`** keeps it; **`uninstall`**'s `docker volume prune --all --force` removes it
+    already.
+- **`shepherd-cli update -f`**: a descriptor file saved before the field existed reads as
+  unticked, and the restart that follows deletes the data. A line in `shepherd-cli`'s usage says
+  so; only the admin runs it.
 - **Disk, not memory, is the cost**: the memory quota doesn't change, and nothing caps a volume's
-  size (`Q_disk_cap`). Show each volume's size on the admin's box page instead: `docker system df
-  -v` reports it, at the cost of walking every volume (`R_cache_volume`).
+  size. The risk isn't new: a container's writable layer has no cap either; the volume only makes a
+  full disk survive a rebuild. The box page's disk meter is v1's alarm.
 - **The guide's promise changes**: `docs/user/index.md`'s "Your app's disk is a fresh copy of the
   build at every deploy" becomes "only `/data` survives a rebuild, and the box is not backed up";
-  `project-settings.md` gets the tick box.
+  `project-settings.md` gets the tick box, and how an app points its folder there.
+
+## v2
+
+- **`Q_disk_cap`**: a hard cap per volume, since one app can fill the box's disk. Docker's `local`
+  driver takes no size for a plain volume on ext4 **[unverified]**; a cap would need a
+  loop-mounted file per volume or an ext4 or XFS project quota on the volumes' filesystem. With
+  it, each volume's size on the admin's box page: `docker system df -v` reports it, at the cost of
+  walking every volume (`R_cache_volume`).
+- **`Q_owner_access`**: an owner downloads or empties their volume from the admin, a tar of it, as
+  `Q_psql_dump` asks of the database.
 
 ## What the requesting app changes on its side
 
@@ -79,23 +116,10 @@ together (`Q_when`).
   the running app: read them from the build, or copy them again at every start.
 - **No backup**: an "export workspace" in the app is the owner's backup.
 
-## Open questions
-
-- **`Q_when`**: with Postgres, sharing its volume lifecycle, or before it? Postgres is needed
-  before v-herd.eu's projects move, so it comes anyway; the volume then costs little on top.
-- **`Q_mount_path`**: `/data`, or a folder under `/app`? Under `/app`, `/start` chowns it at every
-  start (`R_herokuish`), so no runtime-image change, but it shadows a repo folder of the same name
-  and walks every file at every start.
-- **`Q_disk_cap`**: visible only, or a hard cap? Docker's `local` driver takes no size for a plain
-  volume on ext4 **[unverified]**; a cap would need a loop-mounted file per volume or an XFS
-  project quota.
-- **`Q_clear_keeps`**: does clearing the tick delete the volume at once, or keep it until the
-  project is deleted, so that a tick cleared by mistake loses nothing?
-- **`Q_owner_access`**: can an owner download or empty their volume from the admin, a tar of it,
-  as `Q_psql_dump` asks of the database?
-
 ## Testbed checks, when it lands
 
 An app that writes a file under `/data`: the file survives a rebuild, a runtime-variable change and
-a reboot of the VM; another app's container doesn't see it; clearing the tick and deleting the
-project leave no `data-` volume; `uninstall` leaves none either.
+a reboot of the VM; another app's container doesn't see it. Ticking the box on a project built
+before the change lets its app write without a rebuild. Clearing the tick leaves no `data-` volume
+after the restart, nor does deleting the project. `shepherd-clearcache` leaves a ticked project's
+volume, and `uninstall` leaves none.
