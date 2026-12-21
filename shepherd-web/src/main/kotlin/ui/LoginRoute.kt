@@ -71,7 +71,7 @@ class LoginRoute : VerticalLayout(), ComponentEventListener<AbstractLogin.LoginE
                         throw e.failure!!
                     }
                     val userInfo = e.userInfo!!
-                    if (config.ssoOnlyAllowEmailsEndingWith != null && !userInfo.email.endsWith(config.ssoOnlyAllowEmailsEndingWith, true)) {
+                    if (!config.allowsEmail(userInfo.email)) {
                         throw FailedLoginException("Only ${config.ssoOnlyAllowEmailsEndingWith} e-mails accepted")
                     }
                     UserLoginService.get().loginViaGoogleSSO(userInfo.email, userInfo.name)

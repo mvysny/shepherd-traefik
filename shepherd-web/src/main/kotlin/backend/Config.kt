@@ -58,6 +58,14 @@ data class Config(
 
     val diskCaps: DiskCaps get() = DiskCaps(dataVolumeMb, buildCacheMb, writableLayerMb)
 
+    /**
+     * Whether [email] ends in [ssoOnlyAllowEmailsEndingWith], case ignored: who may sign in, and who
+     * may be made a co-admin, so the box never mails an address outside it (D_build_mail in
+     * design/decisions.md).
+     */
+    fun allowsEmail(email: String): Boolean =
+        ssoOnlyAllowEmailsEndingWith == null || email.endsWith(ssoOnlyAllowEmailsEndingWith, ignoreCase = true)
+
     companion object {
         /**
          * The longest [buildTimeoutMinutes]: ten minutes under [BuildWorker.BACKSTOP_MINUTES], so the

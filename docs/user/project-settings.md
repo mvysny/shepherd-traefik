@@ -11,6 +11,13 @@ Everything you can set on a project lives in the admin: *Projects* → your proj
 variables starts a new build; a change to the memory, the runtime variables, `/data` or the domains
 restarts the app.
 
+## Co-admins
+
+Colleagues who manage the project with you: they see it in their *Projects*, change its settings,
+read its builds' logs, delete it, and get the mail when a build fails. Add each by their @vaadin.com
+address, the one they sign in with. A co-admin can add and remove co-admins too. Only
+mavi@vaadin.com hands the project to another owner.
+
 ## Memory
 
 The memory you give a project, at most 512 MB, is a hard limit. It holds Java's heap, which `-Xmx`

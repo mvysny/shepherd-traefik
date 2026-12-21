@@ -4,16 +4,21 @@ import com.github.mvysny.kaributesting.v10._click
 import com.github.mvysny.kaributesting.v10._expect
 import com.github.mvysny.kaributesting.v10._expectDisabled
 import com.github.mvysny.kaributesting.v10._expectEnabled
+import com.github.mvysny.kaributesting.v10._expectInvalid
 import com.github.mvysny.kaributesting.v10._expectNone
 import com.github.mvysny.kaributesting.v10._expectOne
 import com.github.mvysny.kaributesting.v10._expectValid
 import com.github.mvysny.kaributesting.v10._get
 import com.github.mvysny.kaributesting.v10._setValue
+import com.github.mvysny.kaributesting.v10._value
 import com.github.mvysny.kaributesting.v10.expectNotifications
 import com.github.mvysny.kaributools.navigateTo
 import com.github.mvysny.shepherd.web.backend.GitRepo
 import com.github.mvysny.shepherd.web.backend.Project
 import com.github.mvysny.shepherd.web.backend.ProjectId
+import com.github.mvysny.shepherd.web.backend.ProjectOwner
+import com.github.mvysny.shepherd.web.backend.ProjectRuntime
+import com.github.mvysny.shepherd.web.backend.Resources
 import com.github.mvysny.shepherd.web.AbstractAppTest
 import com.github.mvysny.shepherd.web.Services
 import com.github.mvysny.shepherd.web.ui.components.DeployKeyPanel
@@ -22,6 +27,7 @@ import com.vaadin.flow.component.button.Button
 import com.vaadin.flow.component.dialog.Dialog
 import com.vaadin.flow.component.checkbox.Checkbox
 import com.vaadin.flow.component.html.Anchor
+import com.vaadin.flow.component.textfield.EmailField
 import com.vaadin.flow.component.textfield.TextArea
 import com.vaadin.flow.component.textfield.TextField
 import org.junit.jupiter.api.BeforeEach
@@ -71,6 +77,34 @@ class EditProjectRouteTest : AbstractAppTest() {
         _get<Button> { text = "Save & Apply" } ._click()
         _expectOne<ProjectOverviewRoute>()
         expect(true) { Services.get().projects.list()[0].project.runtime.dataVolume }
+    }
+
+    @Test fun ownerNamesCoAdmins() {
+        val usersProject = ProjectId("users-project")
+        Services.get().projects.create(Project(usersProject, "A user's project",
+            gitRepo = GitRepo("https://github.com/mvysny/vaadin-boot-example-gradle", "master"),
+            owner = ProjectOwner("User", "user@vaadin.com"),
+            runtime = ProjectRuntime(Resources.defaultRuntimeResources)))
+        loginUser()
+        navigateTo(EditProjectRoute::class, usersProject.id)
+
+        // handing the project over stays the admin's
+        _get<TextField> { id = "projectOwnerName" } ._expectDisabled()
+        _get<EmailField> { id = "projectOwnerEmail" } ._expectDisabled()
+        val coAdmins = _get<SimpleStringSetField> { id = "additionalAdmins" }
+        coAdmins._expectEnabled()
+        val newCoAdmin = coAdmins._get<TextField> { id = "addItemTextField" }
+        newCoAdmin._value = "jane@gmail.com"
+        coAdmins._get<Button> { id = "addItemButton" } ._click()
+        newCoAdmin._expectInvalid("Must be a @vaadin.com address")
+        newCoAdmin._value = "Jane@vaadin.com"
+        coAdmins._get<Button> { id = "addItemButton" } ._click()
+        _get<Button> { text = "Save & Apply" } ._click()
+
+        _expectOne<ProjectOverviewRoute>()
+        val project = Services.get().descriptors.getProjectInfo(usersProject)
+        expect(setOf("Jane@vaadin.com")) { project.additionalAdmins }
+        expect(true) { project.canEdit("jane@vaadin.com") }
     }
 
     @Test fun createProjectAllFieldsEnabled() {

@@ -107,6 +107,11 @@ class ProjectTest {
         expect(true) { fakeProject2.canEdit("mavi@vaadin.com") }
         expect(true) { fakeProject2.canEdit("foo@bar.baz") }
     }
+    @Test fun `canEdit ignores case`() {
+        expect(true) { fakeProject.canEdit("Mavi@Vaadin.com") }
+        expect(true) { fakeProject2.copy(additionalAdmins = setOf("Jane.Doe@vaadin.com")).canEdit("jane.doe@vaadin.com") }
+        expect(false) { fakeProject2.canEdit("jane.doe@vaadin.com") }
+    }
     @Test fun publishedURLs() {
         expect("https://foo.v-herd.app") { ProjectId("foo").mainDomainURL("v-herd.app") }
         expect(listOf("https://vaadin-boot-example-gradle.v-herd.app")) { fakeProject.getPublishedURLs("v-herd.app") }

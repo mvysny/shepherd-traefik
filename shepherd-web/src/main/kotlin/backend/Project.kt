@@ -340,11 +340,11 @@ data class Project(
     fun toJson(prettyPrint: Boolean = false): String = JsonUtils.toJson(this, prettyPrint)
 
     /**
-     * Checks if given user can manage this project: if he can change the project settings, view the project logs
-     * and even delete the project.
+     * Whether [userEmail] manages this project, as its owner or one of [additionalAdmins], case ignored:
+     * changes its settings and its co-admins, reads its logs, and deletes it.
      */
     fun canEdit(userEmail: String): Boolean =
-        owner.email == userEmail || (additionalAdmins != null && additionalAdmins!!.contains(userEmail))
+        allAdmins.any { it.equals(userEmail, ignoreCase = true) }
 
     val allAdmins: Set<String> get() = when {
         additionalAdmins == null -> setOf(owner.email)

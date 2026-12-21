@@ -87,6 +87,7 @@ class Services private constructor(
             buildTimeoutMinutes = 15,
             hostDNS = "v-herd.app",
             adminEmail = "mavi@vaadin.com",
+            ssoOnlyAllowEmailsEndingWith = "@vaadin.com",
         )
 
         private val fakeProject = Project(

@@ -34,6 +34,16 @@ class ConfigTest {
         temp.delete()
     }
 
+    @Test fun allowsEmail() {
+        val config = Config(10240, Resources(512, 1f), Resources(4096, 4f), 15, "v-herd.app", "mavi@vaadin.com",
+            ssoOnlyAllowEmailsEndingWith = "@vaadin.com")
+        expect(true) { config.allowsEmail("jane@vaadin.com") }
+        expect(true) { config.allowsEmail("Jane@Vaadin.COM") }
+        expect(false) { config.allowsEmail("jane@gmail.com") }
+        expect(false) { config.allowsEmail("jane@evilvaadin.com") }
+        expect(true) { config.copy(ssoOnlyAllowEmailsEndingWith = null).allowsEmail("jane@gmail.com") }
+    }
+
     /** The caps as install writes them, and a cap that isn't positive refused. */
     @Test fun diskCaps() {
         val temp = File.createTempFile("testconfig", "json")

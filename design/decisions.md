@@ -388,8 +388,16 @@ none either, mails the workflow's creator. The owner is who can act on a failure
 memory, change a build setting, read the log, all in the admin. Many real commits carry an address
 nobody reads: `…@users.noreply.github.com`, dependabot, CI committers. And the box mails no address
 nobody vouched for: the owner's is the account that signed in, held to vaadin.com
-(`D_admin_login`), and only the admin hands a project to another owner or sets its co-admins. In a
-team project the owner is not who broke the build: that is what `additionalAdmins` is for.
+(`D_admin_login`), and only the admin hands a project to another owner. In a team project the owner
+is not who broke the build: that is what `additionalAdmins` is for.
+
+**The owner and its co-admins name the co-admins, from vaadin.com alone** (the owner, 2026-12-21).
+A co-admin manages the project as the owner does, delete included, so naming another is less than
+they can already do, and the one who names an address vouches for it. The admin takes a new
+co-admin only in the sign-in domain, `Config.ssoOnlyAllowEmailsEndingWith`: the box still mails no
+address outside it, and every co-admin is a colleague who can sign in to act on the mail. One named
+but unwanted gets the project's mails until someone takes them off. `canEdit()` ignores case, as
+an address typed by hand rarely matches Google's.
 
 **The mail comes from an address colleagues trust, through a token that can only send.** Mail from
 `mavi@vaadin.com` passes Google's filters, colleagues trust it, and replies reach the owner. A
@@ -1132,8 +1140,8 @@ user gets a shell" is not a mapping of the old model; it is its removal.
   API's token, which only root and the admin read (`D_control_api`).
 - **Every other user is in the web admin and never gets a key** (`D_java_admin`). Ownership lives
   in the admin: a user sees and edits the projects `Project.canEdit()` allows, those they own or
-  are an additional admin of, and only an `ADMIN` sees all of them, registers a project for someone
-  else or names its additional admins.
+  are an additional admin of, and only an `ADMIN` sees all of them or registers a project for
+  someone else; the owner and its additional admins name more (`D_build_mail`).
 - **Root over every app is acceptable for the admin.**
 - **The emergency path is the operator over SSH with plain `docker`, `docker compose` and
   `systemctl`.** Stopping, starting, inspecting and reading the logs of any container, and of the

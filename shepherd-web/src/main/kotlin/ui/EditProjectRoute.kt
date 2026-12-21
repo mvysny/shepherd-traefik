@@ -36,6 +36,7 @@ import com.github.mvysny.shepherd.web.ui.components.Form
 import com.github.mvysny.shepherd.web.ui.components.PageHeader
 import com.github.mvysny.shepherd.web.ui.components.deployKeyPanel
 import com.github.mvysny.shepherd.web.ui.components.StringContainsNoWhitespacesValidator
+import com.github.mvysny.shepherd.web.ui.components.and
 import com.github.mvysny.shepherd.web.ui.components.namedVarSetField
 import com.github.mvysny.shepherd.web.ui.components.pageHeader
 import com.github.mvysny.shepherd.web.ui.components.simpleStringSetField
@@ -45,6 +46,7 @@ import com.vaadin.flow.component.button.ButtonVariant
 import com.vaadin.flow.component.checkbox.Checkbox
 import com.vaadin.flow.component.textfield.TextField
 import com.vaadin.flow.data.binder.Binder
+import com.vaadin.flow.data.binder.Validator
 import com.vaadin.flow.data.validator.EmailValidator
 import com.vaadin.flow.function.SerializablePredicate
 import com.vaadin.flow.router.BeforeEvent
@@ -247,11 +249,13 @@ class ProjectForm(val creatingNew: Boolean) : KFormLayout(), Form<MutableProject
         }
         simpleStringSetField("Co-admins") {
             setId("additionalAdmins")
-            helperText = "E-mails of who else manages the project; they get the failed-build mails too."
+            val domain = config.ssoOnlyAllowEmailsEndingWith
+            helperText = "E-mails of who else manages the project; they get the failed-build mails too." +
+                    if (domain == null) "" else " Only $domain addresses, as only they sign in."
             hint = "name@vaadin.com"
             colspan = 2
             newValueValidator = EmailValidator("Must be a valid e-mail address")
-            isEnabled = isAdmin
+                .and(Validator.from(SerializablePredicate<String?> { it == null || config.allowsEmail(it) }, "Must be a $domain address"))
             bind(binder).bind(MutableProject::projectAdmins)
             isRequiredIndicatorVisible = false // never null, often empty
         }
