@@ -13,7 +13,8 @@ and why they are built this way in
 [design/decisions.md](https://github.com/mvysny/shepherd-traefik/blob/main/design/decisions.md).
 
 - [Install](install.md): the machine, its DNS, and `install-box`.
-- [Certificates](certificates.md): the wildcard certificate over Cloudflare, and custom domains'.
+- [Certificates](certificates.md): the wildcard certificate, the DNS zone and Cloudflare token it needs, and
+  custom domains'.
 - [Mail](mail.md): the failed-build mail, its Gmail token, and `shepherd-cli test-mail`.
 - [Configuration](configuration.md): `config.json`, and the admin's unit and token.
 - [Maintenance](maintenance.md): the weekly upgrade and reboots, the admin, Traefik, a forge's SSH host key.

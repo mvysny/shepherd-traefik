@@ -713,8 +713,7 @@ The cost. **A wildcard covers no custom domain**; those get a certificate each, 
 configuration and a new token, not a flag. **A DNS API token lives on the box**, root-only, and on
 the dev box; it can rewrite the zone, which makes it a bigger secret than any certificate, and one
 more reason `D_single_operator` holds. **A new token reaches the box by hand**: the installer never
-replaces the one it has, so rotating it is deleting the box's file, `install-box` again, and a
-restart of Traefik. **The testbed exercises TLS but not issuance**: the resolver, the token
+replaces the one it has (`docs/operate/certificates.md` → *Replace it*). **The testbed exercises TLS but not issuance**: the resolver, the token
 and Google sign-in first run on a box with a real zone.
 
 ## D_custom_https — Why does each custom domain get its own certificate over HTTP-01, on a router of its own?

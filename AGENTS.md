@@ -48,6 +48,7 @@ Every fact lives in exactly one of these; the others link to it.
 - **Every project's `/data`, build cache and writable layer is capped**, by the root's ext4 project quota, which the admin sets while nothing writes to the folder; a cap in `config.json` is only ever raised. See `D_disk_quota`.
 - **The box's `/opt/shepherd` is `install-box`'s**: every push replaces it whole with `prod-box/`, so a change lands in this repo, never on the box. See `D_admin_on_host`.
 - **v-herd.app is production since 2026-12-04**, hosting colleagues' projects: inspect it read-only; an `install-box` run or a `shepherd-cli` change waits for the owner's go-ahead in the session.
+- **The registrations and DNS records of v-herd's domains are owned outside this repo**: when a record has to change, hand the owner the request (name, type, value, TTL, why, by when). The exception is the `_acme-challenge` TXT records Traefik writes at runtime. What v-herd needs from the zone, and the DNS token's upkeep: `docs/operate/certificates.md`.
 - **No secrets in this repo; it is public.** Not an API token, a DNS token, a licence key or a project's env var: name the file on the box that holds it.
 
 ## Module map

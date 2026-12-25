@@ -43,9 +43,9 @@
 # -------------
 # - Here: JDK 21 for Gradle, git, GNU tar.
 # - Here, when the domain is v-herd.app: ~/.config/shepherd/cloudflare-token, the Cloudflare API
-#   token Traefik orders the wildcard with (README.md -> https). It rides in the push, and install
-#   keeps it on the box when the box has none yet (D_wildcard_cert in design/decisions.md). Any
-#   other domain gets no token.
+#   token Traefik orders the wildcard with; docs/operate/certificates.md says how to make, check and
+#   replace it. It rides in the push, and install keeps it on the box when the box has none yet
+#   (D_wildcard_cert in design/decisions.md). Any other domain gets no token.
 # - Here, optional, when the domain is v-herd.app: ~/.config/shepherd/gmail-token.json, the Gmail token
 #   the admin mails with, which ./gmail-consent makes. It rides and stays as the Cloudflare token does;
 #   without it, the box mails nobody.
@@ -86,7 +86,7 @@ readonly SECRETS="$HOME/.config/shepherd"
 secrets=()
 if [[ "${SHEPHERD_DOMAIN:-v-herd.app}" == v-herd.app ]]; then
   [[ -s "$SECRETS/cloudflare-token" ]] \
-    || die "no $SECRETS/cloudflare-token: v-herd.app's Traefik needs its Cloudflare token (README.md -> https)"
+    || die "no $SECRETS/cloudflare-token: v-herd.app's Traefik needs its Cloudflare token (docs/operate/certificates.md)"
   secrets=(-C "$SECRETS" cloudflare-token)
   if [[ -s "$SECRETS/gmail-token.json" ]]; then
     secrets+=(gmail-token.json)

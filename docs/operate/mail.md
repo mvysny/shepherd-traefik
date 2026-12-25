@@ -27,7 +27,7 @@ to open in a browser signed in as `mavi@vaadin.com`. After you accept, the brows
 browser may run on any machine. The script's comment header has the details.
 
 `./install-box` carries the file in its push, as it does the Cloudflare token
-([Certificates](certificates.md)), and `install` keeps it on the box as
+([Certificates](certificates.md#the-cloudflare-token)), and `install` keeps it on the box as
 `/etc/shepherd/gmail-token.json`, readable by root and the admin alone, and never replaces it. A box
 installed without one mails nobody: `install` says so at its end, and `shepherd-doctor` fails its
 mail check. The admin looks for the file only as it starts.

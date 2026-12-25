@@ -1436,6 +1436,10 @@ From [Rate Limits](https://letsencrypt.org/docs/rate-limits/), "Last updated: Au
   `*.v-herd.app` over DNS-01 at Cloudflare, and Cloudflare's nameservers answered no TXT record at
   `_acme-challenge.v-herd.app` afterwards. **[verified 2026-12-02, Traefik v3.8.0, Let's Encrypt
   staging]**
+- "All domains acquired via Cloudflare Registrar use Cloudflare nameservers", so such a domain's zone
+  can't move to another DNS host while it is registered there
+  ([register](https://developers.cloudflare.com/registrar/get-started/register-domain/)). **[docs —
+  Cloudflare, read 2026-12-02]**
 - lego's `godaddy` provider page carries GoDaddy's own warning: "GoDaddy has recently (2024-04)
   updated the account requirements … Management and DNS APIs: Limited to accounts with 10 or more
   domains and/or an active Discount Domain Club plan"
