@@ -38,9 +38,11 @@ web: env SERVER_PORT=$PORT java -Xmx128m -jar target/my-app.jar
 - **Listen on `$PORT`.** v-herd.app sets it, today to 8080; read the variable rather than counting on
   the number. Vaadin Boot and Spring Boot take the port from `SERVER_PORT`, hence the `env` above.
 - **The line isn't run by a shell.** `$PORT` and other variables are expanded, and then the command
-  runs as it is: no pipes, no `&&`, no `*.jar`. A leading `VAR=value` makes the app fail to start, so
-  put `env` in front of a command that needs a variable. Java's own classpath wildcard,
-  `-cp target/*`, does work, since `java` expands it itself.
+  runs as it is: no pipes, no `&&`. A leading `VAR=value` makes the app fail to start, so put `env`
+  in front of a command that needs a variable.
+- **No wildcards.** `-cp lib/*` turns into one argument per jar before `java` sees it, quoted or not,
+  and `java` takes the second jar for the main class. Start a script that sets the classpath instead,
+  as [Vaadin Boot, Maven](#vaadin-boot-maven) does.
 - **Set `-Xmx`**, and leave Java room for itself besides it: see [Memory](project-settings.md#memory).
 
 ### system.properties
@@ -95,24 +97,37 @@ Vaadin 25:
 
 ```
 # .env
-MAVEN_CUSTOM_GOALS=clean package dependency:copy-dependencies
-MAVEN_CUSTOM_OPTS=-DskipTests -DincludeScope=runtime -DexcludeArtifactIds=vaadin-dev,vaadin-dev-server,vaadin-dev-bundle,flow-devloop-daemon,copilot
+MAVEN_CUSTOM_GOALS=clean package
+MAVEN_CUSTOM_OPTS=-DskipTests
 
 # Procfile
-web: env SERVER_PORT=$PORT java -Xmx128m -cp target/*:target/dependency/* com.vaadin.starter.skeleton.Main
+web: env SERVER_PORT=$PORT JDK_JAVA_OPTIONS=-Xmx128m target/my-app-1.0-SNAPSHOT-zip/bin/app
 
 # system.properties
 java.runtime.version=21
 ```
 
-Put your own main class in place of `com.vaadin.starter.skeleton.Main`. Why each piece is needed:
+It runs the app as Maven packages it, so your repo needs the packaging too. Copy these from
+vaadin-boot-example-maven:
 
-- `dependency:copy-dependencies` copies the app's runtime dependencies into `target/dependency/`, for
-  the Procfile's `-cp`.
-- The excluded artifacts are Vaadin's development-mode tooling. On the classpath, they start the app in
-  development mode, which outgrows its memory or fails to find a frontend bundle.
-- The project's own jar is on the classpath, not `target/classes`: only the jar carries
+- the `maven-assembly-plugin` block of
+  [`pom.xml`](https://github.com/mvysny/vaadin-boot-example-maven/blob/master/pom.xml), which runs the
+  assembly in `package`;
+- [`src/main/assembly/zip.xml`](https://github.com/mvysny/vaadin-boot-example-maven/blob/master/src/main/assembly/zip.xml),
+  whose `dir` format leaves the app unpacked in `target/<artifactId>-<version>-zip/`;
+- [`src/main/scripts/app`](https://github.com/mvysny/vaadin-boot-example-maven/blob/master/src/main/scripts/app),
+  the start script, with your own main class in it. Commit it executable.
+
+Why each piece is needed:
+
+- The path in the Procfile spells out your `pom.xml`'s artifact id and version, since it can't hold a
+  wildcard. Change it with either.
+- `JDK_JAVA_OPTIONS` is how `-Xmx` reaches the `java` that the script starts.
+- `zip.xml` leaves out `vaadin-dev` and everything it brings in: Vaadin's development-mode tooling,
+  which a production app has no use for.
+- `lib/` holds the project's own jar, not `target/classes`: only the jar carries
   `flow-build-info.json`, the file that switches Vaadin Boot to production mode.
+- The script starts `java` with `exec`, so the app gets the stop signal and shuts down cleanly.
 
 If your `pom.xml` has a `production` profile, as Vaadin 24 projects do (check with
 `grep '<id>production</id>' pom.xml`), add `-Pproduction` to `MAVEN_CUSTOM_OPTS`. Vaadin 25 projects

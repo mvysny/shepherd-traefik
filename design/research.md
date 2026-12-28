@@ -87,8 +87,13 @@ for consistency; a marker already says where a claim came from, so the prose doe
   no shell of its own. **[src]**
 - So shell operators act on that hidden `echo`, not on the command: `web: echo a && echo b` printed
   `a b`. **[verified 2026-11-19, herokuish v0.11.27]**
+- The result of that `$(…)` is unquoted, so a wildcard that matches files becomes one argument per
+  file. Quotes on the line don't help, since `eval` strips them: with `-cp lib/*`, quoted or not,
+  `java` took the second jar for the main class. **[verified 2026-12-28, v0.11.28's `exec` line run
+  in bash on the dev box]**
 - A classpath of `target/*:target/dependency/*` on a `Procfile` line reaches `java` unexpanded,
-  and java's own wildcard resolves it. **[verified 2026-11-19, herokuish v0.11.27]**
+  and java's own wildcard resolves it: with the `:` in it, the pattern matches no file.
+  **[verified 2026-11-19, herokuish v0.11.27]**
 - The image is built `FROM heroku/heroku:24-build`
   ([`Dockerfile` at v0.11.17](https://github.com/gliderlabs/herokuish/blob/v0.11.17/Dockerfile)).
   **[src]**
@@ -308,8 +313,14 @@ for consistency; a marker already says where a claim came from, so the prose doe
   development bundle is expected to be in the project or on the classpath, but not found".
   **[verified 2026-11-19, Vaadin 25.3.0]**
 - `dependency:copy-dependencies -DincludeScope=runtime` copies the optional `vaadin-dev` and what
-  it pulls in — `vaadin-dev-server`, `vaadin-dev-bundle`, `flow-devloop-daemon`, `copilot` — and
-  `-DexcludeArtifactIds` has to name each. **[verified 2026-11-19, Vaadin 25.3.0]**
+  it pulls in, and `-DexcludeArtifactIds` has to name each: `vaadin-dev-server`,
+  `vaadin-dev-bundle`, `flow-devloop-daemon`, `copilot`, and transitively `flow-build-tools`,
+  `jackson-dataformat-yaml`, `snakeyaml-engine`, `license-checker`, `nimbus-jose-jwt`, `open`,
+  `javaparser-core`, `directory-watcher` and `jna`. **[verified 2026-12-28, Vaadin 25.4.1]**
+- With only the first four and `vaadin-dev` excluded, the app still started in production mode.
+  **[verified 2026-12-28, Vaadin 25.4.1]**
+- An assembly that excludes `com.vaadin:vaadin-dev` with `useTransitiveFiltering` leaves all of them
+  out. **[verified 2026-12-28, Vaadin 25.4.1, maven-assembly-plugin 3.8.0]**
 - That app has no `production` profile, so `-Pproduction`, its `Dockerfile`'s included, only warns.
   **[verified 2026-11-19, Vaadin 25.3.0]**
 - Under a 256 MB limit with `-Xmx200m`, both apps idled at about 140 MiB. **[verified 2026-11-19,
