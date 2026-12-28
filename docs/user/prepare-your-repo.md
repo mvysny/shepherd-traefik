@@ -127,7 +127,6 @@ Why each piece is needed:
   which a production app has no use for.
 - `lib/` holds the project's own jar, not `target/classes`: only the jar carries
   `flow-build-info.json`, the file that switches Vaadin Boot to production mode.
-- The script starts `java` with `exec`, so the app gets the stop signal and shuts down cleanly.
 
 If your `pom.xml` has a `production` profile, as Vaadin 24 projects do (check with
 `grep '<id>production</id>' pom.xml`), add `-Pproduction` to `MAVEN_CUSTOM_OPTS`. Vaadin 25 projects

@@ -89,8 +89,8 @@ for consistency; a marker already says where a claim came from, so the prose doe
   `a b`. **[verified 2026-11-19, herokuish v0.11.27]**
 - The result of that `$(…)` is unquoted, so a wildcard that matches files becomes one argument per
   file. Quotes on the line don't help, since `eval` strips them: with `-cp lib/*`, quoted or not,
-  `java` took the second jar for the main class. **[verified 2026-12-28, v0.11.28's `exec` line run
-  in bash on the dev box]**
+  `java` took the second jar for the main class. **[verified 2026-12-28: unquoted on v-herd.app;
+  both in bash on the dev box, with v0.11.28's `exec` line]**
 - A classpath of `target/*:target/dependency/*` on a `Procfile` line reaches `java` unexpanded,
   and java's own wildcard resolves it: with the `:` in it, the pattern matches no file.
   **[verified 2026-11-19, herokuish v0.11.27]**
